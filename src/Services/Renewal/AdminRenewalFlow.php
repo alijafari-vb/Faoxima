@@ -201,6 +201,9 @@ final class AdminRenewalFlow
 
     public static function rxArPrevPhase(array $d): ?string
     {
+        if (isset($d['quick']) && $d['ph'] !== 'prev') {
+            return $d['ph'] === 'opt' ? $d['quick'] : null;
+        }
         switch ((string) $d['ph']) {
             case 'prod':
             case 'vol':
@@ -339,18 +342,18 @@ final class AdminRenewalFlow
                 $text = $header . "\n\n" . ($products === [] ? self::rxArText('prod_empty') : self::rxArText('prod_prompt')) . $notice;
                 return [$text, self::rxArKeyboard(array_merge($rows, self::rxArNavRows($d)))];
             case 'vol':
-                $text = $header . "\n\n" . self::rxArText('vol_prompt');
+                $text = $header . "\n\n" . (isset($d['quick']) ? 'چند گیگابایت به اشتراک اضافه شود؟ یک عدد بزرگ‌تر از صفر بفرستید.' : self::rxArText('vol_prompt'));
                 if (($d['vt'] ?? '') !== '') {
                     $text .= "\n\n" . self::rxArText('current_choice', ['value' => self::rxArStateLabel((string) $d['vt'], $d['vg'], \Faoxima\Services\Renewal\RenewalText::rxRenewalText('gb_unit'))]);
                 }
-                $rows = [[['text' => self::rxArText('btn_keep_traffic'), 'callback_data' => self::rxArCb($d, 'kt')]]];
+                $rows = isset($d['quick']) ? [] : [[['text' => self::rxArText('btn_keep_traffic'), 'callback_data' => self::rxArCb($d, 'kt')]]];
                 return [$text . $notice, self::rxArKeyboard(array_merge($rows, self::rxArNavRows($d)))];
             case 'days':
-                $text = $header . "\n\n" . self::rxArText('days_prompt');
+                $text = $header . "\n\n" . (isset($d['quick']) ? 'چند روز به اشتراک اضافه شود؟ یک عدد بزرگ‌تر از صفر بفرستید.' : self::rxArText('days_prompt'));
                 if (($d['dt'] ?? '') !== '') {
                     $text .= "\n\n" . self::rxArText('current_choice', ['value' => self::rxArStateLabel((string) $d['dt'], $d['dg'], \Faoxima\Services\Renewal\RenewalText::rxRenewalText('days_unit'))]);
                 }
-                $rows = [[['text' => self::rxArText('btn_keep_time'), 'callback_data' => self::rxArCb($d, 'kd')]]];
+                $rows = isset($d['quick']) ? [] : [[['text' => self::rxArText('btn_keep_time'), 'callback_data' => self::rxArCb($d, 'kd')]]];
                 return [$text . $notice, self::rxArKeyboard(array_merge($rows, self::rxArNavRows($d)))];
             case 'meth':
                 $text = $header . "\n" . self::rxArText('preview_package', ['value' => self::rxArPackageLabel($d)]) . "\n\n" . self::rxArText('method_prompt') . "\n";
@@ -416,7 +419,12 @@ final class AdminRenewalFlow
         return $d;
     }
 
-    public static function rxArStart($managePanel, $fromId, $idInvoice): void
+    public static function rxArCanRenew(?string $status): bool
+    {
+        return in_array($status, ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'limited', 'expired', 'on_hold'], true);
+    }
+
+    public static function rxArStart($managePanel, $fromId, $idInvoice, ?string $quick = null): void
     {
         $invoice = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $idInvoice, "select");
         if (!is_array($invoice)) {
@@ -433,7 +441,7 @@ final class AdminRenewalFlow
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($fromId, self::rxArText('error_manual_panel'), self::rxArKeyboard($backRow), 'HTML');
             return;
         }
-        if (!in_array($invoice['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold'], true)) {
+        if (!self::rxArCanRenew($invoice['Status'])) {
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($fromId, self::rxArText('error_status', ['status' => self::rxArEsc($invoice['Status'])]), self::rxArKeyboard($backRow), 'HTML');
             return;
         }
@@ -442,7 +450,15 @@ final class AdminRenewalFlow
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($fromId, empty($snapshot['ok']) ? self::rxArReasonText('panel_unreachable') : self::rxArReasonText('user_missing'), self::rxArKeyboard($backRow), 'HTML');
             return;
         }
-        self::rxArShow($managePanel, $panel, self::rxArNew($fromId, $invoice, $panel));
+        $draft = self::rxArNew($fromId, $invoice, $panel);
+        if ($quick === 'vol' || $quick === 'days') {
+            $draft['quick'] = $quick;
+            $draft['mode'] = 'custom';
+            $draft['ph'] = $quick;
+            $draft['m'] = 'carry_all';
+            $draft[$quick === 'vol' ? 'dt' : 'vt'] = 'unchanged';
+        }
+        self::rxArShow($managePanel, $panel, $draft);
     }
 
     public static function rxArNotifyStateOf(string $opId): string
@@ -533,7 +549,12 @@ final class AdminRenewalFlow
             $attempt = is_array($op) ? (int) $op['notify_attempts'] : 1;
             $outcome = ['kind' => 'permanent', 'reason' => 'no_recipient', 'retry_after' => 0];
             if (is_array($ctx) && (string) ($ctx['uid'] ?? '') !== '') {
-                $text = self::rxArText('customer_done', ['username' => self::rxArEsc($ctx['u'] ?? '')]);
+                $subscriptionName = self::rxArEsc($ctx['u'] ?? '');
+                $text = match ($ctx['quick'] ?? null) {
+                    'vol' => "✅ حجم اشتراک <code>$subscriptionName</code> توسط مدیر افزایش یافت.",
+                    'days' => "✅ مدت اشتراک <code>$subscriptionName</code> توسط مدیر افزایش یافت.",
+                    default => self::rxArText('customer_done', ['username' => $subscriptionName]),
+                };
                 $before = \Faoxima\Payments\Fulfillment\Claims::decode($op['before_state'] ?? null);
                 $after = \Faoxima\Payments\Fulfillment\Claims::decode($op['result_state'] ?? null);
                 if (is_array($before) && is_array($after)) {
@@ -612,7 +633,12 @@ final class AdminRenewalFlow
         }
         self::rxArDraftClear($adminId);
         $final = is_array($extend['admin_finalize'] ?? null) ? $extend['admin_finalize'] : ['status' => 'pending', 'notify' => 'none'];
-        $adminText = self::rxArText('admin_done') . "\n\n" . \Faoxima\Services\Renewal\RenewalText::rxRenewalOutcomeText($extend);
+        $adminText = match ($d['quick'] ?? null) {
+            'vol' => '✅ حجم اشتراک افزایش یافت.',
+            'days' => '✅ مدت اشتراک افزایش یافت.',
+            default => self::rxArText('admin_done'),
+        };
+        $adminText .= "\n\n" . \Faoxima\Services\Renewal\RenewalText::rxRenewalOutcomeText($extend);
         if (($final['status'] ?? '') !== 'done') {
             $adminText .= "\n\n" . self::rxArText('finalize_pending');
         }
@@ -813,7 +839,7 @@ final class AdminRenewalFlow
             self::rxArShow($managePanel, $panel, $d, self::rxArText('state_changed'));
             return;
         }
-        if (!in_array($invoice['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold'], true)) {
+        if (!self::rxArCanRenew($invoice['Status'])) {
             self::rxArDraftClear($fromId);
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($fromId, self::rxArText('error_status', ['status' => self::rxArEsc($invoice['Status'])]), self::rxArKeyboard([[['text' => self::rxArText('btn_service'), 'callback_data' => 'manageinvoice_' . $d['inv']]]]), 'HTML');
             return;
@@ -843,8 +869,9 @@ final class AdminRenewalFlow
             return;
         }
         $value = trim((string) convertPersianNumbersToEnglish($text));
-        if (!ctype_digit($value) || strlen($value) > 7) {
-            $rendered = self::rxArRender($managePanel, $panel, $d, self::rxArText('invalid_number'));
+        if (!ctype_digit($value) || strlen($value) > 7 || (isset($d['quick']) && (int) $value === 0)) {
+            $notice = isset($d['quick']) ? 'عدد واردشده باید بین ۱ و ۹٬۹۹۹٬۹۹۹ باشد.' : self::rxArText('invalid_number');
+            $rendered = self::rxArRender($managePanel, $panel, $d, $notice);
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($fromId, $rendered[0], $rendered[1], 'HTML');
             return;
         }
@@ -852,11 +879,11 @@ final class AdminRenewalFlow
         if ($expected === 'vol') {
             $d['vt'] = $number === 0 ? 'unlimited' : 'finite';
             $d['vg'] = $number;
-            $d['ph'] = 'days';
+            $d['ph'] = isset($d['quick']) ? 'opt' : 'days';
         } else {
             $d['dt'] = $number === 0 ? 'unlimited' : 'finite';
             $d['dg'] = $number;
-            $d['ph'] = 'meth';
+            $d['ph'] = isset($d['quick']) ? 'opt' : 'meth';
         }
         self::rxArShow($managePanel, $panel, $d);
     }

@@ -38,7 +38,7 @@ final class RenewalAdminAndDeletion
 
         if (is_string($datain) && strpos($datain, 'rxar:') === 0) {
             $adminAction = 1;
-        } elseif (preg_match('/^extendadmin_(\w+)/', (string) $datain, $dataget) || strpos((string) $text, "/extend ") === 0) {
+        } elseif (preg_match('/^extendadmin_([A-Za-z0-9_-]+)(?::(vol|days))?$/D', (string) $datain, $dataget) || strpos((string) $text, "/extend ") === 0) {
             $adminAction = 2;
         } elseif ($user['step'] == "rxar_vol" || $user['step'] == "rxar_days") {
             $adminAction = 3;

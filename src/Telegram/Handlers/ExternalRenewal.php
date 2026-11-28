@@ -139,7 +139,7 @@ final class ExternalRenewal
             }
             $fxExternalRenewPanel = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $user['Processing_value'], "select");
             if (is_array($fxExternalRenewPanel)) {
-                $prodcut = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($prodcut, $fxExternalRenewPanel);
+                $prodcut = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($prodcut, $fxExternalRenewPanel, $user['agent'] ?? 'f');
                 $prodcut['price_product'] = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($prodcut['price_product'], $fxExternalRenewPanel, 'product');
                 \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteStore($from_id, \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteContextKey('renew_external', (string) $username . '|' . (string) $codeproduct), \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount(\Faoxima\Orders\Pricing\ExchangePricing::fxApplyUserDiscount($prodcut['price_product'], $user['pricediscount']), $fxExternalRenewPanel, 'product'), $fxExternalRenewPanel, 'product');
             }
@@ -186,7 +186,7 @@ final class ExternalRenewal
                 sendmessage($from_id, $textbotlang['users']['extend']['renewalerror'], $keyboard, 'HTML');
                 return;
             }
-            $prodcut = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($prodcut, $marzban_list_get);
+            $prodcut = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($prodcut, $marzban_list_get, $user['agent'] ?? 'f');
             $prodcut['price_product'] = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($prodcut['price_product'], $marzban_list_get, 'product');
             $fxExternalRenewKey = \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteContextKey('renew_external', (string) $usernamePanelExtends . '|' . (string) $codeproduct);
             $fxExternalRenewAmount = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount(\Faoxima\Orders\Pricing\ExchangePricing::fxApplyUserDiscount($prodcut['price_product'], $user['pricediscount']), $marzban_list_get, 'product');

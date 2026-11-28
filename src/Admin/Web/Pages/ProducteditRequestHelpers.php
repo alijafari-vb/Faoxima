@@ -26,6 +26,12 @@ final class ProducteditRequestHelpers
 {
     $statusmessage = false;
     $infomesssage = "";
+    try {
+        $rolePrices = array_key_exists('role_price', $post) ? \Faoxima\Orders\Pricing\PlanPrices::fromForm($post) : ($product['role_prices'] ?? null);
+    } catch (\InvalidArgumentException $error) {
+        return [true, $error->getMessage()];
+    }
+    \Faoxima\Orders\Pricing\PlanPrices::ensureColumn($pdo);
     $name_product = htmlspecialchars($post['name_product'], ENT_QUOTES, 'UTF-8');
     $prodcutcheck = \Faoxima\Core\Database\Db::select("product", "*", "name_product", $name_product, "count");
     if ($product['name_product'] != $name_product && $prodcutcheck != 0) {
@@ -40,8 +46,9 @@ final class ProducteditRequestHelpers
     $price_product = htmlspecialchars($post['price_product'], ENT_QUOTES, 'UTF-8');
     if (!is_numeric($price_product)) {
         $statusmessage = true; $infomesssage = "مبلغ محصول باید عدد باشد";
-    } elseif ($product['price_product'] != $price_product) {
-        \Faoxima\Core\Database\Db::update("product", "price_product", $price_product, "id", $id_product);
+    } elseif ($product['price_product'] != $price_product || ($product['role_prices'] ?? null) !== $rolePrices) {
+        $pdo->prepare("UPDATE product SET price_product = ?, role_prices = ? WHERE id = ?")->execute([$price_product, $rolePrices, $id_product]);
+        \Faoxima\Core\Database\SelectCache::clearSelectCache('product');
     }
 
     $Volume_constraint = htmlspecialchars($post['Volume_constraint'], ENT_QUOTES, 'UTF-8');
@@ -59,7 +66,7 @@ final class ProducteditRequestHelpers
     }
 
     $agent = htmlspecialchars($post['agent'], ENT_QUOTES, 'UTF-8');
-    if (!in_array($agent, ['f', 'n', 'n2'])) {
+    if (!in_array($agent, ['f', 'n', 'n2', 'all', 'allusers'], true) && $agent !== $product['agent']) {
         $statusmessage = true; $infomesssage = "گروه کاربری نامعتبر است";
     } elseif ($product['agent'] != $agent) {
         \Faoxima\Core\Database\Db::update("product", "agent", $agent, "id", $id_product);

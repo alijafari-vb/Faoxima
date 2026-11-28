@@ -291,7 +291,10 @@ final class AdditionalTraffic
                 if (!empty($reservation['blocking_operation'])) {
                     sendmessage($from_id, $textbotlang['users']['stateus']['error'] . "\n" . $reservation['blocking_operation'], null, 'HTML');
                 } else {
-                    sendmessage($from_id, $datatextbot['dyn_errors_concurrency_insufficient_stock'] ?? "❌ موجودی کافی نیست (تلاش هم‌زمان شناسایی شد). یک بار دیگر تلاش کنید.", null, 'HTML');
+                    $notice = ($reservation['reason'] ?? '') === 'insufficient_balance'
+                        ? '❌ موجودی یا اعتبار کیف پول برای خرید این حجم کافی نیست.'
+                        : '❌ ثبت خرید حجم انجام نشد. وضعیت سفارش را بررسی کنید.';
+                    sendmessage($from_id, $notice, null, 'HTML');
                 }
                 return;
             }

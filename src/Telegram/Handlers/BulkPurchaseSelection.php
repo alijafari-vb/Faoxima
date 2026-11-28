@@ -283,7 +283,7 @@ final class BulkPurchaseSelection
                 $info_product['Service_time'] = $textbotlang['users']['stateus']['Unlimited'];
             $fxBulkKinds = $parts[0] == "customvolume" ? ['custom_volume', 'custom_time'] : 'product';
             if ($parts[0] != "customvolume") {
-                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get);
+                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get, $user['agent'] ?? 'f');
             }
             $info_product['price_product'] = intval($info_product['price_product']) * intval($user['Processing_value_four']);
             $info_product['price_product'] = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($info_product['price_product'], $marzban_list_get, $fxBulkKinds);

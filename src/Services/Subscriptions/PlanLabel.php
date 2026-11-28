@@ -4,6 +4,11 @@ namespace Faoxima\Services\Subscriptions;
 
 final class PlanLabel
 {
+    public static function escapedDisplay(array $row): string
+    {
+        return htmlspecialchars(self::display($row) ?? (string) ($row['name_product'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
     public static function terms(array $row): array
     {
         $volume = $row['Volume_constraint'] ?? $row['Volume'] ?? null;

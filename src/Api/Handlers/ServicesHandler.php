@@ -63,8 +63,8 @@ final class ServicesHandler extends \Faoxima\Api\Handlers\BaseHandler
                 continue;
             }
 
-            $basePrice = $row['price_product'] ?? 0;
-            $row = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($row, $panel);
+            $basePrice = \Faoxima\Orders\Pricing\PlanPrices::forRole($row, $userAgent);
+            $row = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($row, $panel, $userAgent);
             $price = (float)($row['price_product'] ?? 0);
             if ($discount !== 0) {
                 $price = $price - (($price * $discount) / 100);

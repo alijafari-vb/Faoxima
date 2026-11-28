@@ -96,6 +96,12 @@ alert('محصول از قبل وجود دارد'); window.location.href='product
 
         $hidepanel       = "{}";
         $priceProduct    = $post['price_product']    ?? '';
+        try {
+            $rolePrices = \Faoxima\Orders\Pricing\PlanPrices::fromForm($post);
+        } catch (\InvalidArgumentException $error) {
+            return '<script>alert(' . json_encode($error->getMessage(), JSON_HEX_TAG) . '); history.back();</script>';
+        }
+        \Faoxima\Orders\Pricing\PlanPrices::ensureColumn($pdo);
         $volumeProduct   = $post['volume_product']   ?? '';
         $serviceTime     = $post['time_product']     ?? '';
         $agentProduct    = $post['agent_product']    ?? '';
@@ -149,10 +155,11 @@ alert('محصول از قبل وجود دارد'); window.location.href='product
             $symbolicLimitEnabled = '0';
         }
 
-        $stmt = $pdo->prepare("INSERT IGNORE INTO product (name_product,code_product,price_product,Volume_constraint,Service_time,Location,agent,data_limit_reset,note,category,hide_panel,one_buy_status,ip_limit,hwid_limit,symbolic_limit_enabled,symbolic_limit_users) VALUES (:name_product,:code_product,:price_product,:Volume_constraint,:Service_time,:Location,:agent,:data_limit_reset,:note,:category,:hide_panel,'0',:ip_limit,:hwid_limit,:symbolic_limit_enabled,:symbolic_limit_users)");
+        $stmt = $pdo->prepare("INSERT IGNORE INTO product (name_product,code_product,price_product,role_prices,Volume_constraint,Service_time,Location,agent,data_limit_reset,note,category,hide_panel,one_buy_status,ip_limit,hwid_limit,symbolic_limit_enabled,symbolic_limit_users) VALUES (:name_product,:code_product,:price_product,:role_prices,:Volume_constraint,:Service_time,:Location,:agent,:data_limit_reset,:note,:category,:hide_panel,'0',:ip_limit,:hwid_limit,:symbolic_limit_enabled,:symbolic_limit_users)");
         $stmt->bindParam(':name_product',     $nameProduct, PDO::PARAM_STR);
         $stmt->bindParam(':code_product',     $randomString);
         $stmt->bindParam(':price_product',    $priceProduct, PDO::PARAM_STR);
+        $stmt->bindValue(':role_prices', $rolePrices, $rolePrices === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $stmt->bindParam(':Volume_constraint',$volumeProduct, PDO::PARAM_STR);
         $stmt->bindParam(':Service_time',     $serviceTime, PDO::PARAM_STR);
         $stmt->bindParam(':Location',         $location, PDO::PARAM_STR);

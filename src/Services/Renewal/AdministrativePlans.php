@@ -99,6 +99,14 @@ final class AdministrativePlans
         if (empty($snapshot['exists'])) {
             return ['ok' => false, 'reason' => 'user_missing', 'text' => \Faoxima\Services\Renewal\AdminRenewalFlow::rxArReasonText('user_missing'), 'snapshot' => $snapshot];
         }
+        $quick = $d['quick'] ?? null;
+        if ($quick === 'vol' && (string) ($snapshot['data_limit'] ?? '') === '0') {
+            return ['ok' => false, 'reason' => 'unlimited_volume', 'text' => 'حجم این اشتراک از قبل نامحدود است.'];
+        }
+        if ($quick === 'days' && (string) ($snapshot['expire'] ?? '') === '0'
+            && empty($snapshot['pending']) && ($snapshot['status'] ?? '') !== 'on_hold') {
+            return ['ok' => false, 'reason' => 'unlimited_time', 'text' => 'زمان این اشتراک از قبل نامحدود است.'];
+        }
         $logCtx = ['stage' => 'admin_preview', 'invoice_id' => (string) $d['inv'], 'ref' => \Faoxima\Services\Renewal\AdminRenewalFlow::rxArRef($d)];
         $base = ['q' => $q, 'policy' => $policy, 'method_label' => $label, 'snapshot' => $snapshot, 'now' => $now];
         $plan = \Faoxima\Services\Renewal\ProviderRenewal::renewalPlanForSnapshot($runtimePdo, $snapshot, $panel, $username, $policy, false, $q['gb'], $q['days'], $label, $now, $logCtx);

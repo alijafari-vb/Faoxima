@@ -137,7 +137,7 @@ final class ConfirmPurchase
             }
             $fxBuyKinds = $parts[0] == "customvolume" ? ['custom_volume', 'custom_time'] : 'product';
             if ($parts[0] != "customvolume") {
-                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get);
+                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get, $user['agent'] ?? 'f');
             }
             if ($datain == "confirmandgetserviceDiscount") {
                 $discountcode = \Faoxima\Core\Database\Db::select("DiscountSell", "*", "codeDiscount", $partsdic[0], "count");
@@ -471,12 +471,13 @@ final class ConfirmPurchase
             $Shoppinginfo = json_encode($Shoppinginfo);
             $datatextbot['textafterpay'] = $marzban_list_get['type'] == "Manualsale" ? $datatextbot['textmanual'] : $datatextbot['textafterpay'];
             $datatextbot['textafterpay'] = $marzban_list_get['type'] == "WGDashboard" ? $datatextbot['text_wgdashboard'] : $datatextbot['textafterpay'];
+            $deliveryPlanLabel = \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($info_product);
             if (intval($info_product['Service_time']) == 0)
                 $info_product['Service_time'] = $textbotlang['users']['stateus']['Unlimited'];
             if (($marzban_list_get['type'] ?? '') === 'jovadpanel' ? (is_numeric($info_product['Volume_constraint']) && (float) $info_product['Volume_constraint'] === 0.0) : intval($info_product['Volume_constraint']) == 0)
                 $info_product['Volume_constraint'] = $textbotlang['users']['stateus']['Unlimited'];
             $textcreatuser = str_replace('{username}', "<code>" . \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername($dataoutput['username'], $marzban_list_get) . "</code>", \Faoxima\Telegram\Support\SubscriptionText::template($datatextbot['textafterpay']));
-            $textcreatuser = str_replace('{name_service}', $info_product['name_product'], $textcreatuser);
+            $textcreatuser = str_replace('{name_service}', $deliveryPlanLabel, $textcreatuser);
             $textcreatuser = str_replace('{location}', $marzban_list_get['name_panel'], $textcreatuser);
             $textcreatuser = str_replace('{day}', $info_product['Service_time'], $textcreatuser);
             $textcreatuser = str_replace('{volume}', $info_product['Volume_constraint'], $textcreatuser);

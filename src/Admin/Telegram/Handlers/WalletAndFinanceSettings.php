@@ -2,8 +2,14 @@
 
 namespace Faoxima\Admin\Telegram\Handlers;
 
-use DateTime;
-use DateTimeZone;
+use Faoxima\Core\Support\Formatting;
+use Faoxima\Services\Delivery\ServiceDelivery;
+use Faoxima\Services\Renewal\AdminRenewalFlow;
+use Faoxima\Services\Subscriptions\PlanLabel;
+use Faoxima\Services\Subscriptions\ServiceSearch;
+use Faoxima\Services\Subscriptions\SubscriptionTable;
+use Faoxima\Telegram\Support\Replies;
+use Faoxima\Telegram\Support\SubscriptionText;
 use PDO;
 
 /**
@@ -217,8 +223,8 @@ final class WalletAndFinanceSettings
             } else {
                 if (!$isMainAdmin || trim((string) $text) === '') { return; }
                 $search = preg_replace('/^\/config(?:@\w+)?\s+/i', '', trim($text));
-                $scope = $user['step'] === 'subscription_search' ? \Faoxima\Services\Subscriptions\ServiceSearch::VISIBLE_STATUS : '1=1';
-                [$condition, $params] = \Faoxima\Services\Subscriptions\ServiceSearch::condition($pdo, $search, $scope, [], ['username', 'note', 'id_invoice']);
+                $scope = $fromSubscriptionSearch ? ServiceSearch::ADMIN_STATUS : '1=1';
+                [$condition, $params] = \Faoxima\Services\Subscriptions\ServiceSearch::condition($pdo, $search, $scope, [], $fromSubscriptionSearch ? ['username'] : ['username', 'note', 'id_invoice']);
                 $stmt = $pdo->prepare("SELECT * FROM invoice WHERE ($scope) AND $condition ORDER BY time_sell DESC, id_invoice DESC LIMIT 50");
                 $stmt->execute($params);
             }
@@ -230,7 +236,7 @@ final class WalletAndFinanceSettings
                 $keyboardlists['inline_keyboard'][] = [
                     ['text' => "عملیات", 'callback_data' => "action"],
                     ['text' => "وضعیت اشتراک", 'callback_data' => "Status"],
-                    ['text' => "نام کاربری", 'callback_data' => "username"],
+                    ['text' => "نام اشتراک", 'callback_data' => "username"],
                 ];
                 while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                     $keyboardlists['inline_keyboard'][] = [
@@ -250,181 +256,162 @@ final class WalletAndFinanceSettings
                 }
                 if ($isMainAdmin) { $keyboardlists['inline_keyboard'][] = [\Faoxima\Services\Subscriptions\SubscriptionTable::button('بازگشت', $returnTo, 'danger')]; }
                 $keyboardlists = json_encode($keyboardlists);
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "⚠️ بیشتر از یک سرویس یافت از لیست زیر سرویس صحیح را انتخاب کنید", $keyboardlists, 'HTML');
+                Replies::nm_adminInstantReply($from_id, 'چند نتیجه پیدا شد. اشتراک موردنظر را انتخاب کنید.', $keyboardlists, 'HTML');
                 return;
             }
             $OrderUser = $stmt->fetch(PDO::FETCH_ASSOC);
+            $backRow = $isMainAdmin ? [SubscriptionTable::button('بازگشت', $returnTo, 'danger')] : [];
             if (!$OrderUser) {
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['order']['notfound'], null, 'HTML');
-                return;
-            }
-            $keyboardlists = [
-                'inline_keyboard' => [],
-            ];
-            $keyboardlists['inline_keyboard'][] = [
-                ['text' => "♻️ بروزرسانی", 'callback_data' => $isMainAdmin ? \Faoxima\Services\Subscriptions\SubscriptionTable::adminDetails($OrderUser['id_invoice'], $returnTo) : 'manageinvoice_' . $OrderUser['id_invoice']],
-            ];
-            $keyboardlists['inline_keyboard'][] = [
-                ['text' => $textbotlang['Admin']['ManageUser']['removeservice'], 'callback_data' => "removeservice-" . $OrderUser['id_invoice']],
-                ['text' => $textbotlang['Admin']['ManageUser']['removeserviceandback'], 'callback_data' => "removeserviceandback-" . $OrderUser['id_invoice']],
-            ];
-            $keyboardlists['inline_keyboard'][] = [
-                ['text' => "🗑 حذف کامل سرویس", 'callback_data' => "removefull-" . $OrderUser['id_invoice']],
-            ];
-            if (isset($OrderUser['time_sell'])) {
-                $datatime = jdate('Y/m/d H:i:s', $OrderUser['time_sell']);
-            } else {
-                $datatime = $textbotlang['Admin']['ManageUser']['dataorder'];
-            }
-            $planLabel = htmlspecialchars(\Faoxima\Services\Subscriptions\PlanLabel::display($OrderUser) ?? (string) $OrderUser['name_product'], ENT_QUOTES, 'UTF-8');
-            if ($OrderUser['name_product'] == "سرویس تست") {
-                $OrderUser['Service_time'] = $OrderUser['Service_time'] . "ساعته";
-            } else {
-                $OrderUser['Service_time'] = $OrderUser['Service_time'] . "روزه";
-            }
-            $OrderUser['Volume'] = \Faoxima\Core\Support\Formatting::formatInvoiceVolume($OrderUser);
-            $stmt = $pdo->prepare("SELECT value FROM service_other WHERE username = :username AND type = 'extend_user' AND status = 'paid' ORDER BY time DESC LIMIT 20");
-            $stmt->execute([
-                ':username' => $OrderUser['username'],
-            ]);
-            if ($stmt->rowCount() != 0) {
-                $service_other = $stmt->fetch(PDO::FETCH_ASSOC);
-                if (!($service_other == false || !(is_string($service_other['value']) && is_array(json_decode($service_other['value'], true))))) {
-                    $service_other = json_decode($service_other['value'], true);
-                    $codeproduct = \Faoxima\Core\Database\Db::select("product", "name_product", "code_product", $service_other['code_product'], "select");
-                    if ($codeproduct != false) {
-                        $OrderUser['name_product'] = $codeproduct['name_product'];
-                        $OrderUser['Volume'] = intval($codeproduct['Volume_constraint']) == 0 ? $textbotlang['users']['stateus']['Unlimited'] : $codeproduct['Volume_constraint'];
-                        $OrderUser['Service_time'] = $codeproduct['Service_time'];
+                if ($fromSubscriptionSearch && $isMainAdmin && isset($search)) {
+                    $matches = ServiceSearch::adminRebeccaMatches($pdo, $search);
+                    if ($matches !== []) {
+                        foreach ($matches as $match) {
+                            $account = $match['account'];
+                            $details = '👤 نام اشتراک: <code>' . self::escape($account['username']) . "</code>\n"
+                                . '📍 پنل: ' . self::escape($match['panel'])
+                                . SubscriptionText::idLine(ServiceSearch::numericId($account['id'] ?? null))
+                                . self::liveDetails($account, $textbotlang['users']['stateus']);
+                            Replies::nm_adminInstantReply($from_id, $details . "\n\nاشتراک در ربکا پیدا شد. برای مدیریت از فاکسیما، سفارش مرتبط در فهرست اشتراک‌ها لازم است.", json_encode(['inline_keyboard' => [$backRow]]), 'HTML');
+                        }
+                        return;
                     }
                 }
-            }
-            $text_order = "
-🛒 شماره سفارش  :  <code>{$OrderUser['id_invoice']}</code>
-🛒  وضعیت سفارش در ربات : <code>{$OrderUser['Status']}</code>
-🙍‍♂️ شناسهٔ تلگرام کاربر : <code>{$OrderUser['id_user']}</code>
-👤 نام اشتراک :  <code>{$OrderUser['username']}</code>
-📍 موقعیت اشتراک :  {$OrderUser['Service_location']}
-🛍 نام پلن :  $planLabel
-💰 قیمت پرداختی سرویس : " . \Faoxima\Core\Support\Formatting::rxFormatToman($OrderUser['price_product']) . " تومان
-⚜️ حجم اشتراک خریداری شده : {$OrderUser['Volume']}
-⏳ زمان سرویس خریداری شده : {$OrderUser['Service_time']}
-📆 تاریخ خرید : $datatime
-";
-            if ($isMainAdmin) { $keyboardlists['inline_keyboard'][] = [\Faoxima\Services\Subscriptions\SubscriptionTable::button('بازگشت', $returnTo, 'danger')]; }
-            $DataUserOut = $ManagePanel->DataUser($OrderUser['Service_location'], $OrderUser['username'], 'links', (string) $OrderUser['id_invoice']);
-            $panelUserId = ($DataUserOut['status'] ?? 'Unsuccessful') === 'Unsuccessful'
-                ? \Faoxima\Services\Subscriptions\ServiceSearch::cachedPanelUserId($OrderUser)
-                : \Faoxima\Services\Subscriptions\ServiceSearch::detailPanelUserId($pdo, $OrderUser, $DataUserOut['panel_user_id'] ?? null);
-            $text_order .= \Faoxima\Telegram\Support\SubscriptionText::idLine($panelUserId);
-            if ($DataUserOut['status'] == "Unsuccessful") {
-                $keyboard_json = json_encode($keyboardlists);
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "کاربر در پنل وجود ندارد", $keyboardadmin, 'html');
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $text_order, $keyboard_json, 'HTML');
-                \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+                $keyboard = $backRow === [] ? null : json_encode(['inline_keyboard' => [$backRow]]);
+                $message = $fromSubscriptionSearch ? 'اشتراکی با این مشخصات پیدا نشد.' : $textbotlang['Admin']['order']['notfound'];
+                Replies::nm_adminInstantReply($from_id, $message, $keyboard, 'HTML');
                 return;
             }
-            $lastonline = \Faoxima\Services\Delivery\ServiceDelivery::formatOnlineAtLabel($DataUserOut['online_at'] ?? null, $DataUserOut['is_online'] ?? null);
+            $id = $OrderUser['id_invoice'];
+            $owner = $OrderUser['id_user'];
+            $panel = $OrderUser['Service_location'];
+            $username = $OrderUser['username'];
+            $live = $ManagePanel->DataUser($panel, $username, 'links', (string) $id);
+            $available = !empty($live['status']) && $live['status'] !== 'Unsuccessful';
+            $panelUserId = $available
+                ? ServiceSearch::detailPanelUserId($pdo, $OrderUser, $live['panel_user_id'] ?? null)
+                : ServiceSearch::cachedPanelUserId($OrderUser);
+            $text_order = '👤 <b>نام اشتراک:</b> <code>' . self::escape($username) . '</code>'
+                . SubscriptionText::idLine($panelUserId)
+                . "\n📍 پنل: " . self::escape($panel)
+                . "\n🙍 شناسهٔ تلگرام کاربر: <code>" . self::escape($owner) . '</code>';
 
-            $status = $DataUserOut['status'];
-            $status_var = [
-                'active' => $textbotlang['users']['stateus']['active'],
-                'limited' => $textbotlang['users']['stateus']['limited'],
-                'disabled' => $textbotlang['users']['stateus']['disabled'],
-                'expired' => $textbotlang['users']['stateus']['expired'],
-                'on_hold' => $textbotlang['users']['stateus']['on_hold'],
-                'Unknown' => $textbotlang['users']['stateus']['Unknown'],
-                'deactivev' => $textbotlang['users']['stateus']['disabled'],
-            ][$status];
-
-            $expirationDate = $DataUserOut['expire'] ? jdate('Y/m/d', $DataUserOut['expire']) : $textbotlang['users']['stateus']['Unlimited'];
-
-            $LastTraffic = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['data_limit']) : $textbotlang['users']['stateus']['Unlimited'];
-
-            $output = $DataUserOut['data_limit'] - $DataUserOut['used_traffic'];
-            $RemainingVolume = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($output) : "نامحدود";
-
-            $usedTrafficGb = $DataUserOut['used_traffic'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['used_traffic']) : $textbotlang['users']['stateus']['Notconsumed'];
-
-            $timeDiff = $DataUserOut['expire'] - time();
-            $day = $DataUserOut['expire'] ? floor($timeDiff / 86400) . $textbotlang['users']['stateus']['day'] : $textbotlang['users']['stateus']['Unlimited'];
-
-            $lastupdate = "";
-            if ($DataUserOut['sub_updated_at'] !== null) {
-                $sub_updated = $DataUserOut['sub_updated_at'];
-                $dateTime = new DateTime($sub_updated, new DateTimeZone('UTC'));
-                $dateTime->setTimezone(new DateTimeZone('Asia/Tehran'));
-                $lastupdate = jdate('Y/m/d H:i:s', $dateTime->getTimestamp());
-            }
-            $limitValue = isset($DataUserOut['data_limit']) ? (float) $DataUserOut['data_limit'] : 0;
-            $usedTrafficValue = isset($DataUserOut['used_traffic']) ? (float) $DataUserOut['used_traffic'] : 0;
-            $Percent = \Faoxima\Core\Support\Formatting::safe_divide(($limitValue - $usedTrafficValue) * 100, $limitValue, 100);
-            if ($Percent < 0) {
-                $Percent = -$Percent;
-            }
-            $Percent = round($Percent, 2);
-            $text_order .= "
-
- وضعیت اشتراک : $status_var
-
-🔋 حجم اشتراک : $LastTraffic
-📥 حجم مصرفی : $usedTrafficGb
-💢 حجم باقی مانده : $RemainingVolume ($Percent%)
-
-📅 فعال تا تاریخ : $expirationDate ($day)
-
-لینک اشتراک کاربر :
-<code>{$DataUserOut['subscription_url']}</code>
-
-📶 اخرین زمان اتصال  : $lastonline
-🔄 اخرین زمان آپدیت لینک اشتراک  : $lastupdate
-#️⃣ کلاینت متصل شده :<code>{$DataUserOut['sub_last_user_agent']}</code>";
-            if ($DataUserOut['status'] == "active") {
-                $namestatus = '❌ خاموش کردن اکانت';
+            $rows = [];
+            if ($available) {
+                $text_order .= self::liveDetails($live, $textbotlang['users']['stateus']);
+                $status = $live['status'];
+                if (AdminRenewalFlow::rxArCanRenew($OrderUser['Status'])) {
+                    $rows[] = [
+                        SubscriptionTable::button('➕ افزایش حجم', 'extendadmin_' . $id . ':vol', 'primary'),
+                        SubscriptionTable::button('➕ افزایش روز', 'extendadmin_' . $id . ':days', 'primary'),
+                    ];
+                    $rows[] = [['text' => $textbotlang['users']['extend']['title'], 'callback_data' => 'extendadmin_' . $id]];
+                }
+                $actions = [['text' => $textbotlang['users']['stateus']['config'], 'callback_data' => 'config_' . $id]];
+                if (in_array($status, ['active', 'disabled', 'deactivev'], true)) {
+                    $actions[] = ['text' => $status === 'active' ? '⏸ غیرفعال کردن اشتراک' : '💡 فعال کردن اشتراک', 'callback_data' => 'changestatusadmin_' . $id];
+                }
+                $rows[] = $actions;
             } else {
-                $namestatus = '💡 روشن کردن اکانت';
+                $text_order .= "\n\n⚠️ وضعیت فعلی اشتراک از پنل دریافت نشد.";
             }
-            $keyboardlists['inline_keyboard'][] = [
-                ['text' => $textbotlang['users']['extend']['title'], 'callback_data' => 'extendadmin_' . $OrderUser['id_invoice']],
-                ['text' => $textbotlang['users']['stateus']['config'], 'callback_data' => 'config_' . $OrderUser['id_invoice']],
-            ];
-            $keyboardlists['inline_keyboard'][] = [
-                ['text' => $namestatus, 'callback_data' => 'changestatusadmin_' . $OrderUser['id_invoice']],
-            ];
-            $keyboard_json = json_encode($keyboardlists);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $text_order, $keyboard_json, 'HTML');
-            $stmt = $pdo->prepare("SELECT * FROM service_other s WHERE username = :uc AND (status = 'paid' OR status IS NULL)");
-            $stmt->execute([':uc' => (string) $usernameconfig]);
-            $list_service = $stmt->fetchAll();
-            if ($list_service) {
-                foreach ($list_service as $extend) {
-                    $extend_type = [
-                        'extend_user' => "تمدید",
-                        'extend_user_by_admin' => 'تمدید شده توسط ادمین',
-                        'extra_user' => "حجم اضافه",
-                        "extra_time_user" => "زمان اضافه",
-                        "transfertouser" => "انتقال به حساب دیگر",
-                        "extends_not_user" => "تمدید از نوع نبودن یوزر در لیست",
-                        "change_location" => "تغییر لوکیشن",
-                        'gift_time' => 'هدیه همگانی زمان',
-                        'gift_volume' => 'هدیه همگانی حجم'
-                    ][$extend['type']];
-                    $time_jalali = jdate('Y/m/d H:i:s', strtotime($extend['time']));
 
-                    $extendtext = "
-📌 گزارش سرویس
-🔗  نوع سرویس : $extend_type
-🕰 زمان انجام سرویس : {$extend['time']} \n\n($time_jalali)
-💰مبلغ انجام سرویس : " . \Faoxima\Core\Support\Formatting::rxFormatToman($extend['price']) . "
-👤 آیدی عددی کاربر : {$extend['id_user']}
-👤 نام اشتراک: {$extend['username']}";
-                    \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $extendtext, null, 'HTML');
+            $purchaseTime = is_numeric($OrderUser['time_sell'] ?? null) && $OrderUser['time_sell'] > 0
+                ? jdate('Y/m/d H:i:s', (int) $OrderUser['time_sell']) : '—';
+            $text_order .= "\n\n<b>اطلاعات سفارش</b>"
+                . "\n🛒 شماره سفارش: <code>" . self::escape($id) . '</code>'
+                . "\nوضعیت در فاکسیما: <code>" . self::escape($OrderUser['Status']) . '</code>'
+                . "\n🌿 نام پلن: " . PlanLabel::escapedDisplay($OrderUser)
+                . "\n💰 مبلغ ثبت‌شدهٔ سفارش: " . Formatting::rxFormatToman($OrderUser['price_product']) . ' تومان'
+                . "\n📆 تاریخ ثبت سفارش: " . $purchaseTime;
+            $text_order .= self::recentOperations($pdo, $OrderUser);
+
+            $link = ServiceDelivery::rxNormalizeSubscriptionUrl((string) ($live['subscription_url'] ?? ''));
+            if (ServiceDelivery::rxValidSubscriptionUrl($link)) {
+                $text_order .= "\n\n🔗 لینک اشتراک\n<code>" . self::escape($link) . '</code>';
+                if (Formatting::rx_copy_text_fits($link)) {
+                    $rows[] = [['text' => '📋 کپی لینک اشتراک', 'copy_text' => ['text' => $link]]];
                 }
             }
-            \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+            $management = [['text' => '♻️ به‌روزرسانی', 'callback_data' => $isMainAdmin ? SubscriptionTable::adminDetails($id, $returnTo) : 'manageinvoice_' . $id]];
+            if ($isMainAdmin && ServiceSearch::numericId($owner) !== null) {
+                $management[] = ['text' => '👤 مدیریت کاربر', 'callback_data' => 'manageuser_' . $owner];
+            }
+            $rows[] = $management;
+            $rows[] = [
+                ['text' => $textbotlang['Admin']['ManageUser']['removeservice'], 'callback_data' => 'removeservice-' . $id],
+                ['text' => $textbotlang['Admin']['ManageUser']['removeserviceandback'], 'callback_data' => 'removeserviceandback-' . $id],
+            ];
+            $rows[] = [['text' => '🗑 حذف کامل اشتراک', 'callback_data' => 'removefull-' . $id]];
+            if ($backRow !== []) {
+                $rows[] = $backRow;
+            }
+            Replies::nm_adminInstantReply($from_id, $text_order, json_encode(['inline_keyboard' => $rows]), 'HTML');
             break;
         }
 
         return true;
+    }
+    private static function escape($value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    private static function liveDetails(array $live, array $labels): string
+    {
+        $status = $live['status'] ?? 'Unknown';
+        $usage = ServiceSearch::usage(['panel_usage' => $live, 'Status' => $status], time());
+        $quota = is_numeric($live['data_limit'] ?? null)
+            ? ($live['data_limit'] > 0 ? Formatting::formatBytes($live['data_limit']) : 'نامحدود') : '—';
+        $consumed = is_numeric($live['used_traffic'] ?? null) ? Formatting::formatBytes(max(0, $live['used_traffic'])) : '—';
+        $remaining = match ($usage['remaining_bytes']) {
+            null => '—',
+            -1 => 'نامحدود',
+            default => Formatting::formatBytes($usage['remaining_bytes']),
+        };
+        $days = match ($usage['days_remaining']) {
+            null => $status === 'on_hold' ? 'هنوز شروع نشده' : '—',
+            -1 => 'نامحدود',
+            default => $usage['days_remaining'] . ' روز',
+        };
+        $expires = $usage['expires_at'] > 0 ? ' (' . jdate('Y/m/d H:i', $usage['expires_at']) . ')' : '';
+        $online = ServiceDelivery::formatOnlineAtLabel($live['online_at'] ?? null, $live['is_online'] ?? null);
+        $result = "\n\n<b>وضعیت فعلی پنل</b>"
+            . "\n📊 وضعیت اشتراک: " . self::escape($labels[$status] ?? $labels[$status === 'deactivev' ? 'disabled' : 'Unknown'] ?? $status)
+            . "\n🔋 حجم کل: " . $quota . ' | مصرف‌شده: ' . $consumed
+            . "\n📦 حجم مانده: " . $remaining
+            . "\n⏳ زمان مانده: " . $days . $expires
+            . "\n📶 آخرین اتصال: " . self::escape($online);
+        if (!empty($live['sub_last_user_agent'])) {
+            $result .= "\n📱 کلاینت آخر: <code>" . self::escape(mb_substr($live['sub_last_user_agent'], 0, 150)) . '</code>';
+        }
+        return $result;
+    }
+
+    private static function recentOperations(PDO $pdo, array $invoice): string
+    {
+        $stmt = $pdo->prepare("SELECT type, time, output FROM service_other
+            WHERE BINARY username = ? AND status IN ('paid', 'done') AND (
+                (id_user = ? AND type IN ('extend_user', 'extra_user', 'extra_time_user')
+                    AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.invoice_id')) = ?)
+                OR (type = 'extend_user_by_admin'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(output), output, NULL), '$.invoice_id')) = ?)
+            ) ORDER BY id DESC LIMIT 3");
+        $stmt->execute([$invoice['username'], $invoice['id_user'], $invoice['id_invoice'], $invoice['id_invoice']]);
+        $lines = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $operation) {
+            $label = match ($operation['type']) {
+                'extend_user' => 'تمدید',
+                'extra_user' => 'خرید حجم',
+                'extra_time_user' => 'خرید زمان',
+                default => match (json_decode((string) $operation['output'], true)['extension'] ?? null) {
+                    'vol' => 'افزایش حجم توسط مدیر',
+                    'days' => 'افزایش روز توسط مدیر',
+                    default => 'تمدید توسط مدیر',
+                },
+            };
+            $timestamp = strtotime((string) $operation['time']);
+            $lines[] = '• ' . $label . ($timestamp === false ? '' : ' · ' . jdate('Y/m/d H:i', $timestamp));
+        }
+        return $lines === [] ? '' : "\n\n<b>آخرین عملیات ثبت‌شده</b>\n" . implode("\n", $lines);
     }
 }

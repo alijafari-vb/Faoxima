@@ -53,7 +53,7 @@ final class ServiceRenewOptionsHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
 
             $basePrice = $product['price_product'];
-            $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $panel);
+            $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $panel, $this->user['agent'] ?? 'f');
             $price = (float)$product['price_product'];
             if ($userDiscount !== 0) {
                 $price = $price - (($price * $userDiscount) / 100);

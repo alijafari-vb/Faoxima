@@ -45,6 +45,13 @@ const server = createServer(async (request, response) => {
                 { id: 'unlimited', name: 'پلن داخلی', traffic_gb: 0, time_days: 0, price: 80000 },
             ];
         }
+        if (action === 'purchase') {
+            payload = { order_id: 'new-order', service: { ...subscription, panel_type: 'rebecca',
+                product_name: '40 گیگ nn', plan_label: 'پیش‌فرض 20 گیگ 60 روز', total_traffic_gb: 20, subscription_url: secret } };
+            response.setHeader('Content-Type', 'application/json');
+            response.end(JSON.stringify({ status: true, ...payload }));
+            return;
+        }
         response.setHeader('Content-Type', 'application/json');
         response.end(JSON.stringify({ status: true, obj: payload }));
         return;
@@ -122,8 +129,15 @@ const server = createServer(async (request, response) => {
         await page.getByRole('heading', { name: 'خلاصهٔ سفارش' }).waitFor();
         assert.match(await page.locator('#view').innerText(), /۲۰ گیگ/);
         assert.doesNotMatch(await page.locator('#view').innerText(), /GB|پیش‌فرض تست/);
+        await page.locator('#custom-username').fill('new-fixture-user');
+        page.once('dialog', dialog => dialog.accept());
+        await page.locator('#do-purchase').click();
+        await page.getByRole('heading', { name: 'پیش‌فرض 20 گیگ 60 روز' }).waitFor({ timeout: 5000 });
+        assert.doesNotMatch(await page.locator('#view').innerText(), /40 گیگ nn/);
+        assert.equal(await page.locator('#ss-connection').inputValue(), secret);
+        assert.ok(calls.some(call => call.action === 'purchase' && call.data.custom_username === 'new-fixture-user'));
         assert.deepEqual(errors, []);
-        console.log('Mobile cards (320–430px), exact-order routes, private POST, admin scope and single-panel checkout passed.');
+        console.log('Mobile cards (320–430px), exact-order routes, private POST, admin scope, single-panel checkout and delivery labels passed.');
     } finally {
         await browser.close();
         await new Promise(resolve => server.close(resolve));

@@ -40,6 +40,7 @@ final class AdministrativeSettlement
             'keep_traffic' => $q['keep_traffic'] ? 1 : 0,
             'keep_time' => $q['keep_time'] ? 1 : 0,
             'product' => $product,
+            'quick' => $d['quick'] ?? null,
             'notify' => !empty($d['nf']) ? 1 : 0,
             'ref' => \Faoxima\Services\Renewal\AdminRenewalFlow::rxArRef($d),
         ];
@@ -85,7 +86,14 @@ final class AdministrativeSettlement
                 $newer = $pdo->prepare("SELECT COUNT(*) FROM renewal_operation WHERE service_key = ? AND id > ? AND state = 'verified'");
                 $newer->execute([(string) $op['service_key'], (int) $op['id']]);
                 $superseded = (int) $newer->fetchColumn() > 0;
-                if (!$superseded) {
+                if (!$superseded && !empty($ctx['quick'])) {
+                    $result = \Faoxima\Payments\Fulfillment\Claims::decode($op['result_state'] ?? null);
+                    if (($result['status'] ?? '') === 'active') {
+                        $pdo->prepare("UPDATE invoice SET Status = 'active' WHERE id_invoice = ?
+                            AND Status IN ('end_of_time', 'end_of_volume', 'expired', 'limited', 'sendedwarn', 'send_on_hold', 'on_hold')")
+                            ->execute([(string) $ctx['inv']]);
+                    }
+                } elseif (!$superseded) {
                     $sets = [];
                     $params = [];
                     if (is_array($ctx['product'] ?? null)) {
@@ -115,7 +123,7 @@ final class AdministrativeSettlement
                     'extend_user_by_admin',
                     date('Y/m/d H:i:s'),
                     '0',
-                    (string) json_encode(['op_id' => $opId, 'ref' => $ctx['ref'] ?? null, 'method' => $ctx['method'] ?? null, 'policy' => $ctx['policy'] ?? null, 'invoice_updated' => !$superseded]),
+                    (string) json_encode(['op_id' => $opId, 'invoice_id' => $ctx['inv'], 'ref' => $ctx['ref'] ?? null, 'method' => $ctx['method'] ?? null, 'policy' => $ctx['policy'] ?? null, 'extension' => $ctx['quick'] ?? null, 'invoice_updated' => !$superseded && empty($ctx['quick'])]),
                     'paid',
                 ]);
                 $done = $pdo->prepare("UPDATE renewal_operation SET finalize_state = 'done', finalized_at = ?, notify_state = ?, finalize_error = NULL, updated_at = ? WHERE op_id = ?");

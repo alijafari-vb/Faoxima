@@ -32,7 +32,6 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
         $payload['order_id'] = $invoice['id_invoice'];
-        $payload['plan_label'] = \Faoxima\Services\Subscriptions\PlanLabel::display($invoice);
         if (!isset($payload['panel_user_id'])) {
             $payload['panel_user_id'] = \Faoxima\Services\Subscriptions\ServiceSearch::detailPanelUserId(\Faoxima\Api\Runtime\Db::pdo(), $invoice);
         }
@@ -171,6 +170,7 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
                     'invoice_status' => $invoice['Status'],
                     'username' => $invoice['username'],
                     'product_name' => $invoice['name_product'],
+                    'plan_label' => \Faoxima\Services\Subscriptions\PlanLabel::display($invoice),
                     'panel_type' => $panel['type'] ?? '',
                     'subscription_url' => $savedLink,
                     'service_output' => [['type' => 'link', 'value' => $savedLink]],
@@ -547,6 +547,7 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             'username'                 => $remote['username'] ?? $invoice['username'],
             'display_username'         => \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername((string)($remote['username'] ?? $invoice['username']), (string)($invoice['Service_location'] ?? '')),
             'product_name'             => $invoice['name_product'],
+            'plan_label'               => \Faoxima\Services\Subscriptions\PlanLabel::display($invoice),
             'panel_user_id'            => $remote['panel_user_id'] ?? null,
             'is_test'                  => $isTest,
             'is_stock'                 => false,
@@ -752,6 +753,7 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             'status'                   => $statusLabel,
             'username'                 => (string)$invoice['username'],
             'product_name'             => (string)$invoice['name_product'],
+            'plan_label'               => \Faoxima\Services\Subscriptions\PlanLabel::display($invoice),
             'is_test'                  => false,
             'is_stock'                 => true,
             'invoice_status'           => $invoiceStatus,

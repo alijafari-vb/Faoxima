@@ -115,7 +115,8 @@ final class ReservationRecovery
                 return ['op_id' => $opId, 'outcome' => 'manual_review', 'reason' => 'panel_state_ambiguous', 'op' => $op];
             }
             if ($class === 'target') {
-                \Faoxima\Services\Renewal\ReservationStore::opUpdate($runtimePdo, $opId, ['state' => 'verified', 'stage' => 'reconciled', 'result_state' => \Faoxima\Services\Fulfillment\ProviderState::limits($snapshot)]);
+                \Faoxima\Services\Renewal\ReservationStore::opUpdate($runtimePdo, $opId, ['state' => 'verified', 'stage' => 'reconciled',
+                    'result_state' => \Faoxima\Services\Fulfillment\ProviderState::limits($snapshot) + ['status' => $snapshot['status'] ?? null]]);
                 if (is_callable([\Faoxima\Services\Renewal\AdministrativeSettlement::class, 'arFinalizeOperation'])) {
                     \Faoxima\Services\Renewal\AdministrativeSettlement::arFinalizeOperation($runtimePdo, $opId);
                 }

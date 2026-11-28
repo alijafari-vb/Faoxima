@@ -115,7 +115,7 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
             ? \Faoxima\Orders\Pricing\ExchangePricing::fxCustomBasePrice($panel, $agent, $product['Volume_constraint'] ?? 0, $product['Service_time'] ?? 0)
             : $product['price_product'];
         if (empty($custom)) {
-            $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $panel);
+            $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $panel, $this->user['agent'] ?? 'f');
         }
         $product['price_product'] = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($product['price_product'], $panel, $fxKinds);
         if (!empty($custom)) {

@@ -12,6 +12,7 @@ use PDO;
 final class ServiceSearch
 {
     public const VISIBLE_STATUS = "Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'disabled', 'disablebyadmin')";
+    public const ADMIN_STATUS = '(' . self::VISIBLE_STATUS . " OR Status IN ('limited', 'expired', 'disabledn', 'on_hold'))";
     public const MAX_QUERY_LENGTH = 2048;
     public const TABLE_SORTS = ['recent', 'username', 'panel_user_id', 'days_remaining', 'remaining_bytes', 'expires_at'];
     private const REBECCA_CLIENT_FORMATS = [
@@ -104,7 +105,11 @@ final class ServiceSearch
             }
             $localId = self::localSubscriptionId($query);
             if ($localId !== null) {
-                return ['BINARY id_invoice = :svc_order', [':svc_order' => $localId]];
+                $known = $pdo->prepare("SELECT 1 FROM invoice WHERE ($scope) AND BINARY id_invoice = :svc_order LIMIT 1");
+                $known->execute($scopeParams + [':svc_order' => $localId]);
+                if ($known->fetchColumn() !== false) {
+                    return ['BINARY id_invoice = :svc_order', [':svc_order' => $localId]];
+                }
             }
             $exact[] = '(BINARY user_info = :svc_raw_url OR BINARY JSON_UNQUOTE(JSON_EXTRACT('
                 . "IF(JSON_VALID(user_info), user_info, NULL), '$.subscription_url')) = :svc_cached_url)";
@@ -121,7 +126,7 @@ final class ServiceSearch
             AND Service_location IN (SELECT name_panel FROM marzban_panel WHERE type = 'rebecca')");
         $panels->execute($scopeParams);
         foreach ($panels->fetchAll(PDO::FETCH_COLUMN) as $panel) {
-            $matches = iterator_to_array(self::rebeccaMatchingUsernames($panel, $query, $url, $number, $uuid), false);
+            $matches = array_column(iterator_to_array(self::rebeccaMatchingUsers($panel, $query, $url, $number, $uuid), false), 'username');
             if ($number !== null && $matches === []) {
                 $matches = self::rebeccaIdFromScopedNames($pdo, $panel, $number, $scope, $scopeParams);
             }
@@ -188,7 +193,7 @@ final class ServiceSearch
             return null;
         }
         if ($panel['type'] === 'rebecca' && $url !== null) {
-            $usernames = array_unique(iterator_to_array(self::rebeccaMatchingUsernames($panel['name_panel'], $query, $url, null, null), false));
+            $usernames = array_unique(array_column(iterator_to_array(self::rebeccaMatchingUsers($panel['name_panel'], $query, $url, null, null), false), 'username'));
             return count($usernames) === 1 ? reset($usernames) : null;
         }
         if ($url === null || $panel['type'] === 'rebecca') {
@@ -223,7 +228,37 @@ final class ServiceSearch
         return null;
     }
 
-    private static function rebeccaMatchingUsernames(string $panel, string $query, ?array $url, ?string $number, ?string $uuid): iterable
+    /** Look up exact remote accounts when the administrator cannot find a local subscription. */
+    public static function adminRebeccaMatches(PDO $pdo, string $query): array
+    {
+        $query = trim($query);
+        if ($query === '' || strlen($query) > self::MAX_QUERY_LENGTH || preg_match('/^order:/i', $query)) {
+            return [];
+        }
+        $url = self::url($query);
+        $uuid = self::uuid($query);
+        $number = $uuid === null ? self::numericId($query) : null;
+        if ($url === null && $uuid === null && $number === null
+            && (!preg_match('/^[\p{L}\p{N}_.@-]{1,128}$/uD', $query) || self::isNumericQuery($query))) {
+            return [];
+        }
+        $matches = [];
+        $panels = $pdo->query("SELECT name_panel FROM marzban_panel WHERE type = 'rebecca'")->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($panels as $panel) {
+            $isUsername = $url === null && $number === null && $uuid === null;
+            $accounts = $isUsername
+                ? Rebecca::rebeccaListUsers($panel, usernames: [$query])
+                : self::rebeccaMatchingUsers($panel, $query, $url, $number, $uuid);
+            foreach ($accounts as $account) {
+                if (!$isUsername || ($account['username'] ?? null) === $query) {
+                    $matches[$panel . "\0" . $account['username']] = ['panel' => $panel, 'account' => $account];
+                }
+            }
+        }
+        return array_values($matches);
+    }
+
+    private static function rebeccaMatchingUsers(string $panel, string $query, ?array $url, ?string $number, ?string $uuid): iterable
     {
         $links = [$url];
         if ($url !== null && in_array(str_replace('_', '-', strtolower(rawurldecode(basename($url[1])))), self::REBECCA_CLIENT_FORMATS, true)) {
@@ -244,7 +279,7 @@ final class ServiceSearch
                     continue;
                 }
                 $matched = true;
-                yield $username;
+                yield $user;
                 if ($number !== null) {
                     return;
                 }

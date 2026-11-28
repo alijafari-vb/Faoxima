@@ -235,12 +235,13 @@ final class WebAccessAndReceiptReview
             ]);
             $datatextbot['textafterpay'] = $marzban_list_get['type'] == "Manualsale" ? $datatextbot['textmanual'] : $datatextbot['textafterpay'];
             $datatextbot['textafterpay'] = $marzban_list_get['type'] == "WGDashboard" ? $datatextbot['text_wgdashboard'] : $datatextbot['textafterpay'];
+            $deliveryPlanLabel = \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($info_product);
             if (intval($info_product['Service_time']) == 0)
                 $info_product['Service_time'] = $textbotlang['users']['stateus']['Unlimited'];
             if (intval($info_product['Volume_constraint']) == 0)
                 $info_product['Volume_constraint'] = $textbotlang['users']['stateus']['Unlimited'];
             $textcreatuser = str_replace('{username}', "<code>{$DataUserOut['username']}</code>", \Faoxima\Telegram\Support\SubscriptionText::template($datatextbot['textafterpay']));
-            $textcreatuser = str_replace('{name_service}', $info_product['name_product'], $textcreatuser);
+            $textcreatuser = str_replace('{name_service}', $deliveryPlanLabel, $textcreatuser);
             $textcreatuser = str_replace('{location}', $marzban_list_get['name_panel'], $textcreatuser);
             $textcreatuser = str_replace('{day}', $info_product['Service_time'], $textcreatuser);
             $textcreatuser = str_replace('{volume}', $info_product['Volume_constraint'], $textcreatuser);

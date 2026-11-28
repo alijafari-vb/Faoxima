@@ -1261,6 +1261,7 @@ try {
         code_product varchar(200)  NULL,
         name_product varchar(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
         price_product varchar(2000) NULL,
+        role_prices TEXT NULL,
         Volume_constraint varchar(2000) NULL,
         Location varchar(500) NULL,
         Service_time varchar(200) NULL,
@@ -1283,6 +1284,7 @@ try {
         }
     } else {
         \Faoxima\Core\Database\Db::addFieldToTable("product", "one_buy_status", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "role_prices", null, "TEXT");
         \Faoxima\Core\Database\Db::addFieldToTable("product", "Location", null, "VARCHAR(200)");
         \Faoxima\Core\Database\Db::addFieldToTable("product", "inbounds", null, "TEXT");
         \Faoxima\Core\Database\Db::addFieldToTable("product", "proxies", null, "TEXT");

@@ -104,7 +104,7 @@ final class ConfirmRenewal
             $fxRenewCustom = ($nameloc['name_product'] == "🛍 حجم دلخواه" || $nameloc['name_product'] == "⚙️ سرویس دلخواه" || \Faoxima\Services\Renewal\Plans::renewalIsCustomCode($userdata['code_product'] ?? ''));
             $fxRenewKinds = $fxRenewCustom ? ['custom_volume', 'custom_time'] : 'product';
             if (!$fxRenewCustom) {
-                $prodcut = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($prodcut, $marzban_list_get);
+                $prodcut = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($prodcut, $marzban_list_get, $user['agent'] ?? 'f');
             }
             $prodcut['price_product'] = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($prodcut['price_product'], $marzban_list_get, $fxRenewKinds);
             $pricelastextend = $prodcut['price_product'];

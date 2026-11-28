@@ -124,7 +124,7 @@ final class RenewalSelection
                     if (is_array($hide_panel) && in_array($nameloc['Service_location'], $hide_panel)) {
                         error_log("Product {$result['code_product']} is marked hidden for {$nameloc['Service_location']} but was kept visible for extend.");
                     }
-                    $result = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($result, $marzban_list_get);
+                    $result = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($result, $marzban_list_get, $user['agent'] ?? 'f');
                     if (intval($user['pricediscount']) != 0) {
                         $resultper = ($result['price_product'] * $user['pricediscount']) / 100;
                         $result['price_product'] = $result['price_product'] - $resultper;
@@ -213,7 +213,7 @@ final class RenewalSelection
             $productextend = ['inline_keyboard' => []];
             $statusshowprice = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($marzban_list_get, 'showprice') ? "onshowprice" : "offshowprice";
             while ($result = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                $result = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($result, $marzban_list_get);
+                $result = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($result, $marzban_list_get, $user['agent'] ?? 'f');
                 if (intval($user['pricediscount']) != 0) {
                     $resultper = ($result['price_product'] * $user['pricediscount']) / 100;
                     $result['price_product'] = $result['price_product'] - $resultper;
@@ -319,7 +319,7 @@ final class RenewalSelection
             }
             $fxRenewKinds = $product['code_product'] === "customvolume" ? ['custom_volume', 'custom_time'] : 'product';
             if ($product['code_product'] !== "customvolume") {
-                $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $marzban_list_get);
+                $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $marzban_list_get, $user['agent'] ?? 'f');
             }
             $product['price_product'] = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($product['price_product'], $marzban_list_get, $fxRenewKinds);
             \Faoxima\Telegram\Conversation\ConversationData::savedata("save", "time", $product['Service_time']);
@@ -441,7 +441,7 @@ final class RenewalSelection
             $fxRenewCustom = ($nameloc['name_product'] == "🛍 حجم دلخواه" || $nameloc['name_product'] == "⚙️ سرویس دلخواه" || \Faoxima\Services\Renewal\Plans::renewalIsCustomCode($userdate['code_product'] ?? ''));
             $fxRenewKinds = $fxRenewCustom ? ['custom_volume', 'custom_time'] : 'product';
             if (!$fxRenewCustom && is_array($info_product)) {
-                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get);
+                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get, $user['agent'] ?? 'f');
             }
             if (is_array($info_product) && isset($info_product['price_product'])) {
                 $info_product['price_product'] = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($info_product['price_product'], $marzban_list_get, $fxRenewKinds);

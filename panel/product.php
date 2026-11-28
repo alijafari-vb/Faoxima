@@ -129,6 +129,7 @@ if (is_string($nameProduct)) {
                             $categoryItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['category'] ?? '')))));
                             $locationItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['Location'] ?? '')))));
                             $agent_type = 'عادی'; $agent_badge = 'badge-gray';
+                            if (in_array($list['agent'], ['all', 'allusers'], true)) { $agent_type = 'همهٔ گروه‌ها'; }
                             if ($list['agent'] == 'n')  { $agent_type = 'نماینده';      $agent_badge = 'badge-purple';  }
                             if ($list['agent'] == 'n2') { $agent_type = 'نماینده ویژه';  $agent_badge = 'badge-warning'; }
                         ?>
@@ -165,6 +166,7 @@ if (is_string($nameProduct)) {
                                             onclick="faoximaOpenClone(<?php echo htmlspecialchars(json_encode([
                                                 'name'     => $list['name_product'],
                                                 'price'    => $list['price_product'],
+                                                'role_prices' => \Faoxima\Orders\Pricing\PlanPrices::overrides($list),
                                                 'volume'   => $list['Volume_constraint'],
                                                 'time'     => $list['Service_time'],
                                                 'location' => $list['Location'],
@@ -252,13 +254,22 @@ if (is_string($nameProduct)) {
 
             <div class="form-row">
                 <div class="form-group">
-                    <label class="form-label">قیمت (تومان)</label>
+                    <label class="form-label">قیمت مشتری / پایه (تومان)</label>
                     <input type="text" name="price_product" class="form-control" data-money required>
                 </div>
                 <div class="form-group">
                     <label class="form-label">حجم (GB)</label>
                     <input type="number" name="volume_product" class="form-control" required>
                 </div>
+            </div>
+
+            <div class="form-row">
+                <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::ROLES as $role => $label): ?>
+                    <div class="form-group">
+                        <label class="form-label" for="add_role_<?php echo $role; ?>">قیمت <?php echo $label; ?> (تومان)</label>
+                        <input type="text" id="add_role_<?php echo $role; ?>" name="role_price[<?php echo $role; ?>]" class="form-control" data-money placeholder="قیمت پایه">
+                    </div>
+                <?php endforeach; ?>
             </div>
 
             <div class="form-row">
@@ -269,7 +280,8 @@ if (is_string($nameProduct)) {
                 <div class="form-group">
                     <label class="form-label">نوع کاربر</label>
                     <select name="agent_product" class="form-control" required>
-                        <option value="f">کاربر عادی</option>
+                        <option value="all">همهٔ گروه‌ها</option>
+                        <option value="f">مشتری</option>
                         <option value="n">نماینده</option>
                         <option value="n2">نماینده پیشرفته</option>
                     </select>
@@ -351,13 +363,22 @@ if (is_string($nameProduct)) {
 
             <div class="form-row">
                 <div class="form-group">
-                    <label class="form-label">قیمت (تومان)</label>
+                    <label class="form-label">قیمت مشتری / پایه (تومان)</label>
                     <input type="text" name="price_product" id="clone_price" class="form-control" data-money required>
                 </div>
                 <div class="form-group">
                     <label class="form-label">حجم (GB)</label>
                     <input type="number" name="volume_product" id="clone_volume" class="form-control" required>
                 </div>
+            </div>
+
+            <div class="form-row">
+                <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::ROLES as $role => $label): ?>
+                    <div class="form-group">
+                        <label class="form-label" for="clone_role_<?php echo $role; ?>">قیمت <?php echo $label; ?> (تومان)</label>
+                        <input type="text" id="clone_role_<?php echo $role; ?>" name="role_price[<?php echo $role; ?>]" class="form-control" data-money placeholder="قیمت پایه">
+                    </div>
+                <?php endforeach; ?>
             </div>
 
             <div class="form-row">
@@ -368,7 +389,8 @@ if (is_string($nameProduct)) {
                 <div class="form-group">
                     <label class="form-label">نوع کاربر</label>
                     <select name="agent_product" id="clone_agent" class="form-control" required>
-                        <option value="f">کاربر عادی</option>
+                        <option value="all">همهٔ گروه‌ها</option>
+                        <option value="f">مشتری</option>
                         <option value="n">نماینده</option>
                         <option value="n2">نماینده پیشرفته</option>
                     </select>
@@ -489,6 +511,11 @@ function faoximaDeleteProduct(id) {
   function faoximaOpenClone(p) {
     document.getElementById('clone_name').value = p.name;
     document.getElementById('clone_price').value = window.FaoximaMoneyInput ? window.FaoximaMoneyInput.format(p.price) : p.price;
+    for (var role of ['n', 'n2']) {
+      var roleInput = document.getElementById('clone_role_' + role);
+      var rolePrice = p.role_prices?.[role];
+      roleInput.value = rolePrice == null ? '' : (window.FaoximaMoneyInput ? window.FaoximaMoneyInput.format(rolePrice) : rolePrice);
+    }
     document.getElementById('clone_volume').value = p.volume;
     document.getElementById('clone_time').value = p.time;
     document.getElementById('clone_note').value = p.note;
@@ -507,6 +534,8 @@ function faoximaDeleteProduct(id) {
     }
     var agentSel = document.getElementById('clone_agent');
     if (agentSel) {
+      agentSel.value = 'f';
+      if (p.agent === 'allusers') p.agent = 'all';
       for (var j = 0; j < agentSel.options.length; j++) {
         if (agentSel.options[j].value === p.agent) { agentSel.selectedIndex = j; break; }
       }

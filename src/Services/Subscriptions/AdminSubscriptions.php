@@ -29,7 +29,7 @@ final class AdminSubscriptions
             return false;
         }
         $online = $match[1] === 'online';
-        [$scope, $params, $unavailable] = $online ? ServiceSearch::onlineScope($pdo) : [ServiceSearch::VISIBLE_STATUS, [], 0];
+        [$scope, $params, $unavailable] = $online ? ServiceSearch::onlineScope($pdo) : [ServiceSearch::ADMIN_STATUS, [], 0];
         $summary = $unavailable > 0 ? "\nوضعیت اتصال $unavailable پنل در دسترس نیست." : '';
         $back[] = SubscriptionTable::button('جستجوی اشتراک', 'subadmin_search');
         Steps::step('home', $chat);

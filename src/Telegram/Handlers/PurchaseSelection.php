@@ -408,7 +408,7 @@ final class PurchaseSelection
             }
             $fxBuyKinds = $parts[0] == "customvolume" ? ['custom_volume', 'custom_time'] : 'product';
             if ($parts[0] != "customvolume") {
-                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get);
+                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get, $user['agent'] ?? 'f');
             }
             if (intval($user['pricediscount']) != 0) {
                 $resultper = ($info_product['price_product'] * $user['pricediscount']) / 100;

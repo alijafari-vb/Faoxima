@@ -84,7 +84,7 @@ final class ConfirmBulkPurchase
             }
             $fxBulkKinds = $parts[0] == "customvolume" ? ['custom_volume', 'custom_time'] : 'product';
             if ($parts[0] != "customvolume") {
-                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get);
+                $info_product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($info_product, $marzban_list_get, $user['agent'] ?? 'f');
             }
             if ($user['Processing_value_price'] !== null && $user['Processing_value_price'] !== '') {
                 $priceproduct = (float) $user['Processing_value_price'];
@@ -343,7 +343,7 @@ final class ConfirmBulkPurchase
 🧑‍🦯 شما میتوانید شیوه اتصال را  با فشردن دکمه زیر و انتخاب سیستم عامل خود را دریافت کنید";
                 }
                 $textcreatuser = str_replace('{username}', "<code>" . \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername($dataoutput['username'], $marzban_list_get) . "</code>", \Faoxima\Telegram\Support\SubscriptionText::template($datatextbot['textafterpay']));
-                $textcreatuser = str_replace('{name_service}', $info_product['name_product'], $textcreatuser);
+                $textcreatuser = str_replace('{name_service}', \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($info_product), $textcreatuser);
                 $textcreatuser = str_replace('{location}', $marzban_list_get['name_panel'], $textcreatuser);
                 $textcreatuser = str_replace('{day}', $info_product['Service_time'], $textcreatuser);
                 $textcreatuser = str_replace('{volume}', $info_product['Volume_constraint'], $textcreatuser);

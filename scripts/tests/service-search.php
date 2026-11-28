@@ -73,6 +73,13 @@ if (PHP_SAPI === 'cli-server') {
         return;
     }
     $query = $_GET['search'] ?? null;
+    if ($panel === 'east' && (in_array($query, ['46', 'depleted-key'], true) || ($_GET['username'] ?? null) === 'depleted')) {
+        echo json_encode(['total' => 1, 'users' => [[
+            'username' => 'depleted', 'id' => 46, 'status' => 'limited', 'data_limit' => 500, 'used_traffic' => 500,
+            'subscription_url' => 'https://shop.example.test/sub/depleted-key',
+        ]]]);
+        return;
+    }
     if ($query !== null && $query === '91' && $panel === 'east' && (int)($_GET['offset'] ?? 0) === 0) {
         $rows = [];
         for ($i = 0; $i < 50; $i++) {
@@ -190,6 +197,21 @@ foreach ([
     $stmt->execute($params);
     same($ids, $stmt->fetchAll(PDO::FETCH_COLUMN), 'web user search: ' . $query);
 }
+$insert->execute(['depleted-invoice', '100', 'depleted', 'east', 'limited', null, '5', null, '{}']);
+[$condition, $params] = ServiceSearch::condition($pdo, '۴۶', ServiceSearch::ADMIN_STATUS, []);
+$stmt = $pdo->prepare('SELECT id_invoice FROM invoice WHERE ' . ServiceSearch::ADMIN_STATUS . " AND $condition");
+$stmt->execute($params);
+same('depleted-invoice', $stmt->fetchColumn(), 'Admin search includes legacy exhausted invoices');
+$pdo->exec("DELETE FROM invoice WHERE id_invoice = 'depleted-invoice'");
+foreach (['۴۶', 'depleted', 'https://shop.example.test:443/sub/depleted-key'] as $reference) {
+    $matches = ServiceSearch::adminRebeccaMatches($pdo, $reference);
+    same(['depleted'], array_column(array_column($matches, 'account'), 'username'), 'Rebecca-only account is found: ' . $reference);
+    same('limited', $matches[0]['account']['status'], 'Rebecca-only results retain the live exhausted status');
+}
+same([], ServiceSearch::adminRebeccaMatches($pdo, 'https://other.example.test/sub/depleted-key'), 'Remote account lookup verifies subscription host');
+same([], ServiceSearch::adminRebeccaMatches($pdo, 'order:46'), 'An order number cannot resolve an unrelated panel account');
+same([], search($pdo, '46', '100'), 'A customer cannot see a Rebecca-only account');
+same('پیش‌فرض 40 گیگ 30 روز', PlanLabel::escapedDisplay(['name_product' => '40 گیگ nn', 'Volume' => 40, 'Service_time' => 30]), 'Delivery uses the purchased terms');
 same(['e123'], search($pdo, '۹۱', '100'), 'Persian numeric ID / buyer');
 same(['w123'], search($pdo, '#٩١', '200'), 'Arabic digits / second owner');
 same(['e123', 'w123'], search($pdo, '91', null), 'same numeric ID on two panels / administrator');

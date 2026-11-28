@@ -60,7 +60,7 @@ final class CatalogKeyboard
             }
 
 
-            $result = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($result, $fxPanelRow);
+            $result = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($result, $fxPanelRow, $agentFilter ?? 'f');
             if(intval($pricediscount) != 0){
                 $resultper = ($result['price_product'] * $pricediscount) / 100;
                 $result['price_product'] = $result['price_product'] -$resultper;

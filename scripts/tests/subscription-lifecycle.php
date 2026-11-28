@@ -2,7 +2,15 @@
 
 declare(strict_types=1);
 
+use Faoxima\Orders\Pricing\ExchangePricing;
+use Faoxima\Orders\Pricing\PlanPrices;
 use Faoxima\Services\Fulfillment\Purchase;
+use Faoxima\Services\Fulfillment\WalletExtensions;
+use Faoxima\Wallet\Balance\Balances;
+use Faoxima\Services\Renewal\AdministrativePlans;
+use Faoxima\Services\Renewal\AdministrativeSettlement;
+use Faoxima\Services\Renewal\AdminRenewalFlow;
+use Faoxima\Services\Renewal\ReservationStore;
 use Faoxima\Services\Renewal\WalletRenewal;
 use Faoxima\Services\Subscriptions\InvoiceDeletion;
 
@@ -110,4 +118,87 @@ foreach ($scenarios as $id => [$role, $limit, $before, $after]) {
     $debits->execute([$id]);
     check((int) $debits->fetchColumn() === (int) $expected, "Ledger debit is written once for $id");
 }
+foreach ([
+    ['volume-unlimited', 'n2', '0', -500, -1500],
+    ['volume-at-cap', 'n2', '1500', -500, -1500],
+    ['volume-over-cap', 'n2', '1499', -500, -500],
+    ['volume-level-one', 'n', '0', 0, 0],
+    ['volume-missing-cap', 'n2', null, 0, 0],
+] as [$id, $role, $cap, $before, $after]) {
+    $account->execute([$id, $before, $role, $cap]);
+    $profile = ['id' => $id, 'agent' => $role, 'maxbuyagent' => $cap];
+    $allowed = $after !== $before;
+    check(Balances::allowsResellerCredit($profile, $before, 1000) === $allowed, "Mini App wallet routing for $id");
+    $order = ['operation_id' => $id, 'invoice_id' => $id, 'discount_code' => ''];
+    $result = WalletExtensions::reserve($pdo, $profile, $id, $order, 'extra_user', 1000, $role, 'fixture');
+    check($result['ok'] === $allowed, "Extra traffic credit eligibility for $id");
+    check((int) Balances::read($pdo, $id) === $after, "Extra traffic wallet balance for $id");
+    if ($allowed) {
+        $retry = WalletExtensions::reserve($pdo, $profile, $id, $order, 'extra_user', 1000, $role, 'fixture');
+        check($retry['reason'] === 'operation_already_recorded', "Extra traffic can only charge once for $id");
+        check((int) Balances::read($pdo, $id) === $after, "Extra traffic retry preserves balance for $id");
+    } else {
+        check($result['reason'] === 'insufficient_balance', "Actual rejection reason is insufficient balance for $id");
+    }
+    $debits = $pdo->prepare("SELECT COUNT(*) FROM wallet_ledger WHERE id_user = ? AND direction = 'debit'");
+    $debits->execute([$id]);
+    check((int) $debits->fetchColumn() === (int) $allowed, "Extra traffic has exactly one ledger debit when successful for $id");
+}
+
+$pdo->exec("CREATE TEMPORARY TABLE product (id INT PRIMARY KEY, price_product VARCHAR(40))");
+$pdo->exec("INSERT INTO product VALUES (1, '180000')");
+PlanPrices::ensureColumn($pdo);
+PlanPrices::ensureColumn($pdo);
+$prices = PlanPrices::fromForm(['role_price' => ['n' => '150000', 'n2' => '130000']]);
+$pdo->prepare("UPDATE product SET role_prices = ? WHERE id = 1")->execute([$prices]);
+$product = $pdo->query("SELECT * FROM product WHERE id = 1")->fetch(PDO::FETCH_ASSOC);
+foreach (['f' => 180000, 'n' => 150000, 'n2' => 130000] as $role => $price) {
+    check((int) ExchangePricing::fxApplyToProduct($product, [], $role)['price_product'] === $price, "A shared plan quote uses the price for $role");
+}
+check((int) PlanPrices::forRole(['price_product' => '180000'], 'n2') === 180000, 'Legacy plan price stays valid for every allowed role');
+check((int) PlanPrices::forRole(['price_product' => '180000', 'role_prices' => PlanPrices::fromForm(['role_price' => ['n2' => '0']])], 'n2') === 0, 'An explicit zero overrides the base price');
+check(PlanPrices::fromForm(['role_price' => ['n' => '', 'n2' => '']]) === null, 'Blank price overrides inherit the base amount');
+try {
+    PlanPrices::fromForm(['role_price' => ['n' => '-30']]);
+    throw new RuntimeException('Negative reseller price was accepted');
+} catch (InvalidArgumentException $expected) {
+}
+$pdo->exec("ALTER TABLE invoice ADD Volume VARCHAR(30), ADD Service_time VARCHAR(30), ADD time_sell BIGINT");
+$pdo->exec("UPDATE invoice SET Status = 'limited', Service_location = 'east', Volume = '10', Service_time = '30',
+    price_product = 150000 WHERE id_invoice = 'wallet'");
+$adminInvoice = $pdo->query("SELECT * FROM invoice WHERE id_invoice = 'wallet'")->fetch(PDO::FETCH_ASSOC);
+$panel = ['name_panel' => 'east', 'type' => 'rebecca'];
+$expires = time() + 86400 * 3;
+$gib = 1024 ** 3;
+$snapshot = ['ok' => true, 'exists' => true, 'status' => 'limited', 'expire' => $expires, 'data_limit' => 10 * $gib, 'used_traffic' => 10 * $gib];
+$adminVolume = array_replace(AdminRenewalFlow::rxArNew('900', $adminInvoice, $panel),
+    ['quick' => 'vol', 'mode' => 'custom', 'm' => 'carry_all', 'vt' => 'finite', 'vg' => 4, 'dt' => 'unchanged', 'nf' => 0]);
+$plan = AdministrativePlans::arBuild($pdo, null, $panel, $adminVolume, $snapshot);
+check($plan['ok'] && $plan['plan']['data_limit'] === 14 * $gib && $plan['plan']['expire'] === $expires
+    && $plan['plan']['target_used_traffic'] === 10 * $gib, 'Admin traffic extension restores a depleted subscription and preserves expiration and usage');
+$adminDays = array_replace($adminVolume, ['quick' => 'days', 'vt' => 'unchanged', 'dt' => 'finite', 'dg' => 5]);
+$dayPlan = AdministrativePlans::arBuild($pdo, null, $panel, $adminDays,
+    array_replace($snapshot, ['status' => 'active', 'used_traffic' => 2 * $gib]));
+check($dayPlan['ok'] && $dayPlan['plan']['expire'] === $expires + 5 * 86400
+    && $dayPlan['plan']['data_limit'] === 10 * $gib && $dayPlan['plan']['target_used_traffic'] === 2 * $gib,
+    'Admin day extension preserves traffic and adds exactly the requested days');
+check(AdministrativePlans::arBuild($pdo, null, $panel, $adminDays, array_replace($snapshot, ['expire' => 0]))['reason'] === 'unlimited_time',
+    'Admin is told when the time is already unlimited');
+
+$pdo->exec('DROP TEMPORARY TABLE renewal_operation');
+check(ReservationStore::ensureSchema($pdo), 'Admin renewal operation schema is available');
+$context = AdministrativeSettlement::arFinalizeContext($adminVolume, $plan, $adminInvoice, $panel);
+$opId = 'admin-fixture-' . bin2hex(random_bytes(8));
+$operation = $pdo->prepare("INSERT INTO renewal_operation (op_id, source, service_key, username, name_panel, id_invoice,
+    state, stage, finalize_state, finalize_context, result_state, created_at, updated_at)
+    VALUES (?, 'admin', ?, 'five', 'east', 'wallet', 'verified', 'done', 'pending', ?, ?, ?, ?)");
+$operation->execute([$opId, $opId, json_encode($context), '{"status":"active"}', time(), time()]);
+check(AdministrativeSettlement::arFinalizeOperation($pdo, $opId)['status'] === 'done', 'Verified admin extension settles');
+check(AdministrativeSettlement::arFinalizeOperation($pdo, $opId)['status'] === 'done', 'Repeating admin finalization is safe');
+$invoice = $pdo->query("SELECT Status, Volume, Service_time, price_product FROM invoice WHERE id_invoice = 'wallet'")->fetch(PDO::FETCH_ASSOC);
+check($invoice['Status'] === 'active' && (float) $invoice['price_product'] === 150000.0
+    && $invoice['Volume'] === '10' && $invoice['Service_time'] === '30', 'Admin extension restores local status and preserves original purchase terms');
+$history = $pdo->query("SELECT output FROM service_other WHERE type = 'extend_user_by_admin'")->fetchAll(PDO::FETCH_COLUMN);
+check(count($history) === 1 && json_decode($history[0], true)['invoice_id'] === 'wallet', 'Admin extension writes one history record linked to the original purchase');
+$pdo->prepare('DELETE FROM renewal_operation WHERE op_id = ?')->execute([$opId]);
 echo "Subscription lifecycle checks passed.\n";

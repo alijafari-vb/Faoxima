@@ -105,7 +105,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $fxKinds = empty($customService) ? 'product' : ['custom_volume', 'custom_time'];
         if (empty($customService)) {
-            $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $panel);
+            $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $panel, $this->user['agent'] ?? 'f');
         }
         if (!empty($customService)) {
             try {
@@ -236,7 +236,9 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $walletState = is_callable([\Faoxima\Orders\Checkout\Checkout::class, 'available']) ? \Faoxima\Orders\Checkout\Checkout::available(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id']) : ['balance' => (int) $this->user['Balance'], 'available' => (int) $this->user['Balance']];
         $shortfall = (float)$product['price_product'] - (float)$walletState['available'];
-        if ($shortfall > 0.0) {
+        if ($shortfall > 0.0 && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit(
+            $this->user, (float) $walletState['balance'], (float) $product['price_product']
+        )) {
             $directBuyEnabled = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($panel, 'directbuy');
 
             if (!$directBuyEnabled) {
@@ -433,7 +435,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
             if (($charge['reason'] ?? '') !== 'insufficient_balance') {
                 \Faoxima\Api\Runtime\Response::fail(500, 'ثبت خرید انجام نشد. لطفاً دوباره تلاش کنید.');
             }
-            \Faoxima\Api\Runtime\Response::fail(402, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_purchase_concurrent_balance_conflict', 'موجودی کافی نیست (تلاش هم‌زمان شناسایی شد). یک بار دیگر تلاش کنید.'));
+            \Faoxima\Api\Runtime\Response::fail(402, 'موجودی یا اعتبار کیف پول برای این خرید کافی نیست.');
         }
         $balanceChargedAtomically = $priceToCharge > 0;
 
@@ -513,7 +515,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
                     'status'            => 'active',
                     'active'            => true,
                     'expire'            => $expireTs,
-                    'product_name'      => (string)($product['name_product'] ?? ''),
+                    'product_name'      => \Faoxima\Services\Subscriptions\PlanLabel::display($product) ?? (string) ($product['name_product'] ?? ''),
                     'panel_name'        => (string)($panel['name_panel'] ?? ''),
                     'panel_type'        => 'stock',
                     'service_time_days' => (int)$serviceTime,
@@ -662,7 +664,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $template = \Faoxima\Telegram\Support\SubscriptionText::template($this->resolveTemplate($panel['type'] ?? ''));
         $template = str_replace('{username}', "<code>" . \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername($remote['username'], $panel) . "</code>", $template);
-        $template = str_replace('{name_service}', $product['name_product'] ?? '', $template);
+        $template = str_replace('{name_service}', \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($product), $template);
         $template = str_replace('{location}', $panel['name_panel'] ?? '', $template);
 
         $displayDays   = $serviceTime === 0 ? ($textbotlang['users']['stateus']['Unlimited'] ?? '∞') : $serviceTime;
@@ -826,7 +828,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'status'            => 'active',
                 'active'            => true,
                 'expire'            => $expireTs,
-                'product_name'      => (string)($product['name_product'] ?? ''),
+                'product_name'      => \Faoxima\Services\Subscriptions\PlanLabel::display($product) ?? (string) ($product['name_product'] ?? ''),
                 'panel_name'        => (string)($panel['name_panel'] ?? ''),
                 'panel_type'        => (string)($panel['type'] ?? ''),
                 'service_time_days' => $serviceTimeInt,

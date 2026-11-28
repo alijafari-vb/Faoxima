@@ -39,7 +39,7 @@ final class RenewalAdminAndDeletion
             if (!in_array($from_id, $admin_ids)) {
                 return;
             }
-            if ($text[0] == "/") {
+            if (str_starts_with((string) $text, "/extend ")) {
                 $usernameconfig = explode(" ", $text)[1] ?? '';
                 $id_invoice = \Faoxima\Core\Database\Db::select("invoice", "id_invoice", "username", $usernameconfig, 'select');
                 if ($id_invoice == false) {
@@ -50,7 +50,7 @@ final class RenewalAdminAndDeletion
             } else {
                 $id_invoice = $dataget[1];
             }
-            \Faoxima\Services\Renewal\AdminRenewalFlow::rxArStart($ManagePanel, $from_id, $id_invoice);
+            \Faoxima\Services\Renewal\AdminRenewalFlow::rxArStart($ManagePanel, $from_id, $id_invoice, $dataget[2] ?? null);
             break;
         case 3:
             if (!isset($update['message']) && empty($text)) {

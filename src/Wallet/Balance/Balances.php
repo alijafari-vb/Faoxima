@@ -8,6 +8,13 @@ use Throwable;
 
 final class Balances
 {
+    public static function allowsResellerCredit(array $user, float $balance, float $price): bool
+    {
+        $limit = (string) ($user['maxbuyagent'] ?? '');
+        return ($user['agent'] ?? '') === 'n2' && ctype_digit($limit)
+            && ((float) $limit === 0.0 || $balance - $price >= -(float) $limit);
+    }
+
     public static function read($pdo, $userId)
     {
         $stmt = $pdo->prepare("SELECT Balance FROM user WHERE id = :u");

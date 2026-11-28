@@ -331,11 +331,12 @@ final class ExchangePricing
         return self::fxRoundPrice($base * $context['multiplier'], $step);
     }
 
-    public static function fxApplyToProduct(array $product, array $panel): array
+    public static function fxApplyToProduct(array $product, array $panel, ?string $role = null): array
     {
         if (!empty($product['_fx_applied']) || !array_key_exists('price_product', $product)) {
             return $product;
         }
+        $product['price_product'] = PlanPrices::forRole($product, $role);
         if (self::fxContext($panel, 'product') === null) {
             return $product;
         }

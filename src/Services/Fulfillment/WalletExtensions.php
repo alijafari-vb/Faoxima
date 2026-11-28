@@ -30,7 +30,8 @@ final class WalletExtensions
                 throw new RuntimeException($blockingOperation === $order['operation_id'] ? 'operation_already_recorded' : 'operation_pending');
             }
             $charge = SellDiscounts::chargeServiceWallet(
-                $pdo, $order['discount_code'], $user, $price, $agent, $order['operation_id']
+                $pdo, $order['discount_code'], $user, $price, $agent, $order['operation_id'],
+                useResellerPurchaseCredit: true
             );
             if (empty($charge['ok'])) {
                 throw new RuntimeException((string) ($charge['reason'] ?? 'charge_failed'));
