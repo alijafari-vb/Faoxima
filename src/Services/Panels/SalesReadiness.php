@@ -197,7 +197,8 @@ final class SalesReadiness
                 $reasons['data']++;
                 continue;
             }
-            if (!self::rx_sr_positive($product['price_product'] ?? null)) {
+            $price = \Faoxima\Orders\Pricing\PlanPrices::forRole($product, (string) $agent);
+            if (!is_numeric($price) || (float) $price < 0) {
                 $reasons['price']++;
                 continue;
             }

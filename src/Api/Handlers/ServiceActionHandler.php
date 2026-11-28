@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Faoxima\Api\Handlers;
 
+use Faoxima\Services\Fulfillment\SubscriptionRefunds;
 use ManagePanel;
 use Throwable;
 
@@ -34,11 +35,6 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
                     return [\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_transfer_cannot_self', 'نمی‌توانید سرویس را به خودتان انتقال دهید.'), ''];
                 }
                 return [null, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_transfer_target_block_tpl', '👤 کاربر مقصد: <code>{target}</code>'), ['target' => htmlspecialchars($target, ENT_QUOTES)])];
-
-            case 'refund':
-                $reason = trim((string)($payload['reason'] ?? ''));
-                if (mb_strlen($reason) > 500) $reason = mb_substr($reason, 0, 500);
-                return [null, $reason !== '' ? \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_refund_reason_block_tpl', '📝 توضیح کاربر: {reason}'), ['reason' => htmlspecialchars($reason, ENT_QUOTES)]) : ''];
 
             case 'changelink':
             default:
@@ -72,6 +68,11 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::badRequest('username is required');
         }
 
+
+        if ($action === 'refund') {
+            $this->submitSubscriptionRefund($username);
+            return;
+        }
 
         $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
             'SELECT * FROM invoice WHERE id_user = :u AND username = :n LIMIT 1',
@@ -178,18 +179,6 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
         $kbRows = [];
 
 
-        if ($action === 'refund') {
-            $invId = (string)($invoice['id_invoice'] ?? '');
-            if ($invId !== '') {
-                $kbRows[] = [
-                    ['text' => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_refund_auto_btn', '🔄 بازگشت خودکار (مبلغ خرید)'), 'callback_data' => 'mafurefauto-' . $invId],
-                ];
-                $kbRows[] = [
-                    ['text' => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_refund_manual_btn', '✋ بازگشت دستی (تعیین مبلغ)'),  'callback_data' => 'mafurefmanu-' . $invId],
-                ];
-            }
-        }
-
         $kbRows[] = [['text' => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_receipt_view_user_btn', '👁 مشاهده کاربر'), 'url' => 'tg://user?id=' . $userId]];
         if ($manageUserBtn !== null) {
             $kbRows[] = [$manageUserBtn];
@@ -219,6 +208,47 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
             'message' => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_request_sent_success', '✅ درخواست شما برای ادمین ارسال شد. ادمین پس از بررسی، با شما تماس می‌گیرد.'),
             'action'  => $action,
         ]);
+    }
+
+    private function submitSubscriptionRefund(string $username): void
+    {
+        $pdo = \Faoxima\Api\Runtime\Db::pdo();
+        $owner = (string) $this->user['id'];
+        $order = \Faoxima\Api\Runtime\Input::nullableString($this->data, 'order_id');
+        if ($order === null) {
+            $stmt = $pdo->prepare("SELECT id_invoice FROM invoice WHERE id_user = ? AND BINARY username = ?
+                AND Status IN ('active', 'sendedwarn', 'send_on_hold', 'on_hold') LIMIT 2");
+            $stmt->execute([$owner, $username]);
+            $orders = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+            if (count($orders) !== 1) {
+                \Faoxima\Api\Runtime\Response::fail(409, 'اشتراک را دوباره از فهرست اشتراک‌های من باز کنید.');
+            }
+            $order = $orders[0];
+        }
+        $invoice = SubscriptionRefunds::invoice($pdo, $order, $owner);
+        if ($invoice === null || $invoice['username'] !== $username) {
+            \Faoxima\Api\Runtime\Response::notFound('اشتراک پیدا نشد.');
+        }
+
+        $payload = \Faoxima\Api\Runtime\Input::array($this->data, 'payload');
+        $reason = is_string($payload['reason'] ?? null) ? $payload['reason'] : '';
+        try {
+            $result = SubscriptionRefunds::submit($pdo, new ManagePanel(), $invoice, $owner, $reason);
+        } catch (Throwable $error) {
+            \Faoxima\Api\Runtime\Logger::exception($error, 'Subscription refund submission failed', ['invoice' => $order]);
+            \Faoxima\Api\Runtime\Response::fail(500, 'ثبت درخواست بازگشت وجه انجام نشد. دوباره تلاش کنید.');
+            return;
+        }
+        $status = $result['status'];
+        if ($status !== 'submitted') {
+            $code = match ($status) {
+                'delivery_failed', 'panel_unavailable' => 503,
+                'duplicate' => 409,
+                default => 422,
+            };
+            \Faoxima\Api\Runtime\Response::fail($code, SubscriptionRefunds::message($status));
+        }
+        \Faoxima\Api\Runtime\Response::ok(['kind' => 'request_sent', 'action' => 'refund', 'message' => SubscriptionRefunds::message($status)]);
     }
 
     private function performChangeLink(array $invoice): void

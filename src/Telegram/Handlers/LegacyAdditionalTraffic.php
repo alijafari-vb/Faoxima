@@ -2,6 +2,7 @@
 
 namespace Faoxima\Telegram\Handlers;
 
+use Faoxima\Services\Subscriptions\ExtraVolumeLimits;
 use Throwable;
 
 /**
@@ -45,12 +46,14 @@ final class LegacyAdditionalTraffic
             \Faoxima\Core\Database\Db::update("user", "Processing_value", $usernamepanel, "id", $from_id);
             \Faoxima\Core\Database\Db::update("user", "Processing_value_one", $location, "id", $from_id);
 
-            $textextra = sprintf($textbotlang['users']['Extra_volume']['enterextravolume'], $extrapricevalue);
+            $textextra = sprintf($textbotlang['users']['Extra_volume']['enterextravolume'], $extrapricevalue)
+                . "\n\n" . ExtraVolumeLimits::hint($locations, $user['agent']);
             sendmessage($from_id, $textextra, $backuser, 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step('getvolumeextras', $from_id);
             break;
         case 'legacy_traffic_amount':
             if (!isset($update['message']) && empty($text)) { return; }
+            $text = trim((string) convertPersianNumbersToEnglish((string) $text));
             if (!ctype_digit($text)) {
                 sendmessage($from_id, $textbotlang['Admin']['Product']['Invalidvolume'], $backuser, 'HTML');
                 return;
@@ -60,6 +63,10 @@ final class LegacyAdditionalTraffic
                 return;
             }
             $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $user['Processing_value_one'], "select");
+            if (($error = ExtraVolumeLimits::error($marzban_list_get, $user['agent'], (int) $text)) !== null) {
+                sendmessage($from_id, $error, $backuser, 'HTML');
+                return;
+            }
             $eextraprice = json_decode($marzban_list_get['priceextravolume'], true);
             $extrapricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'extra_volume');
             $priceextra = $extrapricevalue * $text;
@@ -89,6 +96,10 @@ final class LegacyAdditionalTraffic
             $fxExternalVerify = \Faoxima\Orders\Pricing\ExchangePricing::fxExtraQuoteVerify($from_id, \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteContextKey('extra_volume_external', (string) $user['Processing_value'] . '|' . (string) $user['Processing_value_one']), $fxExternalUnit, $volume, $fxExternalPanel, 'extra_volume');
             if ($fxExternalVerify['status'] === 'missing') {
                 sendmessage($from_id, $textbotlang['users']['stateus']['error'], null, 'html');
+                return;
+            }
+            if (($error = ExtraVolumeLimits::error($fxExternalPanel, $user['agent'], $fxExternalVerify['qty'])) !== null) {
+                sendmessage($from_id, $error, $backuser, 'HTML');
                 return;
             }
             if ($fxExternalVerify['status'] === 'changed') {

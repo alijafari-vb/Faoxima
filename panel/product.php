@@ -115,11 +115,10 @@ if (is_string($nameProduct)) {
                                 <th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th>
                                 <th>شناسه</th>
                                 <th>نام پلن</th>
-                                <th>قیمت</th>
+                                <th>قیمت و عرضه</th>
                                 <th>حجم (GB)</th>
                                 <th>زمان (روز)</th>
                                 <th>لوکیشن</th>
-                                <th>گروه کاربری</th>
                                 <th>دسته‌بندی</th>
                                 <th>عملیات</th>
                             </tr>
@@ -128,16 +127,27 @@ if (is_string($nameProduct)) {
                         <?php foreach ($listinvoice as $list):
                             $categoryItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['category'] ?? '')))));
                             $locationItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['Location'] ?? '')))));
-                            $agent_type = 'عادی'; $agent_badge = 'badge-gray';
-                            if (in_array($list['agent'], ['all', 'allusers'], true)) { $agent_type = 'همهٔ گروه‌ها'; }
-                            if ($list['agent'] == 'n')  { $agent_type = 'نماینده';      $agent_badge = 'badge-purple';  }
-                            if ($list['agent'] == 'n2') { $agent_type = 'نماینده ویژه';  $agent_badge = 'badge-warning'; }
+                            $groups = \Faoxima\Orders\Pricing\PlanPrices::audience($list['agent'] ?? null);
                         ?>
                             <tr data-detail-row data-detail-title="<?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?>">
                                 <td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label></td>
                                 <td data-label="شناسه" data-summary="1"><bdi class="product-id">#<?php echo (int)$list['id']; ?></bdi></td>
                                 <td data-label="نام پلن" data-summary="1"><span class="product-name"><?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?></span></td>
-                                <td data-label="قیمت" data-summary="1"><span class="product-price"><bdi><?php echo number_format($list['price_product']); ?></bdi><small class="currency-unit">تومان</small></span></td>
+                                <td data-label="قیمت و عرضه" data-summary="1">
+                                    <dl class="product-price-list">
+                                        <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::GROUPS as $role => $label): ?>
+                                            <div>
+                                                <dt><?= $label ?></dt>
+                                                <dd><?php if (in_array($role, $groups, true)): ?>
+                                                    <bdi><?= number_format((float) \Faoxima\Orders\Pricing\PlanPrices::forRole($list, $role)) ?></bdi>
+                                                    <small class="currency-unit">تومان</small>
+                                                <?php else: ?>
+                                                    <span class="product-price-list__off">عرضه نمی‌شود</span>
+                                                <?php endif; ?></dd>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </dl>
+                                </td>
                                 <td data-label="حجم (GB)"><span class="product-spec"><?php echo ((int)$list['Volume_constraint'] === 0) ? 'نامحدود' : (int)$list['Volume_constraint'] . ' GB'; ?></span></td>
                                 <td data-label="زمان (روز)"><span class="product-spec"><?php echo (int)$list['Service_time']; ?> روز</span></td>
                                 <td data-label="لوکیشن">
@@ -148,7 +158,6 @@ if (is_string($nameProduct)) {
                                         echo \Faoxima\Admin\Web\Support\CompactBadges::faoxima_render_compact_badges($locationBadgesHtml);
                                     ?>
                                 </td>
-                                <td data-label="گروه کاربری"><span class="badge <?php echo $agent_badge; ?>"><?php echo $agent_type; ?></span></td>
                                 <td data-label="دسته‌بندی">
                                     <?php
                                         $categoryBadgesHtml = array_map(function ($catItem) {
@@ -170,7 +179,7 @@ if (is_string($nameProduct)) {
                                                 'volume'   => $list['Volume_constraint'],
                                                 'time'     => $list['Service_time'],
                                                 'location' => $list['Location'],
-                                                'agent'    => $list['agent'],
+                                                'groups'   => $groups,
                                                 'category' => $list['category'] ?? '',
                                                 'note'     => $list['note'] ?? '',
                                                 'ip_limit' => $list['ip_limit'] ?? '0',
@@ -254,39 +263,16 @@ if (is_string($nameProduct)) {
 
             <div class="form-row">
                 <div class="form-group">
-                    <label class="form-label">قیمت مشتری / پایه (تومان)</label>
-                    <input type="text" name="price_product" class="form-control" data-money required>
+                    <label class="form-label">حجم (گیگابایت)</label>
+                    <input type="number" name="volume_product" class="form-control" min="0" step="any" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">حجم (GB)</label>
-                    <input type="number" name="volume_product" class="form-control" required>
+                    <label class="form-label">مدت (روز)</label>
+                    <input type="number" name="time_product" class="form-control" min="0" required>
                 </div>
             </div>
 
-            <div class="form-row">
-                <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::ROLES as $role => $label): ?>
-                    <div class="form-group">
-                        <label class="form-label" for="add_role_<?php echo $role; ?>">قیمت <?php echo $label; ?> (تومان)</label>
-                        <input type="text" id="add_role_<?php echo $role; ?>" name="role_price[<?php echo $role; ?>]" class="form-control" data-money placeholder="قیمت پایه">
-                    </div>
-                <?php endforeach; ?>
-            </div>
-
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">زمان (روز)</label>
-                    <input type="number" name="time_product" class="form-control" required>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">نوع کاربر</label>
-                    <select name="agent_product" class="form-control" required>
-                        <option value="all">همهٔ گروه‌ها</option>
-                        <option value="f">مشتری</option>
-                        <option value="n">نماینده</option>
-                        <option value="n2">نماینده پیشرفته</option>
-                    </select>
-                </div>
-            </div>
+            <?php $pricingProduct = []; $pricingPrefix = 'add'; require __DIR__ . '/lib/product_pricing.php'; ?>
 
             <div class="form-group">
                 <label class="form-label">دسته‌بندی <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
@@ -363,39 +349,16 @@ if (is_string($nameProduct)) {
 
             <div class="form-row">
                 <div class="form-group">
-                    <label class="form-label">قیمت مشتری / پایه (تومان)</label>
-                    <input type="text" name="price_product" id="clone_price" class="form-control" data-money required>
+                    <label class="form-label">حجم (گیگابایت)</label>
+                    <input type="number" name="volume_product" id="clone_volume" class="form-control" min="0" step="any" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">حجم (GB)</label>
-                    <input type="number" name="volume_product" id="clone_volume" class="form-control" required>
+                    <label class="form-label">مدت (روز)</label>
+                    <input type="number" name="time_product" id="clone_time" class="form-control" min="0" required>
                 </div>
             </div>
 
-            <div class="form-row">
-                <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::ROLES as $role => $label): ?>
-                    <div class="form-group">
-                        <label class="form-label" for="clone_role_<?php echo $role; ?>">قیمت <?php echo $label; ?> (تومان)</label>
-                        <input type="text" id="clone_role_<?php echo $role; ?>" name="role_price[<?php echo $role; ?>]" class="form-control" data-money placeholder="قیمت پایه">
-                    </div>
-                <?php endforeach; ?>
-            </div>
-
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">زمان (روز)</label>
-                    <input type="number" name="time_product" id="clone_time" class="form-control" required>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">نوع کاربر</label>
-                    <select name="agent_product" id="clone_agent" class="form-control" required>
-                        <option value="all">همهٔ گروه‌ها</option>
-                        <option value="f">مشتری</option>
-                        <option value="n">نماینده</option>
-                        <option value="n2">نماینده پیشرفته</option>
-                    </select>
-                </div>
-            </div>
+            <?php $pricingProduct = []; $pricingPrefix = 'clone'; require __DIR__ . '/lib/product_pricing.php'; ?>
 
             <div class="form-group">
                 <label class="form-label">دسته‌بندی <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
@@ -510,9 +473,9 @@ function faoximaDeleteProduct(id) {
 
   function faoximaOpenClone(p) {
     document.getElementById('clone_name').value = p.name;
-    document.getElementById('clone_price').value = window.FaoximaMoneyInput ? window.FaoximaMoneyInput.format(p.price) : p.price;
+    document.getElementById('clone_price_f').value = window.FaoximaMoneyInput ? window.FaoximaMoneyInput.format(p.price) : p.price;
     for (var role of ['n', 'n2']) {
-      var roleInput = document.getElementById('clone_role_' + role);
+      var roleInput = document.getElementById('clone_price_' + role);
       var rolePrice = p.role_prices?.[role];
       roleInput.value = rolePrice == null ? '' : (window.FaoximaMoneyInput ? window.FaoximaMoneyInput.format(rolePrice) : rolePrice);
     }
@@ -532,14 +495,9 @@ function faoximaDeleteProduct(id) {
       var locValues = String(p.location || '').split(',').map(function (v) { return v.trim(); }).filter(function (v) { return v !== ''; });
       faoximaPanelPickerSetSelected(locPicker, locValues);
     }
-    var agentSel = document.getElementById('clone_agent');
-    if (agentSel) {
-      agentSel.value = 'f';
-      if (p.agent === 'allusers') p.agent = 'all';
-      for (var j = 0; j < agentSel.options.length; j++) {
-        if (agentSel.options[j].value === p.agent) { agentSel.selectedIndex = j; break; }
-      }
-    }
+    document.querySelectorAll('#clone_pricing input[type="checkbox"]').forEach(input => {
+      input.checked = p.groups.includes(input.value);
+    });
     var catPicker = document.getElementById('clone_product_category_picker');
     var catInput = document.getElementById('clone_category_custom');
     if (catPicker) {

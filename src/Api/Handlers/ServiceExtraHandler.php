@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Faoxima\Api\Handlers;
 
+use Faoxima\Services\Subscriptions\ExtraVolumeLimits;
+use Faoxima\Services\Subscriptions\ServiceSearch;
 use ManagePanel;
 use RuntimeException;
 use Throwable;
@@ -30,12 +32,28 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         \Faoxima\Api\Runtime\Response::badRequest('Unknown mode for service_extra');
     }
 
+    private function amount(bool $required): int
+    {
+        $raw = $this->data['amount'] ?? null;
+        if (!$required && ($raw === null || $raw === '')) {
+            return 0;
+        }
+        $digits = is_int($raw) || is_string($raw) ? ServiceSearch::asciiDigits(trim((string) $raw)) : '';
+        if (!ctype_digit($digits) || strlen(ltrim($digits, '0')) > 9 || ($required && (int) $digits === 0)) {
+            \Faoxima\Api\Runtime\Response::badRequest('مقدار را به‌صورت عدد صحیح وارد کنید.');
+        }
+        return (int) $digits;
+    }
+
     private function handleQuote(): void
     {
         [$invoice, $panel, $kind, $pricePerUnit, $bounds, $fxKind] = $this->resolveContext('GET');
 
-        $amount = \Faoxima\Api\Runtime\Input::int($this->data, 'amount', 0);
+        $amount = $this->amount(false);
         $total = null;
+        if ($kind === 'volume' && $amount > 0 && ($error = ExtraVolumeLimits::error($panel, (string) ($this->user['agent'] ?? 'f'), $amount)) !== null) {
+            \Faoxima\Api\Runtime\Response::fail(422, $error);
+        }
         if ($amount > 0) {
             $total = $amount * $pricePerUnit;
             $total = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($total, $panel, $fxKind);
@@ -61,17 +79,14 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
     {
         [$invoice, $panel, $kind, $pricePerUnit, $bounds, $fxKind] = $this->resolveContext('POST');
 
-        $amount = \Faoxima\Api\Runtime\Input::int($this->data, 'amount', 0);
-        if ($amount <= 0) {
-            \Faoxima\Api\Runtime\Response::badRequest('amount must be > 0');
+        $amount = $this->amount(true);
+        if ($kind === 'volume' && ($error = ExtraVolumeLimits::error($panel, (string) ($this->user['agent'] ?? 'f'), $amount)) !== null) {
+            \Faoxima\Api\Runtime\Response::fail(422, $error);
         }
-        if (!ctype_digit((string)$amount)) {
-            \Faoxima\Api\Runtime\Response::badRequest('amount must be a positive integer');
-        }
-        if (count($bounds) === 2 && $bounds[0] > 0 && $amount < $bounds[0]) {
+        if ($kind === 'time' && $bounds[0] > 0 && $amount < $bounds[0]) {
             \Faoxima\Api\Runtime\Response::fail(422, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceextra_amount_min_tpl', '❌ مقدار باید حداقل {min} باشد'), ['min' => $bounds[0]]));
         }
-        if (count($bounds) === 2 && $bounds[1] > 0 && $amount > $bounds[1]) {
+        if ($kind === 'time' && $bounds[1] > 0 && $amount > $bounds[1]) {
             \Faoxima\Api\Runtime\Response::fail(422, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceextra_amount_max_tpl', '❌ مقدار باید حداکثر {max} باشد'), ['max' => $bounds[1]]));
         }
 
@@ -462,16 +477,18 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
 
-        if ($kind === 'time') {
+        if ($kind === 'volume') {
+            $bounds = ExtraVolumeLimits::forRole($panel, $agent);
+        } else {
             $min = max(1, (int) $this->jsonAgentValue($panel['maintime'] ?? '', $agent, 1));
             $max = (int) $this->jsonAgentValue($panel['maxtime'] ?? '', $agent, 0);
-        } else {
-            $min = max(1, (int) $this->jsonAgentValue($panel['mainvolume'] ?? '', $agent, 1));
-            $max = (int) $this->jsonAgentValue($panel['maxvolume'] ?? '', $agent, 0);
+            $bounds = [$min, $max > 0 ? $max : 9999];
         }
-        if ($max <= 0) $max = 9999;
+        if ($bounds[1] < $bounds[0]) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'بازهٔ خرید اضافه برای این گروه درست تنظیم نشده است.');
+        }
 
-        return [$invoice, $panel, $kind, $pricePerUnit, [$min, $max], $fxKind];
+        return [$invoice, $panel, $kind, $pricePerUnit, $bounds, $fxKind];
     }
 
     private function fxPriceField(array $invoice, string $kind): string

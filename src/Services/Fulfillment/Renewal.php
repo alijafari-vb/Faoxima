@@ -70,9 +70,9 @@ final class Renewal
             $prodcut['Service_time'] = $service_other['Service_time'];
             $prodcut['Volume_constraint'] = $service_other['volumebuy'];
         } else {
-            $stmt = $pdo->prepare("SELECT * FROM product WHERE (FIND_IN_SET(:loc, Location) > 0 OR Location = '/all') AND (agent = '{$Balance_id['agent']}' OR agent = 'all') AND code_product = '$codeproduct'");
-            $stmt->execute([':loc' => (string) $nameloc['Service_location']]);
-            $prodcut = $stmt->fetch(PDO::FETCH_ASSOC);
+            $prodcut = \Faoxima\Orders\Catalog\Products::nmProductByCodeForPanel(
+                $pdo, $codeproduct, $nameloc['Service_location'], $Balance_id['agent']
+            );
         }
         if (!is_array($prodcut)) {
             $__refundPr = \Faoxima\Payments\Settlement\Refunds::paymentOnce($pdo, $Payment_report['id_order'], $Balance_id['id'], $Payment_report['price'], 'بازگشت وجه - محصول تمدید در دسترس نیست', (string)($nameloc['id_invoice'] ?? ''));

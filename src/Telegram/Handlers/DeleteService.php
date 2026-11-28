@@ -2,6 +2,11 @@
 
 namespace Faoxima\Telegram\Handlers;
 
+use Faoxima\Services\Fulfillment\SubscriptionRefunds;
+use Faoxima\Services\Panels\PanelFeatures;
+use Faoxima\Telegram\Conversation\ConversationData;
+use Faoxima\Telegram\Navigation\Steps;
+
 /**
  * Handler stage. Inherited by value: $ManagePanel, $admin_ids, $connect, $dataget, $datatextbot, $from_id, $keyboard, $message_id, $pdo, $telegramRoute, $text, $textbotlang, $user, $username.
  * Inherited or exported by reference: $day, $id_invoice, $marzban_list_get, $nameloc, $output, $status, $stmt.
@@ -52,174 +57,54 @@ final class DeleteService
             break;
         case 'delete_start':
             $id_invoice = $dataget[1];
-            $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-
-            if (!is_array($nameloc) || (string)($nameloc['id_user'] ?? '') !== (string)$from_id) {
-                if (function_exists('rx_log_event')) {
-                    rx_log_event('INVOICE_OWNERSHIP_DENIED', 'Handler removeserviceuser on non-owned invoice', [
-                        'from_id' => $from_id, 'invoice' => $id_invoice, 'handler' => 'removeserviceuser',
-                    ]);
-                }
+            $nameloc = SubscriptionRefunds::invoice($pdo, $id_invoice, (string) $from_id);
+            if (!$nameloc || !SubscriptionRefunds::eligible($nameloc)
+                || !PanelFeatures::panel_feature_enabled($nameloc['Service_location'], 'refund')) {
+                sendmessage($from_id, SubscriptionRefunds::message('unavailable'), null, 'HTML');
                 return;
             }
-            \Faoxima\Telegram\Conversation\ConversationData::savedata("clear", "id_invoice", $id_invoice);
-            $bakinfos = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "product_" . $nameloc['id_invoice']],
-                    ]
-                ]
-            ]);
-            Editmessagetext($from_id, $message_id, $datatextbot['dyn_errors_removal_reason_prompt'] ?? "📌 دلیل حذف سرویس خود را ارسال کنید.", $bakinfos);
-            \Faoxima\Telegram\Navigation\Steps::step("getdisdeleteconfig", $from_id);
+            ConversationData::savedata("clear", "id_invoice", $id_invoice);
+            $back = json_encode(['inline_keyboard' => [[
+                ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => 'product_' . $id_invoice],
+            ]]]);
+            Editmessagetext($from_id, $message_id, '📌 دلیل درخواست بازگشت وجه این اشتراک را بفرستید.', $back);
+            Steps::step('getdisdeleteconfig', $from_id);
             break;
         case 'delete_description':
-            $userdata = json_decode($user['Processing_value'], true);
-            $id_invoice = $userdata['id_invoice'];
-            \Faoxima\Telegram\Conversation\ConversationData::savedata("save", "descritionsremove", $text);
-            $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-            if ($nameloc['name_product'] == "سرویس تست") {
-                sendmessage($from_id, $textbotlang['users']['stateus']['errorusertest'], null, 'html');
+            $draft = json_decode((string) $user['Processing_value'], true);
+            $id_invoice = (string) ($draft['id_invoice'] ?? '');
+            if ($id_invoice === '' || !SubscriptionRefunds::invoice($pdo, $id_invoice, (string) $from_id)) {
+                Steps::step('home', $from_id);
+                sendmessage($from_id, SubscriptionRefunds::message('unavailable'), null, 'HTML');
                 return;
             }
-            $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
-            if (isset($DataUserOut['status']) && in_array($DataUserOut['status'], ["expired", "limited", "disabled"])) {
-                sendmessage($from_id, $textbotlang['users']['stateus']['error'], null, 'html');
-                \Faoxima\Telegram\Navigation\Steps::step("home", $from_id);
-                return;
-            }
-            $requestcheck = \Faoxima\Core\Database\Db::select("cancel_service", "*", "username", $nameloc['username'], "count");
-            if ($requestcheck != 0) {
-                sendmessage($from_id, $textbotlang['users']['stateus']['errorexits'], null, 'html');
-                return;
-            }
-            $confirmremove = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('service_btn_request_delete_confirm'), 'callback_data' => "confirmremoveservices-$id_invoice"],
-                    ],
-                ]
-            ]);
-            sendmessage($from_id, $textbotlang['users']['stateus']['descriptions_removeservice'], $confirmremove, "html");
-            \Faoxima\Telegram\Navigation\Steps::step("home", $from_id);
+            ConversationData::savedata('save', 'descritionsremove', mb_substr(trim((string) $text), 0, 500));
+            $confirm = json_encode(['inline_keyboard' => [[
+                ['text' => 'تأیید درخواست بازگشت وجه', 'callback_data' => 'confirmremoveservices-' . $id_invoice],
+            ]]]);
+            sendmessage($from_id, 'با تأیید مدیر، اشتراک حذف و مبلغ تعیین‌شده به کیف پول شما اضافه می‌شود.', $confirm, 'HTML');
+            Steps::step('home', $from_id);
             break;
         case 'delete_confirm':
-            $userdata = json_decode($user['Processing_value'], true);
-            $stmt = $pdo->prepare("SELECT * FROM cancel_service WHERE id_user = :from_id AND status = 'waiting'");
-            $stmt->execute([
-                ':from_id' => $from_id
-            ]);
-            $checkcancelservicecount = $stmt->rowCount();
-            if ($checkcancelservicecount != 0) {
-                sendmessage($from_id, $textbotlang['users']['stateus']['exitsrequsts'], null, 'HTML');
-                return;
-            }
             $id_invoice = $dataget[1];
-            $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-
-            if (!is_array($nameloc) || (string)($nameloc['id_user'] ?? '') !== (string)$from_id) {
-                if (function_exists('rx_log_event')) {
-                    rx_log_event('INVOICE_OWNERSHIP_DENIED', 'Handler confirmremoveservices on non-owned invoice', [
-                        'from_id' => $from_id, 'invoice' => $id_invoice, 'handler' => 'confirmremoveservices',
-                    ]);
-                }
+            $draft = json_decode((string) $user['Processing_value'], true);
+            $nameloc = SubscriptionRefunds::invoice($pdo, $id_invoice, (string) $from_id);
+            if (!$nameloc || ($draft['id_invoice'] ?? '') !== $id_invoice) {
+                sendmessage($from_id, 'درخواست بازگشت وجه را از جزئیات همان اشتراک دوباره شروع کنید.', null, 'HTML');
                 return;
             }
-            $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $stmt = $connect->prepare("INSERT IGNORE INTO cancel_service (id_user, username,description,status) VALUES (?, ?, ?, ?)");
-            $descriptions = "0";
-            $Status = "waiting";
-            $stmt->bind_param("ssss", $from_id, $nameloc['username'], $descriptions, $Status);
-            $stmt->execute();
-            $stmt->close();
-            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
-            if (isset($DataUserOut['msg']) && $DataUserOut['msg'] == "User not found") {
-                sendmessage($from_id, $textbotlang['users']['stateus']['UserNotFound'], null, 'html');
-                \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+            try {
+                $outcome = SubscriptionRefunds::submit($pdo, $ManagePanel, $nameloc, (string) $from_id, (string) ($draft['descritionsremove'] ?? ''));
+            } catch (\Throwable $error) {
+                error_log('Subscription refund request failed: ' . $error->getMessage());
+                sendmessage($from_id, 'ثبت درخواست انجام نشد. دوباره تلاش کنید.', null, 'HTML');
                 return;
             }
-            if ($DataUserOut['status'] == "Unsuccessful") {
-                sendmessage($from_id, $textbotlang['users']['stateus']['panelNotConnected'], null, 'html');
-                \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                return;
+            if (in_array($outcome['status'], ['submitted', 'duplicate'], true)) {
+                deletemessage($from_id, $message_id);
+                Steps::step('home', $from_id);
             }
-
-            $lastonline = \Faoxima\Services\Delivery\ServiceDelivery::formatOnlineAtLabel($DataUserOut['online_at'] ?? null, $DataUserOut['is_online'] ?? null);
-            $status = $DataUserOut['status'];
-            $bExp4 = is_numeric($DataUserOut['expire'] ?? null) ? (int)$DataUserOut['expire'] : 0;
-            $bDl4 = is_numeric($DataUserOut['data_limit'] ?? null) ? (float)$DataUserOut['data_limit'] : 0.0;
-            $bUt4 = is_numeric($DataUserOut['used_traffic'] ?? null) ? (float)$DataUserOut['used_traffic'] : 0.0;
-            if ($bExp4 > 0 && $bExp4 <= time()) {
-                $status = 'expired';
-            } elseif ($bDl4 > 0.0 && $bUt4 >= $bDl4) {
-                $status = 'limited';
-            }
-            $status_map4 = [
-                'active' => $textbotlang['users']['stateus']['active'],
-                'limited' => $textbotlang['users']['stateus']['limited'],
-                'end_of_volume' => $textbotlang['users']['stateus']['limited'],
-                'disabled' => $textbotlang['users']['stateus']['disabled'],
-                'deactivev' => $textbotlang['users']['stateus']['disabled'],
-                'expired' => $textbotlang['users']['stateus']['expired'],
-                'end_of_time' => $textbotlang['users']['stateus']['expired'],
-                'on_hold' => $textbotlang['users']['stateus']['on_hold'],
-                'send_on_hold' => $textbotlang['users']['stateus']['on_hold'],
-                'Unknown' => $textbotlang['users']['stateus']['Unknown']
-            ];
-            $status_var = $status_map4[$status] ?? ($textbotlang['users']['stateus']['active'] ?? 'فعال');
-
-            $expirationDate = $DataUserOut['expire']
-                ? jdate('Y/m/d', $DataUserOut['expire'])
-                : (($DataUserOut['status'] ?? '') === 'on_hold' ? $textbotlang['users']['stateus']['PendingFirstConnection'] : $textbotlang['users']['stateus']['Unlimited']);
-
-            $LastTraffic = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['data_limit']) : $textbotlang['users']['stateus']['Unlimited'];
-
-            $output = $DataUserOut['data_limit'] - $DataUserOut['used_traffic'];
-            $RemainingVolume = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($output) : "نامحدود";
-
-            $usedTrafficGb = $DataUserOut['used_traffic'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['used_traffic']) : $textbotlang['users']['stateus']['Notconsumed'];
-
-            $timeDiff = $DataUserOut['expire'] - time();
-            $day = $DataUserOut['expire'] ? floor($timeDiff / 86400) . $textbotlang['users']['stateus']['day'] : $textbotlang['users']['stateus']['Unlimited'];
-
-            $textinfoadmin = "سلام ادمین 👋
-
-📌 یک درخواست حذف سرویس  توسط کاربر برای شما ارسال شده است. لطفا بررسی کرده و در صورت درست بودن و موافقت تایید کنید.
-
-📊 اطلاعات اشتراک کاربر :
-آیدی عددی کاربر : $from_id
-نام کاربری کاربر : @$username
-نام اشتراک : {$nameloc['username']}
-وضعیت اشتراک : $status_var
-موقعیت اشتراک : {$nameloc['Service_location']}
-کد سرویس:{$nameloc['id_invoice']}
-
-🟢 اخرین زمان اتصال شما : $lastonline
-
-📥 حجم مصرفی : $usedTrafficGb
-♾ حجم اشتراک : $LastTraffic
-🪫 حجم باقی مانده : $RemainingVolume
-📅 فعال تا تاریخ : $expirationDate ($day)
-
-<b>❌ ادمین گرامی توجه داشته باشید دکمه حذف سرویس که میزنید ربات خودکار حساب میکند و احتمال اشتباه وجود دارد پیشنهاد می شود از  حذف دستی  استفاده نمایید</b>
-
-دلیل حذف سرویس : {$userdata['descritionsremove']}";
-            $confirmremoveadmin = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => "❌حذف دستی", 'callback_data' => "remoceserviceadminmanual-{$nameloc['id_invoice']}"],
-                        ['text' => "❌حذف سرویس", 'callback_data' => "remoceserviceadmin-{$nameloc['id_invoice']}"],
-                        ['text' => "❌لغو حذف", 'callback_data' => "rejectremoceserviceadmin-{$nameloc['id_invoice']}"],
-                    ],
-                ]
-            ]);
-            foreach ($admin_ids as $admin) {
-                sendmessage($admin, $textinfoadmin, $confirmremoveadmin, 'html');
-                \Faoxima\Telegram\Navigation\Steps::step("home", $admin);
-            }
-            deletemessage($from_id, $message_id);
-            sendmessage($from_id, $textbotlang['users']['stateus']['sendrequestsremove'], $keyboard, 'html');
+            sendmessage($from_id, SubscriptionRefunds::message($outcome['status']), $keyboard, 'HTML');
             break;
         }
 

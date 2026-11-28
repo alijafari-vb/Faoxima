@@ -202,48 +202,21 @@ final class StockPresentation
         return true;
     }
 
-    if($action==='refund'){
-
-        if(!$stock || (string)($invoice['Status']??'')==='removebyuser' || (string)($invoice['Status']??'')==='nm_refund_pending' || (string)($invoice['Status']??'')==='removedbyadmin'){
-            sendmessage($chatId,'❌ امکان بازگشت وجه برای این سرویس وجود ندارد یا قبلاً درخواست داده‌اید.',$keyboard??null,'HTML');
-            if($callbackQueryId&&function_exists('telegram'))telegram('answerCallbackQuery',['callback_query_id'=>$callbackQueryId,'text'=>'قابل انجام نیست','show_alert'=>false,'cache_time'=>2]);
+    if ($action === 'refund') {
+        if (!$stock) {
+            sendmessage($chatId, SubscriptionRefunds::message('unavailable'), $keyboard ?? null, 'HTML');
             return true;
         }
-        $defaultRefund=(float)($invoice['price_product']??0);
-
-        \Faoxima\Core\Database\Db::update('invoice','Status','nm_refund_pending','id_invoice',$invoice['id_invoice']);
-        try{ self::nmStockLog($stock['id']??null,$chatId,$invoice['id_invoice'],'refund_request_by_user',['default_refund'=>$defaultRefund]); }catch(Throwable $e){}
-        sendmessage($chatId,'⏳ درخواست بازگشت وجه شما برای ادمین ارسال شد. پس از بررسی و تأیید ادمین، مبلغ به کیف‌پول شما اضافه خواهد شد.',$keyboard??null,'HTML');
-
-        global $admin_ids, $username, $setting, $otherreport;
-        $usernameAdminMsg = isset($username) ? $username : '';
-        $invoiceId = (string)($invoice['id_invoice']??'');
-        $adminText = "📌 درخواست بازگشت وجه سرویس انبار شبکه ملی\n\n".
-            "<blockquote>👤 آیدی عددی کاربر: <code>{$chatId}</code></blockquote>\n".
-            "<blockquote>🔖 یوزرنیم تلگرام: @".htmlspecialchars((string)$usernameAdminMsg,ENT_QUOTES,'UTF-8')."</blockquote>\n".
-            "<blockquote>🪪 یوزرنیم سرویس: <code>".htmlspecialchars((string)($invoice['username']??''),ENT_QUOTES,'UTF-8')."</code></blockquote>\n".
-            "<blockquote>🛍 محصول: ".htmlspecialchars((string)($invoice['name_product']??''),ENT_QUOTES,'UTF-8')."</blockquote>\n".
-            "<blockquote>🔋 حجم: ".htmlspecialchars((string)($invoice['Volume']??0),ENT_QUOTES,'UTF-8')." گیگ</blockquote>\n".
-            "<blockquote>⏳ مدت: ".htmlspecialchars((string)($invoice['Service_time']??0),ENT_QUOTES,'UTF-8')." روز</blockquote>\n".
-            "<blockquote>💰 مبلغ پرداختی: ".number_format($defaultRefund)." تومان</blockquote>\n".
-            "<blockquote>🧾 کد سرویس: <code>{$invoiceId}</code></blockquote>\n\n".
-            "ادمین گرامی: می‌توانید مبلغ پیش‌فرض را تأیید کنید یا با زدن «✏️ ورود مبلغ دلخواه» مبلغ دیگری وارد نمایید.";
-        $adminKbd = json_encode(['inline_keyboard'=>[
-            [
-                ['text'=>'✅ تأیید مبلغ پیش‌فرض','callback_data'=>'nmrefokdef_'.$invoiceId],
-                ['text'=>'✏️ ورود مبلغ دلخواه','callback_data'=>'nmrefcustom_'.$invoiceId],
-            ],
-            [
-                ['text'=>'❌ رد درخواست','callback_data'=>'nmrefreject_'.$invoiceId],
-            ],
-        ]],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
-        if(is_array($admin_ids)) foreach($admin_ids as $admin) sendmessage($admin,$adminText,$adminKbd,'HTML');
-        if(!empty($setting['Channel_Report'])){
-            $payload=['chat_id'=>$setting['Channel_Report'],'text'=>$adminText,'parse_mode'=>'HTML','reply_markup'=>$adminKbd];
-            if(!empty($otherreport)) $payload['message_thread_id']=$otherreport;
-            telegram('sendmessage',$payload);
+        if ($callbackQueryId) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callbackQueryId]);
         }
-        if($callbackQueryId&&function_exists('telegram'))telegram('answerCallbackQuery',['callback_query_id'=>$callbackQueryId,'text'=>'درخواست ارسال شد','show_alert'=>false,'cache_time'=>2]);
+        try {
+            $outcome = SubscriptionRefunds::submit($pdo, new \ManagePanel(), $invoice, (string) $chatId, '');
+            sendmessage($chatId, SubscriptionRefunds::message($outcome['status']), $keyboard ?? null, 'HTML');
+        } catch (Throwable $error) {
+            error_log('Stock subscription refund request failed: ' . $error->getMessage());
+            sendmessage($chatId, 'ثبت درخواست بازگشت وجه انجام نشد. دوباره تلاش کنید.', $keyboard ?? null, 'HTML');
+        }
         return true;
     }
 

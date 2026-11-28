@@ -16,7 +16,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/') {
         response.setHeader('Content-Type', 'text/html; charset=utf-8');
         response.end(`<!doctype html><html lang="fa" dir="rtl"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <link rel="stylesheet" href="/css/app.css"><div class="app-shell"><main id="view"></main></div>
+            <link rel="stylesheet" href="/css/app.css"><div class="app-shell"><main id="view"></main></div><div id="toast-host"></div>
             <script type="module">import {start} from '/v1.3.5/router.js';
             sessionStorage.setItem('faoxima.token', location.search.includes('admin') ? 'admin' : 'buyer'); start();</script>`);
         return;
@@ -34,7 +34,8 @@ const server = createServer(async (request, response) => {
             payload = { items, page: 1, total: items.length, total_pages: 1, can_search_all: admin };
         } else if (action === 'service') {
             payload = { ...subscription, display_username: name, status: 'active', product_name: 'Stored plan',
-                panel_type: 'rebecca', total_traffic_gb: 1, remaining_traffic_gb: 0.5, order_id: 'my-order' };
+                panel_type: 'rebecca', total_traffic_gb: 1, remaining_traffic_gb: 0.5, order_id: 'my-order',
+                ambiguous_username: true };
         } else if (action === 'countries') {
             payload = [{ id: 'rb', name: 'ربکا', is_username: true, is_username_required: true }];
         } else if (action === 'categories' || action === 'time_ranges') {
@@ -44,6 +45,14 @@ const server = createServer(async (request, response) => {
                 { id: 'offer', name: 'پیش‌فرض تست', traffic_gb: 20, time_days: 60, price: 50000, symbolic_limit_enabled: true, symbolic_limit_users: 2 },
                 { id: 'unlimited', name: 'پلن داخلی', traffic_gb: 0, time_days: 0, price: 80000 },
             ];
+        }
+        if (action === 'service_action' && data.action === 'refund') {
+            if (calls.filter(call => call.action === 'service_action').length === 1) {
+                response.writeHead(503, { 'Content-Type': 'application/json' });
+                response.end(JSON.stringify({ status: false, msg: 'ارسال اعلان ناموفق بود' }));
+                return;
+            }
+            payload = { kind: 'request_sent', message: 'درخواست بازگشت وجه ثبت شد' };
         }
         if (action === 'purchase') {
             payload = { order_id: 'new-order', service: { ...subscription, panel_type: 'rebecca',
@@ -107,6 +116,17 @@ const server = createServer(async (request, response) => {
         await page.locator('#service-body').getByText('شناسهٔ اشتراک').waitFor();
         assert.ok(calls.some(call => call.action === 'service' && call.data.order_id === 'my-order'));
 
+        await page.locator('.sd-sensitive summary').click();
+        await page.locator('[data-action="refund"]').click();
+        await page.locator('#sd-field-reason').fill('توضیح آزمایشی');
+        await page.locator('#ar-submit').click();
+        await page.getByText('ارسال اعلان ناموفق بود').waitFor();
+        await page.locator('#ar-submit').click();
+        await page.getByRole('heading', { name: 'درخواست ارسال شد' }).waitFor();
+        const refundCalls = calls.filter(call => call.action === 'service_action');
+        assert.deepEqual(refundCalls.map(call => call.data.order_id), ['my-order', 'my-order']);
+        assert.equal(refundCalls[1].data.payload.reason, 'توضیح آزمایشی');
+
         await page.goto(`${origin}/?admin=1#/services`);
         await page.getByRole('checkbox', { name: 'جستجو در همهٔ اشتراک‌ها' }).check();
         await page.getByRole('searchbox').fill('11');
@@ -137,7 +157,7 @@ const server = createServer(async (request, response) => {
         assert.equal(await page.locator('#ss-connection').inputValue(), secret);
         assert.ok(calls.some(call => call.action === 'purchase' && call.data.custom_username === 'new-fixture-user'));
         assert.deepEqual(errors, []);
-        console.log('Mobile cards (320–430px), exact-order routes, private POST, admin scope, single-panel checkout and delivery labels passed.');
+        console.log('Mobile cards (320–430px), exact-order routes, private POST, admin scope, exact-order refund retry, single-panel checkout and delivery labels passed.');
     } finally {
         await browser.close();
         await new Promise(resolve => server.close(resolve));

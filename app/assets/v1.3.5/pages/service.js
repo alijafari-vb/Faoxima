@@ -895,7 +895,7 @@ function renderBody($body, info, username, reload) {
     const disabled = Array.isArray(info.disabled_actions) ? new Set(info.disabled_actions) : new Set();
 
 
-    const visibleActions = info.ambiguous_username ? [] : ALL_ACTIONS.filter((a) => !disabled.has(a.id));
+    const visibleActions = ALL_ACTIONS.filter(a => !disabled.has(a.id) && (!info.ambiguous_username || a.id === 'refund'));
     const { primary: primaryActions, extra: extraActions } = managementActionGroups(visibleActions);
 
     $body.innerHTML = `
@@ -909,7 +909,7 @@ function renderBody($body, info, username, reload) {
             <h1><bdi>${escapeHtml(info.display_username || info.username || username)}</bdi></h1>
             ${info.panel_user_id ? `<div class="sd-identifier"><span>شناسهٔ اشتراک</span><bdi>${escapeHtml(info.panel_user_id)}</bdi></div>` : ''}
             <p class="muted">نام پلن · ${escapeHtml(info.plan_label || info.product_name || '—')}</p>
-            ${info.ambiguous_username ? '<p class="muted">برای مدیریت این اشتراک، آن را از فهرست بات باز کنید.</p>' : ''}
+            ${info.ambiguous_username ? '<p class="muted">برای سایر عملیات، این اشتراک را از فهرست بات باز کنید.</p>' : ''}
         </section>
 
         ${info.has_queued_renewal ? `
@@ -1101,7 +1101,7 @@ function handleAction(actionId, info, username, $body, reload, btn) {
             return;
 
         default:
-            requestAdminAction($panel, actionId, username);
+            requestAdminAction($panel, actionId, username, info.order_id);
             return;
     }
 }
@@ -2429,16 +2429,16 @@ async function renderChangeLocationPanel($panel, username, reload) {
     });
 }
 
-function requestAdminAction($panel, actionId, username) {
+function requestAdminAction($panel, actionId, username, orderId) {
     const meta = ACTION_REQUEST_META[actionId];
     if (!meta) {
         toast('عملیات نامعتبر است', 'error');
         return;
     }
     if (meta.fields && meta.fields.length > 0) {
-        renderAdminRequestForm($panel, actionId, username, meta);
+        renderAdminRequestForm($panel, actionId, username, orderId, meta);
     } else {
-        submitAdminRequest($panel, actionId, username, {});
+        submitAdminRequest($panel, actionId, username, orderId, {});
     }
 }
 
@@ -2457,7 +2457,7 @@ const ACTION_REQUEST_META = {
         intro:   'با ارسال این درخواست، ادمین وضعیت اشتراک و امکان بازگشت وجه را بررسی می‌کند. در صورت نیاز، توضیحات کوتاهی اضافه کنید.',
         ico:     'diamond',
         fields: [
-            { id: 'reason', label: 'توضیحات (اختیاری)', type: 'textarea', placeholder: 'مثلاً: سرویس در دو روز اخیر کار نمی‌کند', required: false, maxlength: 500 },
+            { id: 'reason', label: 'توضیحات (اختیاری)', type: 'textarea', placeholder: 'مثلاً: اشتراک در دو روز اخیر کار نمی‌کند', required: false, maxlength: 500 },
         ],
     },
     changelink: {
@@ -2470,7 +2470,7 @@ const ACTION_REQUEST_META = {
     },
 };
 
-function renderAdminRequestForm($panel, actionId, username, meta) {
+function renderAdminRequestForm($panel, actionId, username, orderId, meta) {
     const fieldsHtml = meta.fields.map((f) => {
         if (f.type === 'textarea') {
             return `
@@ -2535,14 +2535,14 @@ function renderAdminRequestForm($panel, actionId, username, meta) {
         const old = $label.textContent;
         $submit.disabled = true;
         $label.textContent = meta.immediate ? 'در حال انجام…' : 'در حال ارسال…';
-        submitAdminRequest($panel, actionId, username, payload).catch(() => {
+        submitAdminRequest($panel, actionId, username, orderId, payload).catch(() => {
             $submit.disabled = false;
             $label.textContent = old;
         });
     });
 }
 
-async function submitAdminRequest($panel, actionId, username, payload) {
+async function submitAdminRequest($panel, actionId, username, orderId, payload) {
     if (!$panel.querySelector('#ar-submit')) {
         $panel.innerHTML = `
             <div class="card-section">
@@ -2556,7 +2556,7 @@ async function submitAdminRequest($panel, actionId, username, payload) {
     try {
         const res = await call('service_action', {
             method: 'POST',
-            body: { action: actionId, username, payload },
+            body: { action: actionId, username, order_id: orderId, payload },
         });
         const obj = res?.obj || {};
         hapticNotify('success');

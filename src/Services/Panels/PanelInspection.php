@@ -684,7 +684,8 @@ trait PanelInspection
             if ($userResponse['status'] === false) {
                 return array(
                     'status' => 'Unsuccessful',
-                    'msg' => $userResponse['msg']
+                    'msg' => $userResponse['msg'],
+                    'http_code' => $userResponse['http_code'] ?? null
                 );
             }
             $userData = $userResponse['data'];

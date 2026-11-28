@@ -84,43 +84,15 @@ unset($adminWebPage);
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label class="form-label">قیمت مشتری / پایه (تومان)</label>
-                            <input type="text" name="price_product" class="form-control" data-money value="<?php echo htmlspecialchars($product['price_product'], ENT_QUOTES, 'UTF-8'); ?>" required>
+                            <label class="form-label">حجم (گیگابایت)</label>
+                            <input type="number" name="Volume_constraint" class="form-control" min="0" step="any" value="<?= htmlspecialchars($product['Volume_constraint'], ENT_QUOTES, 'UTF-8') ?>" required>
                         </div>
                         <div class="form-group">
-                            <label class="form-label">حجم (GB)</label>
-                            <input type="number" name="Volume_constraint" class="form-control" value="<?php echo htmlspecialchars($product['Volume_constraint'], ENT_QUOTES, 'UTF-8'); ?>" required>
+                            <label class="form-label">مدت (روز)</label>
+                            <input type="number" name="Service_time" class="form-control" min="0" value="<?= htmlspecialchars($product['Service_time'], ENT_QUOTES, 'UTF-8') ?>" required>
                         </div>
                     </div>
-
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">زمان (روز)</label>
-                            <input type="number" name="Service_time" class="form-control" value="<?php echo htmlspecialchars($product['Service_time'], ENT_QUOTES, 'UTF-8'); ?>" required>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">نوع کاربر</label>
-                            <select name="agent" class="form-control">
-                                <option value="all" <?php if (in_array($product['agent'], ['all','allusers'], true)) echo 'selected'; ?>>همهٔ گروه‌ها</option>
-                                <?php if (!in_array($product['agent'], ['f', 'n', 'n2', 'all', 'allusers'], true)): ?>
-                                    <option value="<?php echo htmlspecialchars($product['agent'], ENT_QUOTES, 'UTF-8'); ?>" selected>گروه‌بندی فعلی</option>
-                                <?php endif; ?>
-                                <option value="f"  <?php if ($product['agent']=='f')  echo 'selected'; ?>>کاربر عادی</option>
-                                <option value="n"  <?php if ($product['agent']=='n')  echo 'selected'; ?>>نماینده معمولی</option>
-                                <option value="n2" <?php if ($product['agent']=='n2') echo 'selected'; ?>>نماینده پیشرفته</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="form-row">
-                        <?php $rolePrices = \Faoxima\Orders\Pricing\PlanPrices::overrides($product); ?>
-                        <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::ROLES as $role => $label): ?>
-                            <div class="form-group">
-                                <label class="form-label" for="edit_role_<?php echo $role; ?>">قیمت <?php echo $label; ?> (تومان)</label>
-                                <input type="text" id="edit_role_<?php echo $role; ?>" name="role_price[<?php echo $role; ?>]" class="form-control" data-money placeholder="قیمت پایه" value="<?php echo htmlspecialchars((string) ($rolePrices[$role] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
+                    <?php $pricingProduct = $product; $pricingPrefix = 'edit'; require __DIR__ . '/lib/product_pricing.php'; ?>
 
                     <div class="product-section-title"><span>۰۲</span><div><h3>پنل‌های ارائه‌دهنده</h3><p>یک یا چند لوکیشن برای ارائهٔ این محصول انتخاب کنید</p></div></div>
                     <div class="form-group">

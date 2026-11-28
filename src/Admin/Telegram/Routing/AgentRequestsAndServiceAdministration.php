@@ -14,6 +14,7 @@ final class AgentRequestsAndServiceAdministration
         &$adminAction,
         $adminExecution,
         &$adminRouteMatched,
+        $adminrulecheck,
         $backadmin,
         $callback_query_id,
         &$dataget,
@@ -42,13 +43,8 @@ final class AgentRequestsAndServiceAdministration
             return true;
         }
 
-        if ($user['step'] == "descriptionsrequsts") {
-            $adminAction = 1;
-        } elseif (preg_match('/remoceserviceadmin-(\w+)/', $datain, $dataget)) {
-            $adminAction = 2;
-        } elseif (preg_match('/remoceserviceadminmanual-(\w+)/', $datain, $dataget)) {
-            $adminAction = 3;
-        } elseif ($user['step'] == "getpricebackremove") {
+        if (($user['step'] ?? '') === 'getpricebackremove'
+            && ($adminrulecheck['rule'] ?? '') === 'administrator' && empty($datain)) {
             $adminAction = 4;
         }
 

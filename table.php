@@ -2913,11 +2913,19 @@ try {
         id_user varchar(500)  NOT NULL,
         username varchar(1000)  NOT NULL,
         description TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci  NOT NULL,
-        status varchar(1000)  NOT NULL)
+        status varchar(1000)  NOT NULL,
+        id_invoice VARCHAR(200) NULL,
+        resolved_at VARCHAR(20) NULL,
+        refund_amount BIGINT UNSIGNED NULL,
+        panel_user_id VARCHAR(20) NULL,
+        notified_at BIGINT UNSIGNED NULL,
+        INDEX idx_cancel_invoice (id_invoice, id))
         ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci");
         if (!$result) {
             error_log("[table.php] table cancel_service: " . mysqli_error($connect));
         }
+    } else {
+        \Faoxima\Services\Fulfillment\SubscriptionRefunds::ensureSchema($pdo);
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());

@@ -67,8 +67,6 @@ final class ExportsAndOperationalSettings
             $adminAction = 11;
         } elseif ($text == "خروجی گرفتن پرداخت ها" && $adminrulecheck['rule'] == "administrator") {
             $adminAction = 12;
-        } elseif (preg_match('/rejectremoceserviceadmin-(\w+)/', $datain, $dataget)) {
-            $adminAction = 13;
         }
 
         if (!isset($adminAction)) {

@@ -41,7 +41,7 @@ final class ServicesHandler extends \Faoxima\Api\Handlers\BaseHandler
             $sql .= " AND FIND_IN_SET(:category, category) > 0";
             $params[':category'] = $categoryRow['remark'];
         }
-        if ($timeRangeDay !== null && $timeRangeDay !== '0' && $timeRangeDay !== '') {
+        if ($timeRangeDay !== null && $timeRangeDay !== '') {
             $sql .= " AND Service_time = :service_time";
             $params[':service_time'] = $timeRangeDay;
         }

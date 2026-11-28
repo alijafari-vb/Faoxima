@@ -18,7 +18,8 @@ final class CancelserviceRequestHelpers
     $r = strtolower(trim((string)$raw));
     $raws = (string)$raw;
     if (in_array($r, ['unpaid','waiting','awaitinghash','pending'], true) || strpos($r,'wait')!==false || mb_strpos($raws,'در انتظار')!==false) return ['در انتظار', 'badge-warning', 'wait'];
-    if ($r === 'paid' || $r === 'success' || mb_strpos($raws,'تایید')!==false || mb_strpos($raws,'موفق')!==false) return ['تاییدشده', 'badge-active', 'ok'];
+    if ($r === 'processing') return ['در حال انجام', 'badge-warning', 'wait'];
+    if ($r === 'accept' || $r === 'paid' || $r === 'success' || mb_strpos($raws,'تایید')!==false || mb_strpos($raws,'موفق')!==false) return ['تاییدشده', 'badge-active', 'ok'];
     if ($r === 'reject' || $r === 'rejected' || mb_strpos($raws,'رد')!==false || mb_strpos($raws,'لغو')!==false) return ['ردشده', 'badge-block', 'reject'];
     if ($r === 'expire' || $r === 'expired' || mb_strpos($raws,'منقضی')!==false) return ['منقضی', 'badge-gray', 'expire'];
     return [$raws !== '' ? $raws : '—', 'badge-gray', 'other'];
@@ -104,7 +105,12 @@ final class CancelserviceRequestHelpers
         }
         if ($allowedPr) $deletedCount += \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_ids($pdo, 'Payment_report', 'id', $allowedPr);
     }
-    if ($csIds) $deletedCount += \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_ids($pdo, 'cancel_service', 'id', $csIds);
+    if ($csIds) {
+        $ph = implode(',', array_fill(0, count($csIds), '?'));
+        $st = $pdo->prepare("DELETE FROM cancel_service WHERE id IN ($ph) AND status IN ('accept', 'reject')");
+        $st->execute($csIds);
+        $deletedCount += $st->rowCount();
+    }
     return $deletedCount;
 }
 }

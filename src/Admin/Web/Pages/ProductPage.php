@@ -3,6 +3,7 @@
 namespace Faoxima\Admin\Web\Pages;
 
 use PDO;
+use Faoxima\Orders\Pricing\PlanPrices;
 
 final class ProductPage
 {
@@ -95,21 +96,16 @@ alert('محصول از قبل وجود دارد'); window.location.href='product
         }
 
         $hidepanel       = "{}";
-        $priceProduct    = $post['price_product']    ?? '';
         try {
-            $rolePrices = \Faoxima\Orders\Pricing\PlanPrices::fromForm($post);
+            $priceProduct = PlanPrices::baseFromForm($post['price_product'] ?? null);
+            $rolePrices = PlanPrices::fromForm($post);
+            $agentProduct = PlanPrices::audienceFromForm($post['purchase_groups'] ?? $post['agent_product'] ?? null);
         } catch (\InvalidArgumentException $error) {
             return '<script>alert(' . json_encode($error->getMessage(), JSON_HEX_TAG) . '); history.back();</script>';
         }
-        \Faoxima\Orders\Pricing\PlanPrices::ensureColumn($pdo);
+        PlanPrices::ensureColumn($pdo);
         $volumeProduct   = $post['volume_product']   ?? '';
         $serviceTime     = $post['time_product']     ?? '';
-        $agentProduct    = $post['agent_product']    ?? '';
-        $agentProduct    = strtolower(trim((string)$agentProduct));
-        if (!in_array($agentProduct, ['f', 'n', 'n2', 'all'], true)) {
-            return "<script>alert('گروه کاربری نامعتبر است'); window.location.href='product.php';</script>";
-        }
-
         $locationArr = explode(',', (string)($post['namepanel_csv'] ?? ''));
         $locationArr = array_values(array_unique(array_filter(array_map('trim', $locationArr), function ($v) { return $v !== ''; })));
         if (in_array('/all', $locationArr, true)) $locationArr = ['/all'];
@@ -173,6 +169,7 @@ alert('محصول از قبل وجود دارد'); window.location.href='product
         $stmt->bindParam(':symbolic_limit_enabled', $symbolicLimitEnabled, PDO::PARAM_STR);
         $stmt->bindParam(':symbolic_limit_users',   $symbolicLimitUsers, PDO::PARAM_STR);
         $stmt->execute();
+        \Faoxima\Core\Database\SelectCache::clearSelectCache('product');
 
         return null;
     }

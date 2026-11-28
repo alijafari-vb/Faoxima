@@ -274,23 +274,7 @@ final class ExportsAndOperationalSettings
             sendDocument($from_id, $filename, "🪪 خروجی پرداختی های کاربران");
             unlink($filename);
             break;
-        case 13:
-            $id_invoice = $dataget[1];
-            $invoice = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-            $requestcheck = \Faoxima\Core\Database\Db::select("cancel_service", "*", "username", $invoice['username'], "select");
-            if ($requestcheck['status'] == "accept" || $requestcheck['status'] == "reject") {
-                telegram('answerCallbackQuery', array(
-                    'callback_query_id' => $callback_query_id,
-                    'text' => "این درخواست توسط ادمین دیگری بررسی شده است",
-                    'show_alert' => true,
-                    'cache_time' => 5,
-                ));
-                return;
-            }
-            \Faoxima\Telegram\Navigation\Steps::step("descriptionsrequsts", $from_id);
-            \Faoxima\Core\Database\Db::update("user", "Processing_value", $requestcheck['username'], "id", $from_id);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['users']['stateus']['requestadmin'], $backuser, 'HTML');
-            break;
+
         }
 
         return true;

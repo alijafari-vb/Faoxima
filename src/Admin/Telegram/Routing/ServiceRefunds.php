@@ -38,13 +38,20 @@ final class ServiceRefunds
             return true;
         }
 
-        if (preg_match('/^mafurefauto-([A-Za-z0-9_\-]+)$/', $datain, $dataget) && $adminrulecheck['rule'] == "administrator") {
-            $adminAction = 1;
-        } elseif (preg_match('/^mafurefmanu-([A-Za-z0-9_\-]+)$/', $datain, $dataget) && $adminrulecheck['rule'] == "administrator") {
-            $adminAction = 2;
-        } elseif (($user['step'] ?? '') == "mafurefamount" && $adminrulecheck['rule'] == "administrator") {
-            $adminAction = 3;
-        } elseif (preg_match('/^nmrefokdef_([A-Za-z0-9_\-]+)$/', $datain, $dataget) && $adminrulecheck['rule'] == "administrator") {
+        if (($adminrulecheck['rule'] ?? '') !== 'administrator') {
+            return true;
+        }
+        $data = (string) $datain;
+        $step = (string) ($user['step'] ?? '');
+        if (preg_match('/^subrf:(auto|manual|reject|confirm|show):([1-9][0-9]{0,9})(?::([0-9]{1,10}))?$/D', $data, $dataget)
+            || preg_match('/^(mafurefauto|mafurefmanu|remoceserviceadmin|remoceserviceadminmanual|rejectremoceserviceadmin)-([A-Za-z0-9_-]+)$/D', $data, $dataget)
+            || ($data === '' && in_array($step, ['subrf_amount', 'subrf_reject', 'mafurefamount'], true))) {
+            $adminRouteMatched = true;
+            return \Faoxima\Admin\Telegram\Handlers\SubscriptionRefundReview::handle(
+                $pdo, $ManagePanel, $from_id, $message_id, $callback_query_id, $data, (string) $text, $user, $dataget, $backadmin, $setting, $otherreport
+            );
+        }
+        if (preg_match('/^nmrefokdef_([A-Za-z0-9_-]+)$/D', $data, $dataget)) {
             $adminAction = 4;
         }
 

@@ -130,78 +130,14 @@ final class CatalogKeyboard
             ':location' => $name_panel,
             ':agent' => $agent
         ]);
-        $montheproduct = array_flip(array_flip($stmt->fetchAll(PDO::FETCH_COLUMN)));
+        $times = array_values(array_unique(array_filter($stmt->fetchAll(PDO::FETCH_COLUMN),
+            static fn ($time) => ctype_digit((string) $time))));
+        sort($times, SORT_NUMERIC);
         $monthkeyboard = ['inline_keyboard' => []];
-        if (in_array("1",$montheproduct)){
-            $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['1day'], 'callback_data' => "{$callback_data}1"]
-                    ];
-                }
-        if (in_array("7",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['7day'], 'callback_data' => "{$callback_data}7"]
-                    ];
-                }
-        if (in_array("31",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['1'], 'callback_data' => "{$callback_data}31"]
-                    ];
-                }
-        if (in_array("30",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['1'], 'callback_data' => "{$callback_data}30"]
-                    ];
-                }
-        if (in_array("61",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['2'], 'callback_data' => "{$callback_data}61"]
-                    ];
-                }
-        if (in_array("60",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['2'], 'callback_data' => "{$callback_data}60"]
-                    ];
-                }
-        if (in_array("91",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['3'], 'callback_data' => "{$callback_data}91"]
-                    ];
-                }
-        if (in_array("90",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['3'], 'callback_data' => "{$callback_data}90"]
-                    ];
-                }
-        if (in_array("121",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['4'], 'callback_data' => "{$callback_data}121"]
-                    ];
-                }
-        if (in_array("120",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['4'], 'callback_data' => "{$callback_data}120"]
-                    ];
-                }
-        if (in_array("181",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['6'], 'callback_data' => "{$callback_data}181"]
-                    ];
-                }
-        if (in_array("180",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['6'], 'callback_data' => "{$callback_data}180"]
-                    ];
-                }
-        if (in_array("365",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['365'], 'callback_data' => "{$callback_data}365"]
-                    ];
-                }
-        if (in_array("0",$montheproduct)){
-                    $monthkeyboard['inline_keyboard'][] = [
-                        ['text' => $textbotlang['Admin']['month']['unlimited'], 'callback_data' => "{$callback_data}0"]
-                    ];
-                }
+        foreach ($times as $time) {
+            $label = (int) $time === 0 ? $textbotlang['Admin']['month']['unlimited'] : "$time روز";
+            $monthkeyboard['inline_keyboard'][] = [['text' => $label, 'callback_data' => $callback_data . $time]];
+        }
         if($statusbtnextend)$monthkeyboard['inline_keyboard'][] = [['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('service_btn_renew_current_plan'), 'callback_data' => "exntedagei"]];
         if ($statuscustomvolume == true)$monthkeyboard['inline_keyboard'][] = [['text' => $textbotlang['users']['customsellvolume']['title'], 'callback_data' => "customsellvolume"]];
         $monthkeyboard['inline_keyboard'][] = [

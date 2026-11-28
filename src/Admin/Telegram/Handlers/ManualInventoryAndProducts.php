@@ -169,10 +169,10 @@ final class ManualInventoryAndProducts
             $typeagent = $dataget[1];
             \Faoxima\Core\Database\Db::update("user", "Processing_value_tow", $typeagent, "id", $from_id);
             $product = [];
-            $escapedText = mysqli_real_escape_string($connect, $user['Processing_value_one']);
             $panel = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "code_panel", $user['Processing_value_one'], "select");
-            $_loc = $panel['name_panel'];
-            $_stmt = $connect->prepare("SELECT * FROM product WHERE (FIND_IN_SET(?, Location) > 0 OR Location = '/all') AND agent = ?");
+            $_loc = $panel['name_panel'] ?? '/all';
+            $_stmt = $connect->prepare("SELECT * FROM product WHERE (FIND_IN_SET(?, Location) > 0 OR Location = '/all')
+                AND (FIND_IN_SET(?, REPLACE(agent, ' ', '')) > 0 OR agent IN ('all', 'allusers'))");
             $_stmt->bind_param("ss", $_loc, $typeagent);
             $_stmt->execute();
             $getdataproduct = $_stmt->get_result();
@@ -199,21 +199,35 @@ final class ManualInventoryAndProducts
             deletemessage($from_id, $message_id);
             \Faoxima\Core\Database\Db::update("user", "Processing_value", $id_product, "id", $from_id);
             $panel = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "code_panel", $user['Processing_value_one'], "select");
-            $_loc2 = $panel['name_panel']; $_pv2 = $user['Processing_value_tow'];
-            $_stmt = $connect->prepare("SELECT * FROM product WHERE id = ? AND agent = ? AND (FIND_IN_SET(?, Location) > 0 OR Location = '/all') LIMIT 1");
+            $_loc2 = $panel['name_panel'] ?? '/all'; $_pv2 = $user['Processing_value_tow'];
+            $_stmt = $connect->prepare("SELECT * FROM product WHERE id = ?
+                AND (FIND_IN_SET(?, REPLACE(agent, ' ', '')) > 0 OR agent IN ('all', 'allusers'))
+                AND (FIND_IN_SET(?, Location) > 0 OR Location = '/all') LIMIT 1");
             $_stmt->bind_param("sss", $id_product, $_pv2, $_loc2);
             $_stmt->execute();
             $info_product = $_stmt->get_result()->fetch_assoc();
             $_stmt->close();
+            if (!$info_product) {
+                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, 'محصول پیدا نشد.', $backadmin, 'HTML');
+                return;
+            }
+            \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow', $info_product['agent'], 'id', $from_id);
+            $groupPrices = [];
+            foreach (\Faoxima\Orders\Pricing\PlanPrices::audience($info_product['agent']) as $role) {
+                $label = \Faoxima\Orders\Pricing\PlanPrices::GROUPS[$role];
+                $price = \Faoxima\Core\Support\Formatting::rxFormatToman(\Faoxima\Orders\Pricing\PlanPrices::forRole($info_product, $role));
+                $groupPrices[] = "$label · $price تومان";
+            }
+            $groupPriceText = implode("\n", $groupPrices);
             $count_invoice = \Faoxima\Core\Database\Db::select("invoice", "*", "name_product", $info_product['name_product'], "count");
             $infoproduct = "
 📌 اطلاعات محصول در حال ویرایش:
 نام محصول :  {$info_product['name_product']}
-قیمت محصول : " . \Faoxima\Core\Support\Formatting::rxFormatToman($info_product['price_product']) . "
+قیمت گروه‌های خریدار
+$groupPriceText
 حجم محصول : {$info_product['Volume_constraint']}
 موقعیت محصول : {$info_product['Location']}
 زمان محصول : {$info_product['Service_time']}
-نوع کاربری محصول : {$info_product['agent']}
 ریست دوره ای حجم محصول : {$info_product['data_limit_reset']}
 یادداشت محصول : {$info_product['note']}
 دسته بندی محصول : {$info_product['category']}
@@ -223,7 +237,7 @@ final class ManualInventoryAndProducts
             \Faoxima\Telegram\Navigation\Steps::step('product_editor', $from_id);
             break;
         case 9:
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "قیمت جدید را ارسال کنید", $backadmin, 'HTML');
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "قیمت پایهٔ جدید را بفرستید. قیمت جداگانهٔ هر گروه در پنل وب تنظیم می‌شود.", $backadmin, 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step('change_price', $from_id);
             break;
         case 10:

@@ -72,7 +72,7 @@ final class CancelserviceRequest
         // legacy: delete a cancel_service row
         if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
             try {
-                $stmt = $pdo->prepare("DELETE FROM cancel_service WHERE id = :id");
+                $stmt = $pdo->prepare("DELETE FROM cancel_service WHERE id = :id AND status IN ('accept', 'reject')");
                 $stmt->execute([':id' => (int)$_GET['removeid']]);
             } catch (\Throwable $e) {}
             header("Location: cancelService.php");
@@ -147,20 +147,22 @@ final class CancelserviceRequest
             }
             foreach (($st ? $st->fetchAll(PDO::FETCH_ASSOC) : []) as $r) {
                 [$stLabel, $stClass, $stKey] = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_status($r['status'] ?? '');
+                $closed = in_array($r['status'], ['accept', 'reject'], true);
+                $order = !empty($r['id_invoice']) ? ' · شماره سفارش ' . $r['id_invoice'] : '';
                 $rows[] = [
                     'sortid'  => 1000000000 + (int)($r['id'] ?? 0),
                     'sortts'  => 0,
                     'idlabel' => 'C' . (int)($r['id'] ?? 0),
-                    'type'    => 'لغو سرویس',
-                    'source'  => 'ربات',
+                    'type'    => 'بازگشت وجه اشتراک',
+                    'source'  => 'فاکسیما',
                     'user'    => (string)($r['id_user'] ?? ''),
-                    'details' => 'سرویس: ' . (string)($r['username'] ?? '') . (trim((string)($r['description'] ?? '')) !== '' ? ' — ' . (string)$r['description'] : ''),
-                    'amount'  => 0,
+                    'details' => 'نام اشتراک: ' . (string)($r['username'] ?? '') . $order . (trim((string)($r['description'] ?? '')) !== '' ? ' — ' . (string)$r['description'] : ''),
+                    'amount'  => ($r['status'] === 'accept' ? (int) ($r['refund_amount'] ?? 0) : 0),
                     'date'    => '',
                     'stLabel' => $stLabel, 'stClass' => $stClass, 'stKey' => $stKey,
-                    'del'     => 'cancelService.php?removeid=' . (int)($r['id'] ?? 0),
+                    'del'     => $closed ? 'cancelService.php?removeid=' . (int)($r['id'] ?? 0) : '',
                     'pk'      => 'cs:' . (int)($r['id'] ?? 0),
-                    'fdok'    => true,
+                    'fdok'    => $closed,
                 ];
             }
         } catch (\Throwable $e) {}
