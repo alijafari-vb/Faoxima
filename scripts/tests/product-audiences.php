@@ -83,4 +83,7 @@ foreach ([19, 20, 300, 301] as $amount) {
 }
 check(ExtraVolumeLimits::error($panel, 'n', 5) === null && ExtraVolumeLimits::error($panel, 'f', 21) !== null,
     'Customer and reseller settings are independent');
+check(ProductPage::create($pdo, $base + ['purchase_groups' => ['f']], '') === null, 'Blank product names can still be generated');
+$generated = $pdo->query("SELECT name_product FROM product ORDER BY id DESC LIMIT 1")->fetchColumn();
+check((bool) preg_match('/^پیش‌فرض 20 گیگ 45 روز \[[0-9a-f]{16}\]$/uD', $generated), 'Generated catalog names retain their own storage format');
 echo "Product creation and edits, role catalogs and extra traffic boundary checks passed.\n";

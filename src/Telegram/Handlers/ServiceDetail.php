@@ -454,12 +454,14 @@ final class ServiceDetail
                     $codeproduct = \Faoxima\Core\Database\Db::select("product", "*", "code_product", $service_other['code_product'], "select");
                     if ($codeproduct != false) {
                         $nameloc['name_product'] = $codeproduct['name_product'];
+                        $nameloc['code_product'] = $codeproduct['code_product'];
                         $nameloc['Volume'] = $codeproduct['Volume_constraint'];
                         $nameloc['Service_time'] = $codeproduct['Service_time'];
                     }
                 }
             }
 
+            $planLabel = \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($nameloc);
             $statustimeextra = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($nameloc['Service_location'], 'timeextra') ? "ontimeextraa" : "offtimeextraa";
             $marzbanstatusextra = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($nameloc['Service_location'], 'extravolume') ? "onextra" : "offextra";
             $statusdisorder = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($nameloc['Service_location'], 'disorder') ? "ondisorder" : "offdisorder";
@@ -470,7 +472,7 @@ final class ServiceDetail
                 $textinfo = "وضعیت اشتراک : <b>$status_var</b>
 👤 نام اشتراک : <code>{$DataUserOut['username']}</code>
 🌍 موقعیت اشتراک :{$nameloc['Service_location']}
-نام محصول :{$nameloc['name_product']}
+نام پلن : $planLabel
 
 📶 اخرین زمان اتصال شما : $lastonline
 
@@ -687,7 +689,7 @@ $nameconfig";
                     '{status}' => $status_var,
                     '{username}' => $DataUserOut['username'],
                     '{location}' => $nameloc['Service_location'],
-                    '{product}' => htmlspecialchars(\Faoxima\Services\Subscriptions\PlanLabel::display($nameloc) ?? (string) $nameloc['name_product'], ENT_QUOTES, 'UTF-8'),
+                    '{product}' => $planLabel,
                     '{traffic}' => $LastTraffic,
                     '{used}' => $usedTrafficGb,
                     '{remaining}' => $RemainingVolume,

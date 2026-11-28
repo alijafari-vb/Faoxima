@@ -126,6 +126,11 @@ final class CronAndServiceLimits
                 'type' => "new by admin $from_id"
             );
             $panel = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $userdata['idpanel'], "select");
+            $planLabel = \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay([
+                'code_product' => 'customvolume',
+                'Volume' => $user['Processing_value_tow'],
+                'Service_time' => $text,
+            ]);
             for ($i = 0; $i < $userdata['count']; $i++) {
                 $usernameconfig = str_replace('_', '-', $user['Processing_value_one']) . "-" . $i;
                 $dataoutput = $ManagePanel->createUser($userdata['idpanel'], "usertest", $usernameconfig, $datac, true);
@@ -163,7 +168,7 @@ final class CronAndServiceLimits
                 if (intval($text) == 0)
                     $text = $textbotlang['users']['stateus']['Unlimited'];
                 $textcreatuser = str_replace('{username}', "<code>" . \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername($dataoutput['username'], $panel) . "</code>", \Faoxima\Telegram\Support\SubscriptionText::template($datatextbot['textafterpay']));
-                $textcreatuser = str_replace('{name_service}', "پلن دلخواه", $textcreatuser);
+                $textcreatuser = str_replace('{name_service}', $planLabel, $textcreatuser);
                 $textcreatuser = str_replace('{location}', $panel['name_panel'], $textcreatuser);
                 $textcreatuser = str_replace('{day}', $text, $textcreatuser);
                 $textcreatuser = str_replace('{volume}', $user['Processing_value_tow'], $textcreatuser);

@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 const assets = join(__dirname, '../../app/assets');
 const secret = 'https://panel.example.test/sub/test-key';
 const name = 'customer-with-a-long-username-1234567890';
-const subscription = { username: name, id_invoice: 'my-order', panel_user_id: '11', name_product: 'Stored plan', Service_location: 'پنل اصلی',
+const subscription = { username: name, id_invoice: 'my-order', panel_user_id: '11', name_product: 'Stored plan', plan_label: 'دلخواه (10گ - 30ر)', Service_location: 'پنل اصلی',
     Status: 'active', days_remaining: 4, remaining_bytes: 524288000, expires_at: 2000000000, has_queued_renewal: true };
 const foreign = { ...subscription, username: 'somebody-else', id_invoice: 'other-order' };
 const calls = [];
@@ -56,7 +56,7 @@ const server = createServer(async (request, response) => {
         }
         if (action === 'purchase') {
             payload = { order_id: 'new-order', service: { ...subscription, panel_type: 'rebecca',
-                product_name: '40 گیگ nn', plan_label: 'پیش‌فرض 20 گیگ 60 روز', total_traffic_gb: 20, subscription_url: secret } };
+                product_name: '40 گیگ nn', plan_label: 'پیش‌فرض (پلن اقتصادی)', total_traffic_gb: 20, subscription_url: secret } };
             response.setHeader('Content-Type', 'application/json');
             response.end(JSON.stringify({ status: true, ...payload }));
             return;
@@ -85,10 +85,12 @@ const server = createServer(async (request, response) => {
         const recent = page.locator('#home-services-list .list-item').first();
         await recent.locator('.li-title').getByText(name).waitFor();
         assert.equal(await recent.locator('.li-sub').innerText(), 'پنل اصلی');
+        assert.doesNotMatch(await recent.innerText(), /دلخواه/);
         assert.doesNotMatch(await recent.innerText(), /Stored plan/);
         assert.ok(calls.some(call => call.action === 'invoices' && call.data.limit === '3'));
         await recent.click();
         await page.locator('#service-body').getByText('شناسهٔ اشتراک').waitFor();
+        await page.locator('#service-body').getByText('دلخواه (10گ - 30ر)', { exact: false }).waitFor();
         assert.ok(calls.some(call => call.action === 'service' && call.data.order_id === 'my-order'));
 
         await page.goto(`${origin}/#/services`);
@@ -97,6 +99,7 @@ const server = createServer(async (request, response) => {
         assert.equal(await page.locator('#subscriptions-scope').isVisible(), false);
         assert.match(await card.innerText(), /شناسهٔ اشتراک\s*11/);
         await card.getByText('رزرو اشتراک').waitFor();
+        await card.getByText('دلخواه (10گ - 30ر)', { exact: false }).waitFor();
         for (const width of [320, 360, 390, 430]) {
             await page.setViewportSize({ width, height: 750 });
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -152,7 +155,7 @@ const server = createServer(async (request, response) => {
         await page.locator('#custom-username').fill('new-fixture-user');
         page.once('dialog', dialog => dialog.accept());
         await page.locator('#do-purchase').click();
-        await page.getByRole('heading', { name: 'پیش‌فرض 20 گیگ 60 روز' }).waitFor({ timeout: 5000 });
+        await page.getByRole('heading', { name: 'پیش‌فرض (پلن اقتصادی)' }).waitFor({ timeout: 5000 });
         assert.doesNotMatch(await page.locator('#view').innerText(), /40 گیگ nn/);
         assert.equal(await page.locator('#ss-connection').inputValue(), secret);
         assert.ok(calls.some(call => call.action === 'purchase' && call.data.custom_username === 'new-fixture-user'));

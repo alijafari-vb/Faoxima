@@ -29,23 +29,46 @@ final class PlanLabel
             . ($time === 'نامحدود' ? 'زمان نامحدود' : $time);
     }
 
+    public static function generatedProductName(array $row): ?string
+    {
+        $terms = self::readableTerms($row);
+        return $terms === null ? null : 'پیش‌فرض ' . $terms;
+    }
+
     public static function display(array $row): ?string
+    {
+        $name = trim((string) ($row['name_product'] ?? ''));
+        if ($name === 'سرویس تست') {
+            $terms = self::readableTerms($row);
+            return $terms === null ? 'تست' : 'تست ' . $terms;
+        }
+
+        $code = trim((string) ($row['code_product'] ?? ''));
+        $isCustom = in_array($code, ['customvolume', 'custom_volume'], true);
+        if ($code === '') {
+            $snapshot = json_decode((string) ($row['pricing_snapshot'] ?? ''), true);
+            $isCustom = in_array($snapshot['product'] ?? '', ['customvolume', 'custom_volume'], true)
+                || (empty($snapshot['catalog_product_id']) && in_array($name, ['⚙️ سرویس دلخواه', '🛍 حجم دلخواه', 'سرویس سفارشی'], true));
+        }
+        if ($isCustom) {
+            [$traffic, $time] = self::terms($row);
+            $traffic = $traffic === 'نامحدود' ? 'حجم نامحدود' : str_replace([' گیگ', ' مگ'], ['گ', 'م'], $traffic);
+            $time = $time === 'نامحدود' ? 'زمان نامحدود' : str_replace(' روز', 'ر', $time);
+            return $traffic === '—' && $time === '—' ? 'دلخواه' : "دلخواه ($traffic - $time)";
+        }
+
+        if ($name === '') {
+            $name = self::readableTerms($row);
+        }
+        return $name === null ? null : 'پیش‌فرض (' . $name . ')';
+    }
+
+    private static function readableTerms(array $row): ?string
     {
         [$traffic, $time] = self::terms($row);
         if ($traffic === '—' || $time === '—') {
             return null;
         }
-
-        $name = (string) ($row['name_product'] ?? '');
-        $isTest = $name === 'سرویس تست';
-        $code = $row['code_product'] ?? '';
-        if ($code === '' && !empty($row['pricing_snapshot'])) {
-            $snapshot = json_decode((string) $row['pricing_snapshot'], true);
-            $code = $snapshot['product'] ?? '';
-        }
-        $isCustom = in_array($code, ['customvolume', 'custom_volume'], true)
-            || in_array($name, ['⚙️ سرویس دلخواه', '🛍 حجم دلخواه', 'سرویس سفارشی'], true);
-        $prefix = $isTest ? 'تست' : ($isCustom ? 'دلخواه' : 'پیش‌فرض');
-        return $prefix . ' ' . ($traffic === $time ? $traffic : "$traffic $time");
+        return $traffic === $time ? $traffic : "$traffic $time";
     }
 }

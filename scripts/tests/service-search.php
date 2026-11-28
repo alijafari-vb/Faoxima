@@ -164,14 +164,19 @@ function search(PDO $pdo, string $query, ?string $owner): array
     return $stmt->fetchAll(PDO::FETCH_COLUMN);
 }
 $pdo->exec('CREATE TEMPORARY TABLE textbot (id_text varchar(150), text text)');
-same('پیش‌فرض 20 گیگ 60 روز', PlanLabel::display(['Volume_constraint' => '20', 'Service_time' => '60']), 'standard plans are named from their limits');
+same('پیش‌فرض (پلن اقتصادی)', PlanLabel::display(['name_product' => 'پلن اقتصادی', 'Volume_constraint' => '20', 'Service_time' => '60']), 'standard plans use the saved product name');
+same('پیش‌فرض 20 گیگ 60 روز', PlanLabel::generatedProductName(['Volume_constraint' => '20', 'Service_time' => '60']), 'the admin can still leave a product name blank');
 same(['20 گیگ', '60 روز'], PlanLabel::terms(['name_product' => 'پیش‌فرض فروشگاه', 'Volume_constraint' => '20', 'Service_time' => '60']), 'a priced Telegram offer uses separate volume and duration cells');
 same('حجم نامحدود · زمان نامحدود', PlanLabel::offer(['Volume_constraint' => 0, 'Service_time' => 0]), 'a compact offer keeps both unlimited terms clear');
 same('1.5 گیگ · زمان نامحدود', PlanLabel::offer(['name_product' => 'پلن الف', 'Volume_constraint' => '1.50', 'Service_time' => 0]), 'a compact offer keeps decimal volume and omits the stored product name');
-same('پیش‌فرض 20 گیگ نامحدود', PlanLabel::display(['Volume' => 20, 'Service_time' => 0]), 'unlimited time stays explicit');
-same('پیش‌فرض نامحدود 30 روز', PlanLabel::display(['Volume' => 0, 'Service_time' => 30]), 'unlimited traffic stays explicit');
-same('دلخواه نامحدود', PlanLabel::display(['Volume' => 0, 'Service_time' => 0, 'name_product' => '⚙️ سرویس دلخواه']), 'custom plans keep their prefix with a single unlimited label');
-same('دلخواه 20 گیگ 30 روز', PlanLabel::display(['Volume' => 20, 'Service_time' => 30, 'pricing_snapshot' => '{"product":"customvolume"}']), 'the stored product code also identifies custom invoices');
+same('پیش‌فرض (حجم نامحدود ویژه)', PlanLabel::display(['name_product' => 'حجم نامحدود ویژه']), 'a saved standard name is available without plan terms');
+same('دلخواه (10گ - 30ر)', PlanLabel::display(['Volume' => 10, 'Service_time' => 30, 'name_product' => '⚙️ سرویس دلخواه']), 'legacy custom plans use compact units');
+same('دلخواه (20گ - 30ر)', PlanLabel::display(['Volume' => 20, 'Service_time' => 30, 'pricing_snapshot' => '{"product":"customvolume"}']), 'the stored product code also identifies custom invoices');
+same('دلخواه (10.25گ - زمان نامحدود)', PlanLabel::display(['Volume_constraint' => '10.25', 'Service_time' => 0, 'code_product' => 'custom_volume']), 'custom plans preserve fractional traffic and describe unlimited time');
+same('دلخواه (حجم نامحدود - 30ر)', PlanLabel::display(['Volume' => 0, 'Service_time' => 30, 'name_product' => 'سرویس سفارشی']), 'custom plans describe unlimited traffic');
+same('دلخواه (حجم نامحدود - زمان نامحدود)', PlanLabel::display(['Volume' => 0, 'Service_time' => 0, 'name_product' => '🛍 حجم دلخواه']), 'both unlimited terms are identifiable');
+same('پیش‌فرض (پلن تمدید)', PlanLabel::display(['name_product' => 'پلن تمدید', 'code_product' => 'f000', 'pricing_snapshot' => '{"product":"customvolume"}']), 'an explicit current product takes priority over older pricing information');
+same('پیش‌فرض (سرویس سفارشی)', PlanLabel::display(['name_product' => 'سرویس سفارشی', 'pricing_snapshot' => '{"catalog_product_id":42}']), 'a catalog product can have the same name as a legacy custom plan');
 same('تست 250 مگ 4 ساعت', PlanLabel::display(['Volume' => 250, 'Service_time' => 4, 'name_product' => 'سرویس تست']), 'test invoices use the original hours and MB units');
 same(null, PlanLabel::display(['Service_time' => '60']), 'incomplete legacy plans keep their existing label');
 $pdo->exec("CREATE TEMPORARY TABLE user (id varchar(30) PRIMARY KEY, username varchar(100))");
@@ -211,7 +216,7 @@ foreach (['۴۶', 'depleted', 'https://shop.example.test:443/sub/depleted-key'] 
 same([], ServiceSearch::adminRebeccaMatches($pdo, 'https://other.example.test/sub/depleted-key'), 'Remote account lookup verifies subscription host');
 same([], ServiceSearch::adminRebeccaMatches($pdo, 'order:46'), 'An order number cannot resolve an unrelated panel account');
 same([], search($pdo, '46', '100'), 'A customer cannot see a Rebecca-only account');
-same('پیش‌فرض 40 گیگ 30 روز', PlanLabel::escapedDisplay(['name_product' => '40 گیگ nn', 'Volume' => 40, 'Service_time' => 30]), 'Delivery uses the purchased terms');
+same('پیش‌فرض (اینترنت &lt;ویژه&gt;)', PlanLabel::escapedDisplay(['name_product' => 'اینترنت <ویژه>', 'Volume' => 40, 'Service_time' => 30]), 'Telegram delivery escapes the saved product name');
 same(['e123'], search($pdo, '۹۱', '100'), 'Persian numeric ID / buyer');
 same(['w123'], search($pdo, '#٩١', '200'), 'Arabic digits / second owner');
 same(['e123', 'w123'], search($pdo, '91', null), 'same numeric ID on two panels / administrator');
