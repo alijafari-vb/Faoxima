@@ -37,59 +37,17 @@ final class CancelserviceRequest
         $st,
         &$stmt
     ) {
-        $query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-        $query->bindParam("username", $_SESSION["user"], PDO::PARAM_STR);
-        $query->execute();
-        $result = $query->fetch(PDO::FETCH_ASSOC);
-
-        if (!isset($_SESSION["user"]) || !$result) {
-            header('Location: login.php');
-            return;
-        }
-
-        /* ---------- helpers ---------- */
-
-        /* normalized status -> [label, badgeClass, filterKey] */
-
-        /* request "type" label from id_order + method */
-
-
-
-
-
-
+        $result = \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
+        \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
         $flash = ['ok' => '', 'err' => ''];
-
-
-
-        if (!empty($_POST['action']) && $_POST['action'] === 'bulk_delete') {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (isset($_POST['delete_request']) || ($_POST['action'] ?? '') === 'bulk_delete')) {
             $requestedTokens = $_POST['ids'] ?? [];
-            $deletedCount = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_delete_tokens($pdo, is_array($requestedTokens) ? $requestedTokens : []);
+            if (isset($_POST['delete_request'])) {
+                $requestedTokens = [$_POST['delete_request']];
+            }
+            $requestedTokens = is_array($requestedTokens) ? $requestedTokens : [];
+            $deletedCount = CancelserviceRequestHelpers::fx_req_delete_tokens($pdo, $requestedTokens);
             \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_redirect('cancelService.php', count($requestedTokens), $deletedCount);
-        }
-
-        /* ---------- delete actions ---------- */
-        // legacy: delete a cancel_service row
-        if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
-            try {
-                $stmt = $pdo->prepare("DELETE FROM cancel_service WHERE id = :id AND status IN ('accept', 'reject')");
-                $stmt->execute([':id' => (int)$_GET['removeid']]);
-            } catch (\Throwable $e) {}
-            header("Location: cancelService.php");
-            exit;
-        }
-        // delete a resolved (reject/expire) payment request record (cleanup only)
-        if (isset($_GET['delpr']) && $_GET['delpr'] !== '') {
-            try {
-                $cur = $pdo->prepare("SELECT payment_Status FROM Payment_report WHERE id = :id LIMIT 1");
-                $cur->execute([':id' => (int)$_GET['delpr']]);
-                $st = strtolower((string)$cur->fetchColumn());
-                if (in_array($st, ['reject','rejected','expire','expired'], true)) {
-                    $pdo->prepare("DELETE FROM Payment_report WHERE id = :id")->execute([':id' => (int)$_GET['delpr']]);
-                }
-            } catch (\Throwable $e) {}
-            header("Location: cancelService.php");
-            exit;
         }
 
         /* ---------- aggregate all requests ---------- */
@@ -130,12 +88,14 @@ final class CancelserviceRequest
                     'amount'  => (int)($r['price'] ?? 0),
                     'date'    => (string)($r['time'] ?? ''),
                     'stLabel' => $stLabel, 'stClass' => $stClass, 'stKey' => $stKey,
-                    'del'     => in_array($stKey, ['reject','expire'], true) ? ('cancelService.php?delpr=' . (int)($r['id'] ?? 0)) : '',
                     'pk'      => 'pr:' . (int)($r['id'] ?? 0),
                     'fdok'    => in_array(strtolower((string)($r['payment_Status'] ?? '')), ['reject', 'rejected', 'expire', 'expired'], true),
                 ];
             }
-        } catch (\Throwable $e) { $flash['err'] = 'بارگذاری درخواست‌های پرداخت ناموفق: ' . $e->getMessage(); }
+        } catch (\Throwable $e) {
+            $flash['err'] = 'بارگذاری درخواست‌های پرداخت ناموفق بود.';
+            error_log('[requests] payment list failed (' . $e::class . ', ' . $e->getCode() . ')');
+        }
 
         // 2) cancel_service — service cancel requests
         try {
@@ -160,7 +120,6 @@ final class CancelserviceRequest
                     'amount'  => ($r['status'] === 'accept' ? (int) ($r['refund_amount'] ?? 0) : 0),
                     'date'    => '',
                     'stLabel' => $stLabel, 'stClass' => $stClass, 'stKey' => $stKey,
-                    'del'     => $closed ? 'cancelService.php?removeid=' . (int)($r['id'] ?? 0) : '',
                     'pk'      => 'cs:' . (int)($r['id'] ?? 0),
                     'fdok'    => $closed,
                 ];
@@ -170,10 +129,10 @@ final class CancelserviceRequest
         // 3) national-net refund requests (invoice waiting for admin approval)
         try {
             if ($reqQ !== '') {
-                $st = $pdo->prepare("SELECT id_invoice, id_user, username, name_product, price_product, time_sell FROM invoice WHERE Status = 'nm_refund_pending' AND (id_user LIKE :q1 OR username LIKE :q2 OR id_invoice LIKE :q3) ORDER BY id DESC LIMIT 500");
+                $st = $pdo->prepare("SELECT id_invoice, id_user, username, name_product, price_product, time_sell FROM invoice WHERE Status = 'nm_refund_pending' AND (id_user LIKE :q1 OR username LIKE :q2 OR id_invoice LIKE :q3) ORDER BY time_sell DESC, id_invoice DESC LIMIT 500");
                 $st->execute([':q1' => $reqLike, ':q2' => $reqLike, ':q3' => $reqLike]);
             } else {
-                $st = $pdo->query("SELECT id_invoice, id_user, username, name_product, price_product, time_sell FROM invoice WHERE Status = 'nm_refund_pending' ORDER BY id DESC LIMIT 500");
+                $st = $pdo->query("SELECT id_invoice, id_user, username, name_product, price_product, time_sell FROM invoice WHERE Status = 'nm_refund_pending' ORDER BY time_sell DESC, id_invoice DESC LIMIT 500");
             }
             foreach (($st ? $st->fetchAll(PDO::FETCH_ASSOC) : []) as $r) {
                 $refundTs = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_ts($r['time_sell'] ?? '');
@@ -184,11 +143,10 @@ final class CancelserviceRequest
                     'type'    => 'بازگشت وجه (نت ملی)',
                     'source'  => 'ربات',
                     'user'    => (string)($r['id_user'] ?? ''),
-                    'details' => 'سرویس: ' . (string)($r['username'] ?? '') . ' — ' . (string)($r['name_product'] ?? ''),
+                    'details' => 'نام اشتراک: ' . (string)($r['username'] ?? '') . ' — ' . (string)($r['name_product'] ?? ''),
                     'amount'  => (int)($r['price_product'] ?? 0),
                     'date'    => $refundTs > 0 ? date('Y/m/d H:i:s', $refundTs) : '',
                     'stLabel' => 'در انتظار', 'stClass' => 'badge-warning', 'stKey' => 'wait',
-                    'del'     => '',
                     'pk'      => '',
                 ];
             }

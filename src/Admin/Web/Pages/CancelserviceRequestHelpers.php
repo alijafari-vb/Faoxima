@@ -89,21 +89,15 @@ final class CancelserviceRequestHelpers
     public static function fx_req_delete_tokens(PDO $pdo, array $requestedTokens): int {
     $prIds = []; $csIds = [];
     foreach ($requestedTokens as $token) {
-        if (preg_match('/^pr:(\d+)$/', (string)$token, $m)) $prIds[] = (int)$m[1];
-        elseif (preg_match('/^cs:(\d+)$/', (string)$token, $m)) $csIds[] = (int)$m[1];
+        if (!is_string($token)) continue;
+        if (preg_match('/^pr:(\d+)$/D', $token, $m)) $prIds[] = (int)$m[1];
+        elseif (preg_match('/^cs:(\d+)$/D', $token, $m)) $csIds[] = (int)$m[1];
     }
     $deletedCount = 0;
     if ($prIds) {
-        $ph = implode(',', array_fill(0, count($prIds), '?'));
-        $st = $pdo->prepare("SELECT id, payment_Status FROM Payment_report WHERE id IN ($ph)");
-        $st->execute($prIds);
-        $allowedPr = [];
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            if (in_array(strtolower((string)$row['payment_Status']), ['reject', 'rejected', 'expire', 'expired'], true)) {
-                $allowedPr[] = (int)$row['id'];
-            }
-        }
-        if ($allowedPr) $deletedCount += \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_ids($pdo, 'Payment_report', 'id', $allowedPr);
+        $deletedCount += \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_ids(
+            $pdo, 'Payment_report', 'id', $prIds, scope: "LOWER(payment_Status) IN ('reject', 'rejected', 'expire', 'expired')"
+        );
     }
     if ($csIds) {
         $ph = implode(',', array_fill(0, count($csIds), '?'));

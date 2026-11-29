@@ -107,6 +107,7 @@ unset($adminWebPage);
             <div class="card invoice-results">
                 <div class="invoice-results__head"><div><h2>آرشیو درخواست‌ها</h2><p>جزئیات درخواست‌های کاربران از ربات و مینی‌اپ</p></div><span class="invoice-page-count"><?php echo strtr(number_format(count($rows)), ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']); ?> درخواست در این صفحه</span></div>
                 <form method="POST" action="cancelService.php" id="bulk-form">
+                <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
                 <input type="hidden" name="action" value="bulk_delete">
                 <div class="table-wrap">
                     <table id="requestsTable" class="display app-table app-table--summary" style="width:100%">
@@ -116,7 +117,7 @@ unset($adminWebPage);
                                 <th>شناسه</th>
                                 <th>نوع درخواست</th>
                                 <th>منبع</th>
-                                <th>آیدی کاربر</th>
+                                <th>شناسهٔ تلگرام کاربر</th>
                                 <th>جزئیات</th>
                                 <th>مبلغ (تومان)</th>
                                 <th>تاریخ</th>
@@ -129,7 +130,7 @@ unset($adminWebPage);
                             <tr data-detail-row data-detail-title="<?php echo htmlspecialchars($row['idlabel'], ENT_QUOTES, 'UTF-8'); ?>">
                                 <td>
                                     <label class="fx-check-row">
-                                    <?php if ($row['pk'] !== ''): ?>
+                                    <?php if (!empty($row['fdok'])): ?>
                                         <input type="checkbox" name="ids[]" value="<?php echo htmlspecialchars($row['pk'], ENT_QUOTES, 'UTF-8'); ?>">
                                     <?php else: ?>
                                         <input type="checkbox" disabled title="این ردیف قابل حذف نیست">
@@ -139,7 +140,7 @@ unset($adminWebPage);
                                 <td data-label="شناسه" style="direction:ltr; text-align:right;" data-summary="1"><bdi class="invoice-reference">#<?php echo htmlspecialchars($row['idlabel'], ENT_QUOTES, 'UTF-8'); ?></bdi></td>
                                 <td data-label="نوع درخواست" data-filter-value="<?php echo htmlspecialchars($row['type'], ENT_QUOTES, 'UTF-8'); ?>" data-summary="1"><?php echo htmlspecialchars($row['type'], ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td data-label="منبع" data-filter-value="<?php echo htmlspecialchars($row['source'], ENT_QUOTES, 'UTF-8'); ?>"><span class="badge badge-info"><?php echo htmlspecialchars($row['source'], ENT_QUOTES, 'UTF-8'); ?></span></td>
-                                <td data-label="آیدی کاربر">
+                                <td data-label="شناسهٔ تلگرام کاربر">
                                     <?php if ($row['user'] !== ''): ?>
                                         <a href="user.php?id=<?php echo htmlspecialchars($row['user'], ENT_QUOTES, 'UTF-8'); ?>" class="text-link"><?php echo htmlspecialchars($row['user'], ENT_QUOTES, 'UTF-8'); ?></a>
                                     <?php else: ?>—<?php endif; ?>
@@ -149,10 +150,10 @@ unset($adminWebPage);
                                 <td data-label="تاریخ" style="direction:ltr; text-align:right; font-size:11.5px;"><span class="invoice-date"><?php echo $row['date'] !== '' ? htmlspecialchars($row['date'], ENT_QUOTES, 'UTF-8') : '—'; ?></span></td>
                                 <td data-label="وضعیت" data-filter-value="<?php echo htmlspecialchars($row['stLabel'], ENT_QUOTES, 'UTF-8'); ?>" data-summary="1"><span class="badge <?php echo $row['stClass']; ?>"><?php echo htmlspecialchars($row['stLabel'], ENT_QUOTES, 'UTF-8'); ?></span></td>
                                 <td data-label="عملیات" class="cell-actions">
-                                    <?php if ($row['del'] !== ''): ?>
-                                        <a href="<?php echo htmlspecialchars($row['del'], ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-soft-danger" onclick="return confirm('این درخواست حذف شود؟')">
+                                    <?php if (!empty($row['fdok'])): ?>
+                                        <button type="submit" name="delete_request" value="<?= htmlspecialchars($row['pk'], ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm btn-soft-danger" onclick="return confirm('این درخواست حذف شود؟')">
                                             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('trash', 'svg-icon'); ?> حذف
-                                        </a>
+                                        </button>
                                     <?php else: ?>
                                         <span style="color:var(--text-muted); font-size:11px;">—</span>
                                     <?php endif; ?>
@@ -175,7 +176,7 @@ unset($adminWebPage);
                     </button>
                 </div>
                 <div class="page-head__sub" style="margin-top:12px;">
-                    <?php echo \Faoxima\Admin\Web\Support\Icons::icon('lightbulb','svg-icon svg-sm'); ?> تأیید/رد نهاییِ پرداخت‌ها و افزایش/کاهش موجودی همچنان از داخل ربات انجام می‌شود (تا حساب‌داری دوبار اعمال نشود)؛ این صفحه همه‌ی درخواست‌ها را برای مشاهده، جست‌وجو و فیلتر یک‌جا نمایش می‌دهد.
+                    <?php echo \Faoxima\Admin\Web\Support\Icons::icon('lightbulb','svg-icon svg-sm'); ?> برای بررسی رسید بانکی به <a class="text-link" href="receipts.php">مدیریت رسیدها</a> بروید. تأیید یا رد بازگشت وجه اشتراک در بات انجام می‌شود.
                 </div>
                 </form>
             </div>
