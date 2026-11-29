@@ -38,9 +38,14 @@ final class ProductPage
 
     public static function catalog(PDO $pdo, array $queryParams): array
     {
-        $prodQ = (trim((string) ($queryParams['q'] ?? '')));
+        $prodQ = is_string($queryParams['q'] ?? null) ? trim($queryParams['q']) : '';
+        $role = self::catalogRole($queryParams['role'] ?? null);
         $prodWhereSql = '1=1';
         $prodParams = [];
+        if ($role !== '') {
+            $prodWhereSql .= " AND (FIND_IN_SET(:role, REPLACE(agent, ' ', '')) > 0 OR agent IN ('all', 'allusers'))";
+            $prodParams[':role'] = $role;
+        }
         if ($prodQ !== '') {
             $prodLike = '%' . $prodQ . '%';
             $prodWhereSql .= ' AND (id LIKE :pq1 OR name_product LIKE :pq2 OR Location LIKE :pq3 OR category LIKE :pq4)';
@@ -74,6 +79,11 @@ final class ProductPage
         $listcategory = $catQuery->fetchAll(PDO::FETCH_COLUMN);
 
         return [$prodQ, $pg, $listinvoice, $listpanel, $panelTypeMap, $listcategory];
+    }
+
+    public static function catalogRole(mixed $value): string
+    {
+        return is_string($value) && isset(PlanPrices::GROUPS[$value]) ? $value : '';
     }
 
     public static function create(PDO $pdo, array $post, $nameProduct): ?string

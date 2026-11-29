@@ -42,6 +42,7 @@ if (($_POST['_action'] ?? '') === 'product_delete') {
 }
 
 [$prodQ, $pg, $listinvoice, $listpanel, $panelTypeMap, $listcategory] = \Faoxima\Admin\Web\Pages\ProductPage::catalog($pdo, $_GET);
+$prodRole = \Faoxima\Admin\Web\Pages\ProductPage::catalogRole($_GET['role'] ?? null);
 $nameProduct = $_POST['nameproduct'] ?? null;
 if (is_string($nameProduct)) {
     $error = \Faoxima\Admin\Web\Pages\ProductPage::create($pdo, $_POST, $nameProduct);
@@ -60,9 +61,11 @@ if (is_string($nameProduct)) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت محصولات | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=left94">
+    <link rel="stylesheet" href="css/product-pricing.css?v=1">
     <link rel="stylesheet" href="css/order_modal.css?v=ord1">
     <link rel="stylesheet" href="css/bulk_price.css?v=bp5">
 <script src="js/money-input.js?v=fx1" defer></script>
+<script src="js/product-pricing.js?v=1" defer></script>
 <script src="js/theme.js?v=dark62" defer>
 
 </script>
@@ -75,7 +78,7 @@ if (is_string($nameProduct)) {
     <section id="main-content">
         <div class="wrapper fx-page-list fx-page-products">
 
-            <div class="page-head">
+            <div class="page-head product-page-head">
                 <div>
                     <div class="page-head__title">
                         <svg class="svg-icon svg-lg" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11.0287 2.53961C11.6327 2.20402 12.3672 2.20402 12.9713 2.5396L20.4856 6.71425C20.8031 6.89062 21 7.22524 21 7.5884V15.8232C21 16.5495 20.6062 17.2188 19.9713 17.5715L12.9713 21.4604C12.3672 21.796 11.6327 21.796 11.0287 21.4604L4.02871 17.5715C3.39378 17.2188 3 16.5495 3 15.8232V7.5884C3 7.22524 3.19689 6.89062 3.51436 6.71425L11.0287 2.53961Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 4.5L16.5 9.5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 12.3281L9 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7L12 12M12 12L21 7M12 12V21.5" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
@@ -87,24 +90,37 @@ if (is_string($nameProduct)) {
                     <button onclick="openModal('modal-add-product')" class="btn btn-primary btn-sm">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('plus', 'svg-icon'); ?> افزودن محصول
                     </button>
-                    <button onclick="openModal('modal-move-product')" class="btn btn-soft-purple btn-sm">
-                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی ردیف
-                    </button>
-                    <button onclick="openModal('modal-move-panel')" class="btn btn-soft-purple btn-sm">
-                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی پنل‌ها
-                    </button>
-                    <button type="button" data-bp-open="modal-bulk-price" class="btn btn-soft-purple btn-sm">
-                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('coins', 'svg-icon'); ?> قیمت گروهی
-                    </button>
+                    <details class="product-tools">
+                        <summary class="btn btn-outline btn-sm"><?= \Faoxima\Admin\Web\Support\Icons::icon('sliders') ?> ابزارهای کاتالوگ</summary>
+                        <div>
+                            <button onclick="openModal('modal-move-product')" class="btn btn-soft-purple btn-sm">
+                                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی ردیف
+                            </button>
+                            <button onclick="openModal('modal-move-panel')" class="btn btn-soft-purple btn-sm">
+                                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی پنل‌ها
+                            </button>
+                            <button type="button" data-bp-open="modal-bulk-price" class="btn btn-soft-purple btn-sm">
+                                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('coins', 'svg-icon'); ?> قیمت گروهی
+                            </button>
+                        </div>
+                    </details>
                 </div>
             </div>
 
             <?php echo \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_flash_html(); ?>
 
-            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('product.php', $prodQ, [], 'جستجو در شناسه، نام پلن، لوکیشن یا دسته‌بندی…'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('product.php', $prodQ, ['role' => $prodRole], 'نام پلن، شناسه یا دسته‌بندی'); ?>
 
             <div class="card product-catalog">
-                <div class="product-catalog__head"><div><h2>کاتالوگ محصولات</h2><p>قیمت، مشخصات سرویس و پنل‌های ارائه‌دهنده</p></div><span class="product-count"><?php echo strtr(number_format((int)$pg['total']), ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']); ?> محصول<?php echo $prodQ !== '' ? ' مطابق جستجو' : ''; ?></span></div>
+                <div class="product-catalog__head"><h2>کاتالوگ محصولات</h2><span class="product-count"><?= \Faoxima\Admin\Web\Support\Pagination::fx_persian_num((int) $pg['total']) ?> محصول</span></div>
+                <nav class="product-role-filter" aria-label="محصولات قابل عرضه به گروه خریدار">
+                    <?php foreach (['' => 'همهٔ محصولات'] + \Faoxima\Orders\Pricing\PlanPrices::GROUPS as $role => $label):
+                        $roleQuery = array_filter(['q' => $prodQ, 'role' => $role], static fn (string $value): bool => $value !== '');
+                    ?>
+                        <a href="product.php<?= $roleQuery === [] ? '' : '?' . htmlspecialchars(http_build_query($roleQuery), ENT_QUOTES, 'UTF-8') ?>"
+                            <?= $prodRole === $role ? 'aria-current="page"' : '' ?>><?= $label ?></a>
+                    <?php endforeach; ?>
+                </nav>
                 <form method="POST" action="product.php" id="bulk-form">
                     <?php echo \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field(); ?>
                     <input type="hidden" name="action" value="bulk_delete">
@@ -124,6 +140,9 @@ if (is_string($nameProduct)) {
                             </tr>
                         </thead>
                         <tbody>
+                        <?php if ($listinvoice === []): ?>
+                            <tr class="mdt-empty-row"><td colspan="9" class="mdt-empty">محصولی با این مشخصات پیدا نشد.</td></tr>
+                        <?php endif; ?>
                         <?php foreach ($listinvoice as $list):
                             $categoryItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['category'] ?? '')))));
                             $locationItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['Location'] ?? '')))));
@@ -133,23 +152,23 @@ if (is_string($nameProduct)) {
                                 <td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label></td>
                                 <td data-label="شناسه" data-summary="1"><bdi class="product-id">#<?php echo (int)$list['id']; ?></bdi></td>
                                 <td data-label="نام پلن" data-summary="1"><span class="product-name"><?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?></span></td>
-                                <td data-label="قیمت و عرضه" data-summary="1">
+                                <td data-label="قیمت و عرضه" data-summary="1" class="product-prices-cell">
                                     <dl class="product-price-list">
                                         <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::GROUPS as $role => $label): ?>
                                             <div>
                                                 <dt><?= $label ?></dt>
-                                                <dd><?php if (in_array($role, $groups, true)): ?>
-                                                    <bdi><?= number_format((float) \Faoxima\Orders\Pricing\PlanPrices::forRole($list, $role)) ?></bdi>
-                                                    <small class="currency-unit">تومان</small>
+                                                <?php if (in_array($role, $groups, true)): ?>
+                                                    <?php $salePrice = (float) \Faoxima\Orders\Pricing\PlanPrices::forRole($list, $role); ?>
+                                                    <dd><?= $salePrice === 0.0 ? 'رایگان' : '<bdi>' . \Faoxima\Admin\Web\Support\Pagination::fx_persian_num(number_format($salePrice)) . '</bdi><small>تومان</small>' ?></dd>
                                                 <?php else: ?>
-                                                    <span class="product-price-list__off">عرضه نمی‌شود</span>
-                                                <?php endif; ?></dd>
+                                                    <dd class="product-price-list__off" aria-label="عرضه نمی‌شود" title="عرضه نمی‌شود">—</dd>
+                                                <?php endif; ?>
                                             </div>
                                         <?php endforeach; ?>
                                     </dl>
                                 </td>
                                 <td data-label="حجم (GB)"><span class="product-spec"><?php echo ((float)$list['Volume_constraint'] === 0.0) ? 'نامحدود' : htmlspecialchars((string) (float) $list['Volume_constraint'], ENT_QUOTES) . ' گیگ'; ?></span></td>
-                                <td data-label="زمان (روز)"><span class="product-spec"><?php echo (int)$list['Service_time']; ?> روز</span></td>
+                                <td data-label="زمان (روز)"><span class="product-spec"><?= (int) $list['Service_time'] === 0 ? 'نامحدود' : (int) $list['Service_time'] . ' روز' ?></span></td>
                                 <td data-label="لوکیشن">
                                     <?php
                                         $locationBadgesHtml = array_map(function ($locItem) {
@@ -168,10 +187,10 @@ if (is_string($nameProduct)) {
                                 </td>
                                 <td data-label="عملیات" class="cell-actions">
                                     <div class="product-actions">
-                                        <a href="productedit.php?id=<?php echo $list['id']; ?>" class="btn btn-sm btn-soft-info" title="ویرایش">
+                                        <a href="productedit.php?id=<?php echo $list['id']; ?>" class="btn btn-sm btn-soft-info" title="ویرایش" aria-label="ویرایش محصول">
                                             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('pen', 'svg-icon'); ?>
                                         </a>
-                                        <button type="button" class="btn btn-sm btn-soft-purple" title="کلون"
+                                        <button type="button" class="btn btn-sm btn-soft-purple" title="ساخت کپی" aria-label="ساخت کپی محصول"
                                             onclick="faoximaOpenClone(<?php echo htmlspecialchars(json_encode([
                                                 'name'     => $list['name_product'],
                                                 'price'    => $list['price_product'],
@@ -199,7 +218,7 @@ if (is_string($nameProduct)) {
                         <?php endforeach; ?>
                         </tbody>
                     </table>
-                    <?php echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html($pg['page'], $pg['pages'], $pg['total'], count($listinvoice), 'product.php', ['q' => $prodQ !== '' ? $prodQ : null]); ?>
+                    <?php echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html($pg['page'], $pg['pages'], $pg['total'], count($listinvoice), 'product.php', ['q' => $prodQ !== '' ? $prodQ : null, 'role' => $prodRole !== '' ? $prodRole : null]); ?>
                     </div>
                     <div style="padding:12px 0;">
                         <button type="submit" class="btn btn-soft-danger btn-sm js-bulk-delete-btn" style="display:none;" onclick="return confirm('آیا از حذف محصولات انتخاب‌شده مطمئن هستید؟')">
@@ -227,6 +246,19 @@ if (is_string($nameProduct)) {
                 <input type="text" name="nameproduct" class="form-control" placeholder="خالی بگذارید تا از حجم و مدت ساخته شود">
             </div>
 
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">حجم (گیگابایت)</label>
+                    <input type="number" name="volume_product" class="form-control" min="0" step="any" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">مدت (روز)</label>
+                    <input type="number" name="time_product" class="form-control" min="0" required>
+                </div>
+            </div>
+
+            <?php $pricingProduct = []; $pricingPrefix = 'add'; require __DIR__ . '/lib/product_pricing.php'; ?>
+
             <div class="form-group">
                 <label class="form-label">پنل (موقعیت) <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
                 <div class="chip-row" id="add_product_panel_picker" data-panel-picker>
@@ -240,6 +272,8 @@ if (is_string($nameProduct)) {
                 <input type="hidden" name="namepanel_csv" id="add_product_panel_hidden" data-panel-hidden value="/all">
             </div>
 
+            <details class="product-advanced">
+                <summary>محدودیت‌های اتصال</summary>
             <div class="form-group">
                 <label class="form-label">محدودیت IP</label>
                 <input type="number" name="ip_limit_product" id="add_product_ip_limit" class="form-control" min="0" max="50" step="1" value="0">
@@ -260,19 +294,7 @@ if (is_string($nameProduct)) {
                 <input type="number" name="symbolic_limit_users" id="add_product_symbolic_limit_users" class="form-control" min="1" max="50" step="1" value="0" disabled>
                 <small style="color:var(--text-muted)">این گزینه کاملاً نمایشی و مستقل از محدودیت واقعی IP (fail2ban) است و برای هر نوع پنل قابل استفاده است. در صورت فعال بودن، فقط تعداد کاربر تعیین‌شده به کاربر نمایش داده می‌شود و هیچ اطلاعات IP/دستگاه متصل نشان داده نمی‌شود.</small>
             </div>
-
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">حجم (گیگابایت)</label>
-                    <input type="number" name="volume_product" class="form-control" min="0" step="any" required>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">مدت (روز)</label>
-                    <input type="number" name="time_product" class="form-control" min="0" required>
-                </div>
-            </div>
-
-            <?php $pricingProduct = []; $pricingPrefix = 'add'; require __DIR__ . '/lib/product_pricing.php'; ?>
+            </details>
 
             <div class="form-group">
                 <label class="form-label">دسته‌بندی <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
@@ -314,6 +336,19 @@ if (is_string($nameProduct)) {
                 <input type="text" name="nameproduct" id="clone_name" class="form-control" placeholder="نام پلن را وارد کنید" required>
             </div>
 
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">حجم (گیگابایت)</label>
+                    <input type="number" name="volume_product" id="clone_volume" class="form-control" min="0" step="any" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">مدت (روز)</label>
+                    <input type="number" name="time_product" id="clone_time" class="form-control" min="0" required>
+                </div>
+            </div>
+
+            <?php $pricingProduct = []; $pricingPrefix = 'clone'; require __DIR__ . '/lib/product_pricing.php'; ?>
+
             <div class="form-group">
                 <label class="form-label">پنل (موقعیت) <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
                 <div class="chip-row" id="clone_product_panel_picker" data-panel-picker>
@@ -327,6 +362,8 @@ if (is_string($nameProduct)) {
                 <input type="hidden" name="namepanel_csv" id="clone_product_panel_hidden" data-panel-hidden value="/all">
             </div>
 
+            <details class="product-advanced">
+                <summary>محدودیت‌های اتصال</summary>
             <div class="form-group">
                 <label class="form-label">محدودیت IP</label>
                 <input type="number" name="ip_limit_product" id="clone_product_ip_limit" class="form-control" min="0" max="50" step="1" value="0">
@@ -346,19 +383,7 @@ if (is_string($nameProduct)) {
                 </label>
                 <input type="number" name="symbolic_limit_users" id="clone_product_symbolic_limit_users" class="form-control" min="1" max="50" step="1" value="0" disabled>
             </div>
-
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">حجم (گیگابایت)</label>
-                    <input type="number" name="volume_product" id="clone_volume" class="form-control" min="0" step="any" required>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">مدت (روز)</label>
-                    <input type="number" name="time_product" id="clone_time" class="form-control" min="0" required>
-                </div>
-            </div>
-
-            <?php $pricingProduct = []; $pricingPrefix = 'clone'; require __DIR__ . '/lib/product_pricing.php'; ?>
+            </details>
 
             <div class="form-group">
                 <label class="form-label">دسته‌بندی <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
@@ -498,6 +523,7 @@ function faoximaDeleteProduct(id) {
     document.querySelectorAll('#clone_pricing input[type="checkbox"]').forEach(input => {
       input.checked = p.groups.includes(input.value);
     });
+    document.getElementById('clone_price_f').dispatchEvent(new Event('input', { bubbles: true }));
     var catPicker = document.getElementById('clone_product_category_picker');
     var catInput = document.getElementById('clone_category_custom');
     if (catPicker) {

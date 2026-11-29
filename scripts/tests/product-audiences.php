@@ -73,6 +73,13 @@ $updated = Products::nmProductByCodeForPanel($pdo, $plans[1]['code_product'], 'e
 check($updated && (int) ExchangePricing::fxApplyToProduct($updated, [], 'n')['price_product'] === 0, 'Explicit zero is free for a selected group');
 check((int) ExchangePricing::fxApplyToProduct($updated, [], 'n2')['price_product'] === 170000, 'Blank group price inherits the new base');
 check(!Products::nmProductByCodeForPanel($pdo, $updated['code_product'], 'east', 'f'), 'Existing products leave the excluded group immediately on edit');
+[$error] = ProducteditRequestHelpers::fx_product_edit_save($pdo, $updated, (string) $updated['id'], [
+    'name_product' => 'subset', 'price_product' => '999', 'role_price' => ['n' => '10'],
+    'Volume_constraint' => '20', 'Service_time' => '-1', 'purchase_groups' => ['f'], 'Location_csv' => 'east', 'note' => '',
+]);
+$afterInvalidEdit = $pdo->query('SELECT price_product, role_prices, agent FROM product WHERE id = ' . (int) $updated['id'])->fetch();
+check($error && (int) $afterInvalidEdit['price_product'] === 170000 && $afterInvalidEdit['agent'] === 'n,n2'
+    && (int) json_decode($afterInvalidEdit['role_prices'], true)['n'] === 0, 'An invalid product edit leaves all prices and audiences intact');
 check(str_contains(CatalogKeyboard::timeCategories($pdo, $texts, 'east', 'n2'), 'producttime_45'),
     'Telegram duration filters include arbitrary configured plan periods');
 

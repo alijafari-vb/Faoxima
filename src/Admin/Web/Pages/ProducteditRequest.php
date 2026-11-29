@@ -2,6 +2,7 @@
 
 namespace Faoxima\Admin\Web\Pages;
 
+use Faoxima\Admin\Web\Support\Csrf;
 use PDO;
 
 /**
@@ -23,20 +24,16 @@ final class ProducteditRequest
         &$result,
         &$statusmessage
     ) {
-        $query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-        $query->bindParam("username", $_SESSION["user"], PDO::PARAM_STR);
-        $query->execute();
-        $result = $query->fetch(PDO::FETCH_ASSOC);
-
-        if (!isset($_SESSION["user"]) || !$result) {
-            header('Location: login.php');
-            return;
+        $result = Csrf::fx_admin_require_access($pdo);
+        $isSave = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_GET['action'] ?? '') === 'save';
+        if ($isSave) {
+            Csrf::fx_csrf_guard();
         }
-
         $statusmessage = false;
         $infomesssage  = "";
-        $id_product    = htmlspecialchars($_GET['id'], ENT_QUOTES, 'UTF-8');
-        $product       = \Faoxima\Core\Database\Db::select("product", "*", "id", $id_product, "select");
+        $requestedId = $_GET['id'] ?? '';
+        $id_product = is_string($requestedId) && ctype_digit($requestedId) ? $requestedId : '';
+        $product = $id_product === '' ? null : \Faoxima\Core\Database\Db::select("product", "*", "id", $id_product, "select");
 
         $panelQuery = $pdo->prepare("SELECT name_panel, type FROM marzban_panel ORDER BY (position = 0) ASC, position ASC, id ASC");
         $panelQuery->execute();
@@ -61,7 +58,7 @@ final class ProducteditRequest
             $statusmessage = true;
             $infomesssage  = "محصول مورد نظر یافت نشد!";
         } else {
-            if (isset($_GET['action']) && $_GET['action'] == "save") {
+            if ($isSave) {
                 [$statusmessage, $infomesssage] = \Faoxima\Admin\Web\Pages\ProducteditRequestHelpers::fx_product_edit_save($pdo, $product, $id_product, $_POST);
 
                 if (!$statusmessage) {

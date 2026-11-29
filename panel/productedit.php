@@ -36,7 +36,9 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ویرایش محصول | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=left94">
+    <link rel="stylesheet" href="css/product-pricing.css?v=1">
 <script src="js/money-input.js?v=fx1" defer></script>
+<script src="js/product-pricing.js?v=1" defer></script>
 <script src="js/theme.js?v=dark62" defer>
 
 </script>
@@ -69,12 +71,13 @@ unset($adminWebPage);
                 <?php if ($statusmessage): ?>
                     <div class="alert alert-error">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-exclamation', 'svg-icon'); ?>
-                        <span><?php echo $infomesssage; ?></span>
+                        <span><?= htmlspecialchars($infomesssage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
                     </div>
                 <?php endif; ?>
 
                 <?php if ($product): ?>
                 <form action="productedit.php?action=save&id=<?php echo $id_product; ?>" method="POST">
+                    <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
 
                     <div class="product-section-title"><span>۰۱</span><div><h3>مشخصات و قیمت</h3><p>نام محصول، هزینه و ویژگی‌های اصلی سرویس</p></div></div>
                     <div class="form-group">
