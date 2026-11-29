@@ -1,5 +1,6 @@
 <?php
 
+use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Services\Subscriptions\PlanLabel;
 use Faoxima\Services\Subscriptions\ServiceSearch;
@@ -20,7 +21,7 @@ $liveLabel = match ($liveState) {
     <section class="subscription-surface subscription-live">
         <div class="subscription-section-head">
             <h2><?= Icons::icon('server') ?> وضعیت زندهٔ پنل</h2>
-            <span class="subscription-status" data-tone="<?= $statusTone($liveState) ?>"><span class="subscription-dot"></span><?= $subscriptionEscape($liveLabel) ?></span>
+            <span class="subscription-status" data-tone="<?= SubscriptionsPage::statusTone($liveState) ?>"><span class="subscription-dot"></span><?= $subscriptionEscape($liveLabel) ?></span>
         </div>
         <?php if ($live):
             $limit = $snapshot['data_limit'];
@@ -80,7 +81,7 @@ $liveLabel = match ($liveState) {
             <div><dt>شناسهٔ تلگرام کاربر</dt><dd><a class="text-link" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><bdi><?= $subscriptionEscape($invoice['id_user']) ?></bdi></a></dd></div>
             <div><dt>موقعیت</dt><dd><?= $subscriptionEscape($invoice['Service_location']) ?></dd></div>
             <div><dt>نام پلن</dt><dd><?= PlanLabel::escapedDisplay($invoice) ?></dd></div>
-            <div><dt>وضعیت ثبت‌شده</dt><dd><span class="subscription-status" data-tone="<?= $statusTone($invoice['Status']) ?>"><span class="subscription-dot"></span><?= $subscriptionEscape($statusLabels[$invoice['Status']] ?? 'نامشخص') ?></span></dd></div>
+            <div><dt>وضعیت ثبت‌شده</dt><dd><span class="subscription-status" data-tone="<?= SubscriptionsPage::statusTone($invoice['Status']) ?>"><span class="subscription-dot"></span><?= $subscriptionEscape($statusLabels[$invoice['Status']] ?? 'نامشخص') ?></span></dd></div>
         </dl>
     </section>
 </div>

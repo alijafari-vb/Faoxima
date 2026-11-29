@@ -168,12 +168,6 @@ if ($invoice !== null) {
 
 $date = static fn (int $time): string => $time > 0 ? jdate('Y/m/d H:i', $time) : '—';
 $subscriptionNum = static fn (int|string $number): string => Pagination::fx_persian_num($number);
-$statusTone = static fn (string $state): string => match ($state) {
-    'active' => 'good',
-    'sendedwarn', 'send_on_hold', 'on_hold' => 'warn',
-    'expired', 'end_of_time', 'limited', 'end_of_volume', 'disabledn', 'missing', 'unavailable' => 'danger',
-    default => 'neutral',
-};
 $liveLabels = ['active' => 'فعال', 'limited' => 'اتمام حجم', 'expired' => 'اتمام زمان', 'disabled' => 'غیرفعال',
     'on_hold' => 'در انتظار اولین اتصال', 'credit_suspended' => 'تعلیق اعتبار پنل'];
 $operationLabels = [
@@ -199,7 +193,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
-    <link rel="stylesheet" href="css/subscriptions.css?v=2">
+    <link rel="stylesheet" href="css/subscriptions.css?v=3">
     <script src="js/theme.js?v=dark62" defer></script>
     <script src="js/subscriptions.js?v=2" defer></script>
 </head>

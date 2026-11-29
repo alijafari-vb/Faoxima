@@ -175,6 +175,16 @@ final class SubscriptionsPage
         ];
     }
 
+    public static function statusTone(string $state): string
+    {
+        return match ($state) {
+            'active' => 'good',
+            'sendedwarn', 'send_on_hold', 'on_hold' => 'warn',
+            'expired', 'end_of_time', 'limited', 'end_of_volume', 'disabledn', 'missing', 'unavailable' => 'danger',
+            default => 'neutral',
+        };
+    }
+
     public static function normalizeStatus(string $status): string
     {
         return self::STATUS_ALIASES[$status] ?? (isset(self::statuses()[$status]) ? $status : '');
