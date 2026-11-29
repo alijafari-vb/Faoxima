@@ -119,6 +119,16 @@ const server = createServer(async (request, response) => {
         await page.locator('#service-body').getByText('شناسهٔ اشتراک').waitFor();
         assert.ok(calls.some(call => call.action === 'service' && call.data.order_id === 'my-order'));
 
+        await page.locator('[data-action="note"]').click();
+        await page.locator('#note-input').fill('یادداشت آزمایشی');
+        await Promise.all([
+            page.waitForResponse(response => new URL(response.url()).searchParams.get('actions') === 'service' && response.request().method() === 'GET'),
+            page.locator('#note-save').click(),
+        ]);
+        const note = calls.find(call => call.action === 'service_simple_action' && call.data.action === 'note');
+        assert.equal(note.data.order_id, 'my-order');
+        assert.equal(note.data.text, 'یادداشت آزمایشی');
+
         await page.locator('.sd-sensitive summary').click();
         await page.locator('[data-action="refund"]').click();
         await page.locator('#sd-field-reason').fill('توضیح آزمایشی');
@@ -160,7 +170,7 @@ const server = createServer(async (request, response) => {
         assert.equal(await page.locator('#ss-connection').inputValue(), secret);
         assert.ok(calls.some(call => call.action === 'purchase' && call.data.custom_username === 'new-fixture-user'));
         assert.deepEqual(errors, []);
-        console.log('Mobile cards (320–430px), exact-order routes, private POST, admin scope, exact-order refund retry, single-panel checkout and delivery labels passed.');
+        console.log('Mobile cards (320–430px), exact-order details and notes, private POST, admin scope, exact-order refund retry, single-panel checkout and delivery labels passed.');
     } finally {
         await browser.close();
         await new Promise(resolve => server.close(resolve));

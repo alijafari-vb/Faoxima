@@ -106,11 +106,43 @@ unset($adminWebPage);
                 </div>
             </div>
 
+            <?php
+            try {
+                $subscriptionSales = \Faoxima\Admin\Reporting\Statistics::subscriptionSalesBreakdown($pdo);
+            } catch (Throwable $e) {
+                error_log('[reports] subscription sales: ' . $e->getMessage());
+                $subscriptionSales = [];
+            }
+            ?>
+            <?php if ($subscriptionSales): ?>
+                <section aria-labelledby="subscription-sales-title">
+                    <h2 id="subscription-sales-title">فروش و بازگشت وجه اشتراک‌ها</h2>
+                    <div class="stats-grid">
+                        <?php foreach ([
+                            'purchase' => 'خرید اولیه',
+                            'extend_user' => 'تمدید',
+                            'extra_user' => 'خرید حجم',
+                            'extra_time_user' => 'خرید روز',
+                            'approved_refund' => 'بازگشت وجه تأییدشده',
+                        ] as $key => $label): ?>
+                            <div class="stat-card">
+                                <span class="stat-card__label"><?php echo $label; ?></span>
+                                <div class="report-stat-metric">
+                                    <span class="stat-card__value"><?php echo number_format($subscriptionSales[$key]['amount']); ?></span>
+                                    <small class="currency-unit">تومان</small>
+                                </div>
+                                <span><?php echo number_format($subscriptionSales[$key]['count']); ?> مورد</span>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
+            <?php endif; ?>
+
             <div class="stats-grid">
                 <div class="stat-card observe-in">
                     <div class="stat-card__top">
                         <div class="stat-card__info">
-                            <span class="stat-card__label">فروش امروز</span>
+                            <span class="stat-card__label">فروش خرید اولیه امروز</span>
 
 
                         </div>
@@ -122,7 +154,7 @@ unset($adminWebPage);
                 <div class="stat-card observe-in">
                     <div class="stat-card__top">
                         <div class="stat-card__info">
-                            <span class="stat-card__label">میانگین ارزش سفارش</span>
+                            <span class="stat-card__label">میانگین ارزش خرید اولیه</span>
 
                         </div>
                         <span class="stat-card__icon icon-cyan"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('receipt', 'svg-icon'); ?></span>
@@ -133,7 +165,7 @@ unset($adminWebPage);
                 <div class="stat-card observe-in">
                     <div class="stat-card__top">
                         <div class="stat-card__info">
-                            <span class="stat-card__label">کل سفارشات</span>
+                            <span class="stat-card__label">خریدهای اولیهٔ اشتراک</span>
 
                         </div>
                         <span class="stat-card__icon icon-rose"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('cart-check-round', 'svg-icon'); ?></span>

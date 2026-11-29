@@ -266,6 +266,7 @@ final class ConfirmPurchase
                         'operation' => 'getconfigafterpay',
                         'op_key' => "getconfigafterpay|{$username_ac}",
                         'target' => $username_ac,
+                        'meta' => ['invoice_id' => $randomString, 'invoice_panel' => $marzban_list_get['name_panel']],
                         'final_price' => $priceproduct,
                         'message_id' => $message_id,
                         'one' => $username_ac,
@@ -299,7 +300,7 @@ final class ConfirmPurchase
             }
             $datac = array(
                 'expire' => $datetimestep,
-                'data_limit' => $info_product['Volume_constraint'] * pow(1024, 3),
+                'data_limit' => (int) round(\Faoxima\Core\Support\Formatting::rxVolumeToBytes($info_product['Volume_constraint'], 'GB')),
                 'id_invoice' => (string) $randomString,
                 'from_id' => $from_id,
                 'username' => $username,
@@ -474,7 +475,7 @@ final class ConfirmPurchase
             $deliveryPlanLabel = \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($info_product);
             if (intval($info_product['Service_time']) == 0)
                 $info_product['Service_time'] = $textbotlang['users']['stateus']['Unlimited'];
-            if (($marzban_list_get['type'] ?? '') === 'jovadpanel' ? (is_numeric($info_product['Volume_constraint']) && (float) $info_product['Volume_constraint'] === 0.0) : intval($info_product['Volume_constraint']) == 0)
+            if (is_numeric($info_product['Volume_constraint']) && (float) $info_product['Volume_constraint'] === 0.0)
                 $info_product['Volume_constraint'] = $textbotlang['users']['stateus']['Unlimited'];
             $textcreatuser = str_replace('{username}', "<code>" . \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername($dataoutput['username'], $marzban_list_get) . "</code>", \Faoxima\Telegram\Support\SubscriptionText::template($datatextbot['textafterpay']));
             $textcreatuser = str_replace('{name_service}', $deliveryPlanLabel, $textcreatuser);
@@ -485,7 +486,7 @@ final class ConfirmPurchase
                 $textcreatuser .= \Faoxima\Orders\Pricing\CustomDuration::fx_custom_price_text($marzban_list_get, $user['agent'], $parts[2], $parts[1], $priceproduct);
             }
             $textcreatuser = \Faoxima\Core\Database\Db::applyConnectionPlaceholders($textcreatuser, $output_config_link, $config);
-            if (($marzban_list_get['type'] ?? '') === 'jovadpanel' ? $info_product['Volume_constraint'] === $textbotlang['users']['stateus']['Unlimited'] : intval($info_product['Volume_constraint']) == 0) {
+            if ($info_product['Volume_constraint'] === $textbotlang['users']['stateus']['Unlimited']) {
                 $textcreatuser = str_replace('گیگابایت', "", $textcreatuser);
             }
             if ($marzban_list_get['type'] == "Manualsale") {

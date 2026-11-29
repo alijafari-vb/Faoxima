@@ -32,10 +32,7 @@ final class DiscountValidateHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
         if (($codePanel === '' || $codeCategory === '') && $username !== null && $username !== '') {
-            $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
-                'SELECT * FROM invoice WHERE id_user = :u AND username = :n LIMIT 1',
-                [':u' => $this->user['id'], ':n' => $username]
-            );
+            $invoice = $this->subscriptionInvoice($username);
             if (is_array($invoice)) {
                 if ($codePanel === '') {
                     $panel = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'name_panel', $invoice['Service_location'], 'select');
@@ -77,6 +74,16 @@ final class DiscountValidateHandler extends \Faoxima\Api\Handlers\BaseHandler
         $row = $result['row'];
         $base = \Faoxima\Api\Runtime\Input::int($this->data, 'base_price', 0);
         $finalPrice = $base > 0 ? (int) round(\Faoxima\Orders\Discounts\DiscountRules::applyToPrice($row, (float)$base)) : null;
+
+        if ($finalPrice !== null && in_array($section, ['time', 'volume'], true) && isset($invoice)) {
+            $panel = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'name_panel', $invoice['Service_location'], 'select');
+            if (is_array($panel)) {
+                $finalPrice = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($finalPrice, $panel, 'extra_' . $section);
+                $finalPrice = \Faoxima\Services\Subscriptions\ExtraPurchase::finalPrice(
+                    (float) $finalPrice, $panel, $section, (int) ($this->user['pricediscount'] ?? 0)
+                );
+            }
+        }
 
         if ($section === 'charge') {
             $message = $base > 0

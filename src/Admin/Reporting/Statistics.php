@@ -10,7 +10,8 @@ final class Statistics
     public static function rx_stats_historical_sale_predicate($alias = '')
     {
         $col = $alias !== '' ? rtrim($alias, '.') . '.' : '';
-        return "{$col}Status != 'Unpaid' AND {$col}Status != 'Unsuccessful' AND {$col}Status != 'removedbyadmin' AND {$col}Status != 'removebyuser' AND {$col}Status != 'removeTime' AND {$col}Status != 'removevolume' AND {$col}name_product != 'سرویس تست'";
+        return "{$col}Status NOT IN ('unpaid', 'wallet_pending', 'processing', 'manual_review',
+            'Unsuccessful', 'removebyadmin') AND {$col}name_product != 'سرویس تست'";
     }
 
     public static function rx_stats_sales_history_schema()
@@ -46,17 +47,33 @@ final class Statistics
         }
     }
 
+    public static function snapshotStatement(string $invoiceId): array
+    {
+        return ["INSERT INTO invoice_sales_history
+            (id_invoice, id_user, time_sell, name_product, price_product, discount_amount, discount_code)
+            SELECT id_invoice, id_user, time_sell, name_product, price_product, discount_amount, discount_code
+            FROM invoice WHERE id_invoice = ? AND " . self::rx_stats_historical_sale_predicate() . "
+            ON DUPLICATE KEY UPDATE cleaned_up = invoice_sales_history.cleaned_up", [$invoiceId]];
+    }
+
+    public static function snapshotPurchase(PDO $pdo, string $invoiceId): void
+    {
+        self::rx_stats_ensure_sales_history($pdo);
+        [$sql, $params] = self::snapshotStatement($invoiceId);
+        $pdo->prepare($sql)->execute($params);
+    }
+
     public static function rx_stats_sales_source(\PDO $pdo)
     {
         self::rx_stats_ensure_sales_history($pdo);
         return "(SELECT i.id_invoice, i.id_user, i.time_sell, i.name_product, i.price_product,
                        i.discount_amount, i.discount_code, i.Status
                 FROM invoice i WHERE " . self::rx_stats_historical_sale_predicate('i') . "
+                AND NOT EXISTS (SELECT 1 FROM invoice_sales_history h WHERE h.id_invoice = i.id_invoice)
                 UNION ALL
                 SELECT h.id_invoice, h.id_user, h.time_sell, h.name_product, h.price_product,
                        h.discount_amount, h.discount_code, 'active' AS Status
-                FROM invoice_sales_history h LEFT JOIN invoice i ON i.id_invoice = h.id_invoice
-                WHERE (i.id_invoice IS NULL AND h.cleaned_up = 1) OR i.Status = 'Unsuccessful')";
+                FROM invoice_sales_history h)";
     }
 
     public static function rx_stats_preserve_invoice_batch(\PDO $pdo, $where, array $params, $mutation, array $mutationParams = [], $limit = 500)
@@ -67,24 +84,13 @@ final class Statistics
             $pdo->beginTransaction();
         }
         try {
-            $stmt = $pdo->prepare("SELECT id_invoice, id_user, time_sell, name_product, price_product,
-                discount_amount, discount_code, Status, (" . self::rx_stats_historical_sale_predicate() . ") AS counted
+            $stmt = $pdo->prepare("SELECT id_invoice, (" . self::rx_stats_historical_sale_predicate() . ") AS counted
                 FROM invoice WHERE {$where} ORDER BY id_invoice LIMIT " . (int) $limit . " FOR UPDATE");
             $stmt->execute($params);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            $save = $pdo->prepare("INSERT INTO invoice_sales_history
-                (id_invoice, id_user, time_sell, name_product, price_product, discount_amount, discount_code)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE id_user = VALUES(id_user), time_sell = VALUES(time_sell),
-                name_product = VALUES(name_product), price_product = VALUES(price_product),
-                discount_amount = VALUES(discount_amount), discount_code = VALUES(discount_code), cleaned_up = 0");
-            $remove = $pdo->prepare("DELETE FROM invoice_sales_history WHERE id_invoice = ?");
             foreach ($rows as $row) {
                 if ($row['counted']) {
-                    $save->execute([$row['id_invoice'], $row['id_user'], $row['time_sell'], $row['name_product'],
-                        $row['price_product'], $row['discount_amount'], $row['discount_code']]);
-                } elseif (strcasecmp((string) $row['Status'], 'Unsuccessful') !== 0) {
-                    $remove->execute([$row['id_invoice']]);
+                    self::snapshotPurchase($pdo, (string) $row['id_invoice']);
                 }
             }
             $affected = 0;
@@ -151,6 +157,28 @@ final class Statistics
             'amount' => (float) $row['sales_amount'],
             'paying_users' => (int) $row['paying_users'],
         ];
+    }
+
+    public static function subscriptionSalesBreakdown(PDO $pdo): array
+    {
+        $purchase = self::rx_stats_sales_summary($pdo);
+        $totals = [
+            'purchase' => ['count' => $purchase['sales_count'], 'amount' => $purchase['amount']],
+            'extend_user' => ['count' => 0, 'amount' => 0.0],
+            'extra_user' => ['count' => 0, 'amount' => 0.0],
+            'extra_time_user' => ['count' => 0, 'amount' => 0.0],
+        ];
+        $stmt = $pdo->query("SELECT type, COUNT(*) AS count, SUM(CAST(price AS DECIMAL(16,2))) AS amount FROM service_other
+            WHERE (type = 'extend_user' AND status = 'paid')
+                OR (type IN ('extra_user', 'extra_time_user') AND status IN ('done', 'paid'))
+            GROUP BY type");
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $totals[$row['type']] = ['count' => (int) $row['count'], 'amount' => (float) $row['amount']];
+        }
+        $refunds = $pdo->query("SELECT COUNT(*) AS count, COALESCE(SUM(refund_amount), 0) AS amount
+            FROM cancel_service WHERE status = 'accept' AND refund_amount IS NOT NULL")->fetch(PDO::FETCH_ASSOC);
+        $totals['approved_refund'] = ['count' => (int) $refunds['count'], 'amount' => (float) $refunds['amount']];
+        return $totals;
     }
 
     public static function rx_stats_operational_summary(\PDO $pdo): array

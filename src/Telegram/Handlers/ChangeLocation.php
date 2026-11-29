@@ -207,20 +207,6 @@ final class ChangeLocation
                     ]
                 ]
             ]);
-            $value = json_encode(array(
-                "old_panel" => $marzban_list_get['code_panel'],
-                "new_panel" => $marzban_list_get_new['code_panel'],
-                "volume" => $DataUserOut['data_limit'],
-                "used_traffic" => $DataUserOut['used_traffic'],
-                "expire" => $DataUserOut['expire'],
-                "stateus" => $DataUserOut['status']
-            ));
-            $stmt = $connect->prepare("INSERT IGNORE INTO service_other (id_user, username,value,type,time,price) VALUES (?, ?, ?, ?,?,?)");
-            $dateacc = date('Y/m/d H:i:s');
-            $type = "change_location";
-            $stmt->bind_param("ssssss", $from_id, $nameloc['username'], $value, $type, $dateacc, $prodcut['price_product']);
-            $stmt->execute();
-            $stmt->close();
             if ($DataUserOut['data_limit'] == 0 || $DataUserOut['data_limit'] == null) {
                 $data_limit = 0;
             } else {
@@ -241,32 +227,18 @@ final class ChangeLocation
             $day = $DataUserOut['expire'] ? floor($timeDiff / 86400) . $textbotlang['users']['stateus']['day'] : $textbotlang['users']['stateus']['Unlimited'];
             $output = $DataUserOut['data_limit'] - $DataUserOut['used_traffic'];
             $RemainingVolume = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($output) : "نامحدود";
-            if ($marzban_list_get['url_panel'] == $marzban_list_get_new['url_panel']) {
-                $remove = $ManagePanel->RemoveUser($nameloc['Service_location'], $nameloc['username']);
-                $dataoutput = $ManagePanel->createUser($marzban_list_get_new['name_panel'], "usertest", $DataUserOut['username'], $datac);
-            } else {
-                $dataoutput = $ManagePanel->createUser($marzban_list_get_new['name_panel'], "usertest", $DataUserOut['username'], $datac);
-                if ($dataoutput['username'] == null) {
-                    $dataoutput['msg'] = \Faoxima\Services\Panels\PanelMessages::rx_panel_error_text($dataoutput['msg'] ?? null, $dataoutput['detail'] ?? null);
-                    sendmessage($from_id, $textbotlang['users']['sell']['ErrorConfig'], $keyboard, 'HTML');
-                    $texterros = "خطا هنگام تغییر موقعیت اشتراک
-<blockquote>دلیل خطا : {$dataoutput['msg']}</blockquote>
-<blockquote>آیدی کابر : $from_id</blockquote>
-<blockquote>نام کاربری کاربر : @$username</blockquote>
-<blockquote>نام پنل : {$marzban_list_get['name_panel']}</blockquote>
-<blockquote>نام پنل مقصد : {$marzban_list_get_new['name_panel']}</blockquote>";
-                    if (strlen($setting['Channel_Report'] ?? '') > 0) {
-                        telegram('sendmessage', [
-                            'chat_id' => $setting['Channel_Report'],
-                            'message_thread_id' => $errorreport,
-                            'text' => $texterros,
-                            'parse_mode' => "HTML"
-                        ]);
-                    }
-                    return;
-                }
-                $remove = $ManagePanel->RemoveUser($nameloc['Service_location'], $nameloc['username']);
+            if ($DataUserOut['data_limit'] > 0 && $data_limit <= 0) {
+                sendmessage($from_id, 'حجم اشتراک تمام شده است.', $keyboard, 'HTML');
+                return;
             }
+            $move = \Faoxima\Services\Subscriptions\SubscriptionRelocation::move(
+                $pdo, $ManagePanel, $nameloc, ['id' => $from_id] + $user, $marzban_list_get, $marzban_list_get_new, $datac, (float) $Pricechange
+            );
+            if (isset($move['error'])) {
+                sendmessage($from_id, $move['error'], $keyboard, 'HTML');
+                return;
+            }
+            $dataoutput = $move['result'];
             $output_config_link = "";
             if ($marzban_list_get_new['sublink'] == "onsublink") {
                 $output_config_link = $dataoutput['subscription_url'];
@@ -279,25 +251,7 @@ final class ChangeLocation
                     }
                 }
             }
-            $limitnew = $user['limitchangeloc'] + 1;
-            \Faoxima\Core\Database\Db::update("user", "limitchangeloc", $limitnew, "id", $from_id);
             $textchangeloc = \Faoxima\Telegram\Support\MessageTemplates::get('service_location_change_success', ['panel' => $marzban_list_get_new['name_panel'], 'username' => $nameloc['username'], 'volume' => $RemainingVolume, 'expire' => $expirationDate, 'days_left' => $day], ['link' => $output_config_link]);
-            if (intval($Pricechange) != 0) {
-                $__allowNegPc = ($user['agent'] === 'n2') ? (int)($user['maxbuyagent'] ?? 0) : 0;
-                $__chargePc = is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge']) ? \Faoxima\Wallet\Balance\Balances::charge($pdo, $from_id, $Pricechange, $__allowNegPc) : ['ok' => false];
-                if (empty($__chargePc['ok'])) {
-                    sendmessage($from_id, $datatextbot['dyn_errors_concurrency_insufficient_stock'] ?? "❌ موجودی کافی نیست (تلاش هم‌زمان شناسایی شد). یک بار دیگر تلاش کنید.", null, 'HTML');
-                    return;
-                }
-                $Balance_Low_user = $__chargePc['new_balance'];
-                if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                    \Faoxima\Wallet\Ledger\Ledger::record($pdo, $from_id, 'debit', $Pricechange, 'service_action', 'تغییر موقعیت اشتراک', null, 'invoice', (string)($nameloc['id_invoice'] ?? ''));
-                }
-            }
-            \Faoxima\Core\Database\Db::update("invoice", "Service_location", $marzban_list_get_new['name_panel'], "username", $nameloc['username']);
-            if ($marzban_list_get_new['inboundid'] != null) {
-                \Faoxima\Core\Database\Db::update("invoice", "inboundid", $marzban_list_get_new['inboundid'], "username", $nameloc['username']);
-            }
             Editmessagetext($from_id, $message_id, $textchangeloc, $keyboardextend);
             $balanceformatsell = number_format(\Faoxima\Core\Database\Db::select("user", "Balance", "id", $from_id, "select")['Balance'], 0);
             $format_byte = \Faoxima\Core\Support\Formatting::formatBytes($data_limit);

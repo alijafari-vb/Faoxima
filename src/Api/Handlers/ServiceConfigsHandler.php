@@ -17,10 +17,7 @@ final class ServiceConfigsHandler extends \Faoxima\Api\Handlers\BaseHandler
 
 
         $svcHandler = new \Faoxima\Api\Handlers\ServiceHandler($this->user, $this->data);
-        $invoice = $svcHandler->lookupInvoice($username);
-        if ($invoice === null) {
-            \Faoxima\Api\Runtime\Response::notFound('Service not found');
-        }
+        $invoice = $this->subscriptionInvoice($username);
 
         $requestedType = \Faoxima\Api\Handlers\ServiceHandler::normalizeClientType(\Faoxima\Api\Runtime\Input::nullableString($this->data, 'client_type') ?? 'links');
         $payload = $svcHandler->buildPayloadFromInvoice($invoice, $requestedType);

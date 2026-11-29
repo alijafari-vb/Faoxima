@@ -67,8 +67,6 @@ final class PaymentInitHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
             $this->checkoutId = (string) $ck['checkout_id'];
             if ((string) ($this->user['Processing_value_tow'] ?? '') !== $ckTow || (string) ($this->user['Processing_value_one'] ?? '') !== $ckOne) {
-                \Faoxima\Core\Database\Db::update('user', 'Processing_value_one', $ckOne, 'id', $this->user['id']);
-                \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow', $ckTow, 'id', $this->user['id']);
                 $this->user['Processing_value_one'] = $ckOne;
                 $this->user['Processing_value_tow'] = $ckTow;
             }
@@ -161,7 +159,6 @@ final class PaymentInitHandler extends \Faoxima\Api\Handlers\BaseHandler
                 $ck = $this->validateCheckoutForPayment($ck, $method);
             }
 
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value', $amount, 'id', $this->user['id']);
             $this->user['Processing_value'] = $amount;
 
 
@@ -195,8 +192,6 @@ final class PaymentInitHandler extends \Faoxima\Api\Handlers\BaseHandler
                 if ($unpaidInvoiceExists === 0) {
                     \Faoxima\Api\Runtime\Response::fail(404, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_paymentinit_unpaid_invoice_not_found', '❌ فاکتور خرید ناتمامی برای این نام کاربری پیدا نشد.'));
                 }
-                \Faoxima\Core\Database\Db::update('user', 'Processing_value_one', $purchaseUsername, 'id', $this->user['id']);
-                \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow', 'getconfigafterpay', 'id', $this->user['id']);
                 $this->user['Processing_value_one'] = $purchaseUsername;
                 $this->user['Processing_value_tow'] = 'getconfigafterpay';
             } else {
@@ -214,14 +209,11 @@ final class PaymentInitHandler extends \Faoxima\Api\Handlers\BaseHandler
                     $this->chargeBonus = $amount - $gatewayAmount;
                     if ($this->chargeBonus < 0) $this->chargeBonus = 0;
                     $amount = $gatewayAmount;
-                    \Faoxima\Core\Database\Db::update('user', 'Processing_value', $amount, 'id', $this->user['id']);
                     $this->user['Processing_value'] = $amount;
                     $this->chargeDiscountCode = $chargeCode;
                     $this->chargeDiscountAmount = $chargeAmountBefore - (float)$gatewayAmount;
                     $this->chargePriceBeforeDiscount = $chargeAmountBefore;
                 }
-                \Faoxima\Core\Database\Db::update('user', 'Processing_value_one', '', 'id', $this->user['id']);
-                \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow', '', 'id', $this->user['id']);
                 $this->user['Processing_value_one'] = '';
                 $this->user['Processing_value_tow'] = '';
             }

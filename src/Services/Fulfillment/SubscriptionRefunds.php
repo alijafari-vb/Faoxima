@@ -278,6 +278,7 @@ final class SubscriptionRefunds
 
     public static function approve(PDO $pdo, $provider, int $id, int $amount): array
     {
+        \Faoxima\Admin\Reporting\Statistics::rx_stats_ensure_sales_history($pdo);
         $request = self::request($pdo, $id);
         if (empty($request['id_invoice']) || !in_array($request['status'], ['waiting', 'processing'], true)) {
             return ['status' => 'closed'];
@@ -326,6 +327,7 @@ final class SubscriptionRefunds
                 }
             }
 
+            \Faoxima\Admin\Reporting\Statistics::snapshotPurchase($pdo, (string) $invoiceId);
             $amount = (int) $request['refund_amount'];
             if (Refunds::invoiceOnce($pdo, $invoiceId,
                 "UPDATE invoice SET Status = 'removedbyadmin' WHERE id_invoice = ? AND id_user = ? AND " . $openInvoice,

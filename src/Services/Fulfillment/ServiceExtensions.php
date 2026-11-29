@@ -6,6 +6,9 @@ use PDO;
 use Throwable;
 use RuntimeException;
 
+use Faoxima\Orders\Checkout\Checkout;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
+
 final class ServiceExtensions
 {
     private static function prepareExtension(
@@ -102,8 +105,15 @@ final class ServiceExtensions
         $errorreport = $context['reporting']['error'];
 
         $steppay = explode("%", $steppay[1]);
-        $volume = $steppay[1];
-        $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "username", $steppay[0], "select");
+        $volume = $steppay[1] ?? null;
+        $reference = Checkout::meta($rxCk);
+        $nameloc = isset($steppay[2]) && empty($reference['invoice_id']) ? null : SubscriptionInvoice::forPayment(
+            $pdo, (string) $Payment_report['id_user'], $steppay[0], $reference,
+            SubscriptionInvoice::paymentTime((string) ($Payment_report['time'] ?? ''))
+        );
+        if ($nameloc === null || !is_numeric($volume) || $volume <= 0) {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'getextravolumeuser_subscription_unresolved');
+        }
         $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
         $Balance_Low_user = 0;
         $inboundid = $marzban_list_get['inboundid'];
@@ -127,6 +137,8 @@ final class ServiceExtensions
         $DataUserOut = $prepared['before_data'];
         $data_for_database = json_encode(array(
             'volume_value' => $volume,
+            'invoice_id' => (string) $nameloc['id_invoice'],
+            'payment_order_id' => $order_id,
             'old_volume' => $DataUserOut['data_limit'],
             'expire_old' => $DataUserOut['expire']
         ));
@@ -164,7 +176,15 @@ final class ServiceExtensions
             }
             return \Faoxima\Payments\Fulfillment\Settlement::fail($pdo, $order_id, $rxToken, 'extra_volume_failed', $__refundVx);
         }
-        $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete($pdo, $order_id, $rxToken, ['operation' => 'getextravolumeuser', 'panel' => $extra_volume, 'target' => $rxTargetState], \Faoxima\Orders\Checkout\Settlement::settlementStatements($rxCk, $order_id, $Balance_id['id'], -1, 'خرید حجم اضافه'));
+        $paidAmount = (int) ($rxCk['final_price'] ?? $Payment_report['price']);
+        $statements = \Faoxima\Orders\Checkout\Settlement::settlementStatements($rxCk, $order_id, $Balance_id['id'], -1, 'خرید حجم اضافه');
+        $statements[] = [
+            "INSERT INTO service_other (id_user, username, value, type, time, price, output, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'done')",
+            [$Balance_id['id'], $nameloc['username'], $data_for_database, $type, $dateacc, $paidAmount, json_encode($extra_volume)],
+        ];
+        $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete(
+            $pdo, $order_id, $rxToken, ['operation' => 'getextravolumeuser', 'invoice_id' => $nameloc['id_invoice'], 'panel' => $extra_volume, 'target' => $rxTargetState], $statements
+        );
         if ($rxCompletion !== 'completed') {
             return \Faoxima\Payments\Fulfillment\Settlement::completionOutcome($pdo, $order_id, $rxToken, $rxCompletion);
         }
@@ -177,15 +197,6 @@ final class ServiceExtensions
             'amount' => $Payment_report['price'],
             'source' => 'bot',
         ]);
-        $stmt = $pdo->prepare("INSERT IGNORE INTO service_other (id_user, username,value,type,time,price,output) VALUES (:id_user,:username,:value,:type,:time,:price,:output)");
-        $stmt->bindParam(':id_user', $Balance_id['id']);
-        $stmt->bindParam(':username', $steppay[0]);
-        $stmt->bindParam(':value', $data_for_database);
-        $stmt->bindParam(':type', $type);
-        $stmt->bindParam(':time', $dateacc);
-        $stmt->bindParam(':price', $Payment_report['price']);
-        $stmt->bindParam(':output', json_encode($extra_volume));
-        $stmt->execute();
         $keyboardextrafnished = json_encode([
             'inline_keyboard' => [
                 [
@@ -200,9 +211,9 @@ final class ServiceExtensions
             $scorenew = $Balance_id['score'] + 1;
             \Faoxima\Core\Database\Db::update("user", "score", $scorenew, "id", $Balance_id['id']);
         }
-        $textvolume = "✅ افزایش حجم برای سرویس شما با موفقیت صورت گرفت
+        $textvolume = "✅ افزایش حجم برای اشتراک شما با موفقیت صورت گرفت
  
-▫️نام سرویس  : {$steppay[0]}
+▫️نام اشتراک  : {$steppay[0]}
 ▫️حجم اضافه : $volume گیگ
 
 ▫️مبلغ افزایش حجم : $volumesformat تومان";
@@ -269,8 +280,15 @@ final class ServiceExtensions
         $errorreport = $context['reporting']['error'];
 
         $steppay = explode("%", $steppay[1]);
-        $tmieextra = $steppay[1];
-        $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "username", $steppay[0], "select");
+        $tmieextra = $steppay[1] ?? null;
+        $reference = Checkout::meta($rxCk);
+        $nameloc = isset($steppay[2]) && empty($reference['invoice_id']) ? null : SubscriptionInvoice::forPayment(
+            $pdo, (string) $Payment_report['id_user'], $steppay[0], $reference,
+            SubscriptionInvoice::paymentTime((string) ($Payment_report['time'] ?? ''))
+        );
+        if ($nameloc === null || !is_numeric($tmieextra) || $tmieextra <= 0) {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'getextratimeuser_subscription_unresolved');
+        }
         $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
         $Balance_Low_user = 0;
         $inboundid = $marzban_list_get['inboundid'];
@@ -294,6 +312,8 @@ final class ServiceExtensions
         $DataUserOut = $prepared['before_data'];
         $data_for_database = json_encode(array(
             'day' => $tmieextra,
+            'invoice_id' => (string) $nameloc['id_invoice'],
+            'payment_order_id' => $order_id,
             'old_volume' => $DataUserOut['data_limit'],
             'expire_old' => $DataUserOut['expire']
         ));
@@ -333,7 +353,15 @@ final class ServiceExtensions
             }
             return \Faoxima\Payments\Fulfillment\Settlement::fail($pdo, $order_id, $rxToken, 'extra_time_failed', $__refundEt);
         }
-        $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete($pdo, $order_id, $rxToken, ['operation' => 'getextratimeuser', 'panel' => $extra_time, 'target' => $rxTargetState], \Faoxima\Orders\Checkout\Settlement::settlementStatements($rxCk, $order_id, $Balance_id['id'], -1, 'خرید زمان اضافه'));
+        $paidAmount = (int) ($rxCk['final_price'] ?? $Payment_report['price']);
+        $statements = \Faoxima\Orders\Checkout\Settlement::settlementStatements($rxCk, $order_id, $Balance_id['id'], -1, 'خرید زمان اضافه');
+        $statements[] = [
+            "INSERT INTO service_other (id_user, username, value, type, time, price, output, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'done')",
+            [$Balance_id['id'], $nameloc['username'], $data_for_database, $type, $dateacc, $paidAmount, json_encode($extra_time)],
+        ];
+        $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete(
+            $pdo, $order_id, $rxToken, ['operation' => 'getextratimeuser', 'invoice_id' => $nameloc['id_invoice'], 'panel' => $extra_time, 'target' => $rxTargetState], $statements
+        );
         if ($rxCompletion !== 'completed') {
             return \Faoxima\Payments\Fulfillment\Settlement::completionOutcome($pdo, $order_id, $rxToken, $rxCompletion);
         }
@@ -346,15 +374,6 @@ final class ServiceExtensions
             'amount' => $Payment_report['price'],
             'source' => 'bot',
         ]);
-        $stmt = $pdo->prepare("INSERT IGNORE INTO service_other (id_user, username,value,type,time,price,output) VALUES (:id_user,:username,:value,:type,:time,:price,:output)");
-        $stmt->bindParam(':id_user', $Balance_id['id']);
-        $stmt->bindParam(':username', $steppay[0]);
-        $stmt->bindParam(':value', $data_for_database);
-        $stmt->bindParam(':type', $type);
-        $stmt->bindParam(':time', $dateacc);
-        $stmt->bindParam(':price', $Payment_report['price']);
-        $stmt->bindParam(':output', json_encode($extra_time));
-        $stmt->execute();
         $keyboardextrafnished = json_encode([
             'inline_keyboard' => [
                 [
@@ -369,9 +388,9 @@ final class ServiceExtensions
             $scorenew = $Balance_id['score'] + 1;
             \Faoxima\Core\Database\Db::update("user", "score", $scorenew, "id", $Balance_id['id']);
         }
-        $textextratime = "✅ افزایش زمان برای سرویس شما با موفقیت صورت گرفت
+        $textextratime = "✅ افزایش زمان برای اشتراک شما با موفقیت صورت گرفت
 
-▫️نام سرویس : {$steppay[0]}
+▫️نام اشتراک : {$steppay[0]}
 ▫️زمان اضافه : $tmieextra روز
 
 ▫️مبلغ افزایش زمان : $volumesformat تومان";

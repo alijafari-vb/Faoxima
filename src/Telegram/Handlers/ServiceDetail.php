@@ -443,23 +443,8 @@ final class ServiceDetail
             if ($nameloc['note'] != null) {
                 $nameconfig = "✍️ یادداشت کانفیگ : {$nameloc['note']}";
             }
-            $stmt = $pdo->prepare("SELECT value FROM service_other WHERE username = :username AND type = 'extend_user' AND status = 'paid' ORDER BY time DESC");
-            $stmt->execute([
-                ':username' => $nameloc['username'],
-            ]);
-            if ($stmt->rowCount() != 0) {
-                $service_other = $stmt->fetch(PDO::FETCH_ASSOC);
-                if (!($service_other == false || !(is_string($service_other['value']) && is_array(json_decode($service_other['value'], true))))) {
-                    $service_other = json_decode($service_other['value'], true);
-                    $codeproduct = \Faoxima\Core\Database\Db::select("product", "*", "code_product", $service_other['code_product'], "select");
-                    if ($codeproduct != false) {
-                        $nameloc['name_product'] = $codeproduct['name_product'];
-                        $nameloc['code_product'] = $codeproduct['code_product'];
-                        $nameloc['Volume'] = $codeproduct['Volume_constraint'];
-                        $nameloc['Service_time'] = $codeproduct['Service_time'];
-                    }
-                }
-            }
+            $plans = new \Faoxima\Telegram\Support\ServiceProductIdentity($pdo, (string) $from_id);
+            $nameloc = $plans->displayInvoice($nameloc);
 
             $planLabel = \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($nameloc);
             $statustimeextra = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($nameloc['Service_location'], 'timeextra') ? "ontimeextraa" : "offtimeextraa";

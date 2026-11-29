@@ -232,7 +232,9 @@ export async function services(view) {
                     <span class="service-state">${icon(badgeIcon)} ${escapeHtml(badgeText)}</span>
                 </div>
                 <div class="service-preview-identity"><span>شناسهٔ اشتراک</span><bdi>${escapeHtml(it.panel_user_id || '—')}</bdi></div>
-                ${searchAll ? `<div class="service-preview-identity"><span>شماره سفارش</span><bdi>${escapeHtml(it.id_invoice)}</bdi></div>` : `
+                ${searchAll ? (it.panel_only
+                    ? '<div class="service-preview-identity"><span>فقط در پنل ربکا</span></div>'
+                    : `<div class="service-preview-identity"><span>شمارهٔ سفارش</span><bdi>${escapeHtml(it.id_invoice)}</bdi></div>`) : `
                     <dl class="subscription-metrics">
                         <div><dt>روز مانده</dt><dd>${escapeHtml(days)}</dd></div>
                         <div><dt>حجم مانده</dt><dd>${escapeHtml(traffic)}</dd></div>

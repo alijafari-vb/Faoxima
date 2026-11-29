@@ -38,8 +38,14 @@ final class ServicesHandler extends \Faoxima\Api\Handlers\BaseHandler
         $params[':agent'] = $userAgent;
 
         if ($categoryRow !== null) {
-            $sql .= " AND FIND_IN_SET(:category, category) > 0";
-            $params[':category'] = $categoryRow['remark'];
+            $tokens = array_unique(array_filter(array_map('trim', array_intersect_key($categoryRow, array_flip(['remark', 'id', 'name', 'title']))), 'strlen'));
+            $conditions = [];
+            foreach (array_values($tokens) as $index => $token) {
+                $key = ':category' . $index;
+                $conditions[] = "FIND_IN_SET($key, category) > 0";
+                $params[$key] = $token;
+            }
+            $sql .= $conditions ? ' AND (' . implode(' OR ', $conditions) . ')' : ' AND 0 = 1';
         }
         if ($timeRangeDay !== null && $timeRangeDay !== '') {
             $sql .= " AND Service_time = :service_time";
@@ -79,7 +85,7 @@ final class ServicesHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'base_price'     => (float) $basePrice,
                 'fx_enabled'     => $fxEnabled,
                 'fx_quote'       => $fxQuote,
-                'traffic_gb'     => (int)($row['Volume_constraint'] ?? 0),
+                'traffic_gb'     => (float)($row['Volume_constraint'] ?? 0),
                 'time_days'      => (int)($row['Service_time'] ?? 0),
                 'category_id'    => $categoryRow['id'] ?? null,
                 'country_id'     => $panel['code_panel'],

@@ -18,13 +18,7 @@ final class ServiceRenewPreviewHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::badRequest('username is required');
         }
 
-        $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
-            'SELECT * FROM invoice WHERE id_user = :u AND username = :n LIMIT 1',
-            [':u' => $this->user['id'], ':n' => $username]
-        );
-        if ($invoice === null) {
-            \Faoxima\Api\Runtime\Response::notFound('Service not found');
-        }
+        $invoice = $this->subscriptionInvoice($username);
 
         $panel = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'name_panel', $invoice['Service_location'], 'select');
         if (empty($panel)) {

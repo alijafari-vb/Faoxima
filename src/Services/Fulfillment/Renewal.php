@@ -5,6 +5,8 @@ namespace Faoxima\Services\Fulfillment;
 use PDO;
 use Throwable;
 use RuntimeException;
+use Faoxima\Orders\Checkout\Checkout;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
 
 final class Renewal
 {
@@ -36,32 +38,29 @@ final class Renewal
         $balanceformatsell = number_format(\Faoxima\Core\Database\Db::select("user", "Balance", "id", $Balance_id['id'], "select")['Balance'], 0);
         $partsdic = explode("%", $steppay[1]);
         $usernamepanel = $partsdic[0];
-        $sql = "SELECT * FROM service_other WHERE username = :username  AND value  LIKE CONCAT('%', :value, '%') AND id_user = :id_user ";
-        $stmt = $pdo->prepare($sql);
-        $stmt->bindParam(':username', $usernamepanel, PDO::PARAM_STR);
-        $stmt->bindParam(':value', $partsdic[1], PDO::PARAM_STR);
-        $stmt->bindParam(':id_user', $Balance_id['id']);
-        $stmt->execute();
-        $data_order = $stmt->fetch(PDO::FETCH_ASSOC);
-        $service_other = $data_order;
-        if ($service_other == false) {
-            sendmessage($Balance_id['id'], \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_error_contact_support'), $keyboard, 'HTML');
-            return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'renewal_service_other_not_found', true);
+        $stmt = $pdo->prepare("SELECT * FROM service_other WHERE BINARY username = ? AND id_user = ? AND type = 'extend_user'
+            AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.id_order')) = ? LIMIT 2");
+        $stmt->execute([$usernamepanel, $Payment_report['id_user'], $partsdic[1] ?? '']);
+        $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (count($orders) !== 1) {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'renewal_order_unresolved');
         }
-        $service_other = json_decode($service_other['value'], true);
+        $data_order = $orders[0];
+        $service_other = json_decode($data_order['value'], true);
+        $reference = Checkout::meta($rxCk);
+        if (isset($reference['invoice_id'], $service_other['invoice_id'])
+            && (string) $reference['invoice_id'] !== (string) $service_other['invoice_id']) {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'renewal_reference_mismatch');
+        }
+        $nameloc = SubscriptionInvoice::forPayment(
+            $pdo, (string) $Payment_report['id_user'], $usernamepanel, $reference + $service_other,
+            SubscriptionInvoice::paymentTime((string) ($Payment_report['time'] ?? ''))
+        );
+        if ($nameloc === null) {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'renewal_subscription_unresolved');
+        }
         $codeproduct = \Faoxima\Services\Renewal\Plans::renewalNormalizeProductCode($service_other['code_product'] ?? '');
         $rxReservationSel = is_array($service_other['reservation'] ?? null) ? $service_other['reservation'] : [];
-        $nameloc = false;
-        try {
-            $rxInvoiceStmt = $pdo->prepare("SELECT * FROM invoice WHERE username = :username AND id_user = :id_user ORDER BY time_sell DESC LIMIT 1");
-            $rxInvoiceStmt->execute([':username' => $usernamepanel, ':id_user' => $Balance_id['id']]);
-            $nameloc = $rxInvoiceStmt->fetch(PDO::FETCH_ASSOC);
-        } catch (Throwable $e) {
-            $nameloc = false;
-        }
-        if (!is_array($nameloc)) {
-            $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "username", $usernamepanel, "select");
-        }
         $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
         if ($codeproduct == "custom_volume") {
             $prodcut['code_product'] = "custom_volume";
@@ -314,7 +313,7 @@ final class Renewal
         }
             $rxStatements = array_merge($rxStatements, \Faoxima\Orders\Checkout\Settlement::settlementStatements($rxCk, $order_id, $Balance_id['id'], -1, 'تمدید اشتراک'));
         }
-        $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete($pdo, $order_id, $rxToken, ['operation' => 'getextenduser', 'panel' => $extend, 'target' => $rxTargetState ?? null], $rxStatements);
+        $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete($pdo, $order_id, $rxToken, ['operation' => 'getextenduser', 'invoice_id' => $nameloc['id_invoice'], 'panel' => $extend, 'target' => $rxTargetState ?? null], $rxStatements);
         if ($rxCompletion !== 'completed') {
             return \Faoxima\Payments\Fulfillment\Settlement::completionOutcome($pdo, $order_id, $rxToken, $rxCompletion);
         }

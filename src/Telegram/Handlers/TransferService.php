@@ -63,15 +63,20 @@ final class TransferService
             \Faoxima\Core\Database\Db::update("user", "Processing_value_tow", $nameloc['id_invoice'], "id", $from_id);
             break;
         case 'transfer_recipient':
-            if (!\Faoxima\Core\Database\Db::userExists($text)) {
+            $target = \Faoxima\Services\Subscriptions\ServiceSearch::numericId($text);
+            if ($target === null || !\Faoxima\Core\Database\Db::userExists($target)) {
                 sendmessage($from_id, $textbotlang['Admin']['transfor']['notusertrns'], $backuser, 'HTML');
                 return;
             }
-            \Faoxima\Core\Database\Db::update("user", "Processing_value_one", $text, "id", $from_id);
+            $callback = "trfs:{$user['Processing_value_tow']}:$target";
+            if (strlen($callback) > 64) {
+                sendmessage($from_id, 'انتقال این اشتراک از صفحهٔ جزئیات مینی‌اپ قابل انجام است.', $backuser, 'HTML');
+                return;
+            }
             $confirmtransfer = json_encode([
                 'inline_keyboard' => [
                     [
-                        ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('service_btn_confirm_transfer'), 'callback_data' => "confrimtransfers_{$user['Processing_value_tow']}"],
+                        ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('service_btn_confirm_transfer'), 'callback_data' => $callback],
                     ],
                 ]
             ]);
@@ -79,22 +84,27 @@ final class TransferService
             \Faoxima\Telegram\Navigation\Steps::step("home", $from_id);
             break;
         case 'transfer_confirm':
-            if ($from_id == $user['Processing_value_one']) {
-                sendmessage($from_id, $textbotlang['Admin']['transfor']['notsendserviceyou'], $keyboard, 'HTML');
+            if (!isset($dataget[2])) {
+                sendmessage($from_id, 'درخواست انتقال را دوباره از جزئیات اشتراک باز کنید.', $backuser, 'HTML');
                 return;
             }
             $id_invoice = $dataget[1];
+            $target = $dataget[2];
             $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-
-            if (!is_array($nameloc) || (string)($nameloc['id_user'] ?? '') !== (string)$from_id) {
-                if (function_exists('rx_log_event')) {
-                    rx_log_event('INVOICE_OWNERSHIP_DENIED', 'Handler confrimtransfers on non-owned invoice', [
-                        'from_id' => $from_id, 'invoice' => $id_invoice, 'handler' => 'confrimtransfers',
-                    ]);
-                }
+            if (!is_array($nameloc)) {
                 return;
             }
-            \Faoxima\Core\Database\Db::update("invoice", "id_user", $user['Processing_value_one'], "id_invoice", $id_invoice);
+            global $pdo;
+            try {
+                $error = \Faoxima\Services\Subscriptions\SubscriptionTransfer::toUser($pdo, $ManagePanel, $nameloc, (string) $from_id, $target);
+            } catch (\Throwable $e) {
+                error_log('Subscription transfer ' . $id_invoice . ': ' . $e->getMessage());
+                $error = 'وضعیت انتقال قابل تأیید نیست. فهرست اشتراک‌ها را بررسی کنید.';
+            }
+            if ($error !== '') {
+                sendmessage($from_id, $error, $backuser, 'HTML');
+                return;
+            }
             $bakinfos = json_encode([
                 'inline_keyboard' => [
                     [
@@ -104,15 +114,7 @@ final class TransferService
             ]);
             Editmessagetext($from_id, $message_id, $textbotlang['Admin']['transfor']['confirmed'], $bakinfos);
             $texttransfer = \Faoxima\Telegram\Support\MessageTemplates::get('service_transfer_received_notice', ['username' => $nameloc['username'], 'from_id' => $from_id]);
-            sendmessage($user['Processing_value_one'], $texttransfer, $keyboard, 'HTML');
-            $stmt = $connect->prepare("INSERT IGNORE INTO service_other (id_user, username,value,type,time,price) VALUES (?, ?, ?, ?,?,?)");
-            $value = $user['Processing_value_one'];
-            $dateacc = date('Y/m/d H:i:s');
-            $type = "transfertouser";
-            $price = "0";
-            $stmt->bind_param("ssssss", $from_id, $nameloc['username'], $value, $type, $dateacc, $price);
-            $stmt->execute();
-            $stmt->close();
+            sendmessage($target, $texttransfer, $keyboard, 'HTML');
             break;
         }
 

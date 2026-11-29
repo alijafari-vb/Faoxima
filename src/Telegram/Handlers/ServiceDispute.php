@@ -184,11 +184,13 @@ final class ServiceDispute
 📶 اخرین زمان اتصال  : $lastonline
 🔄 اخرین زمان آپدیت لینک اشتراک  : $lastupdate
 #️⃣ کلاینت متصل شده :<code>{$DataUserOut['sub_last_user_agent']}</code>";
+            $delivered = false;
             foreach ($admin_ids as $admin) {
                 $adminrulecheck = \Faoxima\Core\Database\Db::select("admin", "*", "id_admin", $admin, "select");
                 if ($adminrulecheck['rule'] == "Seller")
                     continue;
-                sendmessage($admin, $textdisorder, $Response, 'html');
+                $sent = sendmessage($admin, $textdisorder, $Response, 'html');
+                $delivered = $delivered || !empty($sent['ok']);
             }
             $bakinfos = json_encode([
                 'inline_keyboard' => [
@@ -197,6 +199,10 @@ final class ServiceDispute
                     ]
                 ]
             ]);
+            if (!$delivered) {
+                Editmessagetext($from_id, $message_id, 'ارسال گزارش اختلال تأیید نشد. دوباره تلاش کنید یا از بخش پشتیبانی پیام دهید.', $bakinfos, 'HTML');
+                return;
+            }
             Editmessagetext($from_id, $message_id, $datatextbot['dyn_errors_removal_request_thanks'] ?? "✅ با تشکر از ثبت درخواست ،درخواست شما  ارسال شده و درحال بررسی توسط پشتیبانی می باشد.", $bakinfos, 'html');
             break;
         }

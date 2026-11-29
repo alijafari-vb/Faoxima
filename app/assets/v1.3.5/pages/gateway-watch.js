@@ -280,6 +280,10 @@ export function startGatewayWatch(view, opts) {
                 if (meta.awaiting_result && !deadlineReached) enterDeadlineState();
             }
 
+            if (obj.operation_status === 'manual_review' || obj.operation_status === 'failed' || obj.operation_status === 'wallet_credit') {
+                finishExecution(obj);
+                return;
+            }
             if (status === 'paid') {
                 if (isRialit && meta && !meta.fulfillment_done) {
                     serviceBuilding = true;
@@ -287,6 +291,11 @@ export function startGatewayWatch(view, opts) {
                     return;
                 }
 
+                if (mode === 'pending_action' && obj.operation_status !== 'applied') {
+                    serviceBuilding = true;
+                    setSubtitle(finalizingMsg);
+                    return;
+                }
                 if (mode === 'recharge' || mode === 'pending_action') {
                     cleanup();
                     hapticNotify('success');
@@ -312,6 +321,18 @@ export function startGatewayWatch(view, opts) {
     }
 
 
+    function finishExecution(obj) {
+        cleanup();
+        hapticNotify('warning');
+        const reasons = {
+            manual_review: 'پرداخت ثبت شد و اجرای سفارش نیاز به بررسی دارد. کد پیگیری را به پشتیبانی بدهید.',
+            failed: 'اجرای سفارش انجام نشد. نتیجهٔ پرداخت را با کد پیگیری از پشتیبانی بخواهید.',
+            wallet_credit: 'مبلغ پرداخت به کیف پول اضافه شد.',
+        };
+        if (typeof onFail === 'function') onFail({ ...obj, reason: reasons[obj.operation_status] });
+    }
+
+
     async function runFinalCheck() {
         if (finalCheckInFlight || stopped) return;
         finalCheckInFlight = true;
@@ -328,8 +349,12 @@ export function startGatewayWatch(view, opts) {
             const status = String(obj.payment_status || '');
             updateAtlaspayReceipt(obj);
 
+            if (obj.operation_status === 'manual_review' || obj.operation_status === 'failed' || obj.operation_status === 'wallet_credit') {
+                finishExecution(obj);
+                return;
+            }
             const isReady = (!isRialit || !linkMeta(obj) || !!linkMeta(obj).fulfillment_done)
-                && ((mode === 'recharge' || mode === 'pending_action') ? true : !!obj.is_service_ready);
+                && (mode === 'recharge' || (mode === 'pending_action' ? obj.operation_status === 'applied' : !!obj.is_service_ready));
             if (status === 'paid' && isReady) {
                 cleanup();
                 hapticNotify('success');
@@ -341,7 +366,7 @@ export function startGatewayWatch(view, opts) {
                 finalCheckInFlight = false;
                 if ($check) $check.disabled = false;
                 if ($label) $label.textContent = oldLabel || 'بررسی نهایی';
-                toast('پرداخت تایید شد ولی سرویس هنوز ساخته نشده — لطفاً با پشتیبانی تماس بگیرید.', 'warn', 5000);
+                toast('پرداخت تأیید شد و نتیجهٔ اجرای سفارش هنوز مشخص نیست. کد پیگیری را نگه دارید.', 'warn', 5000);
                 return;
             }
 

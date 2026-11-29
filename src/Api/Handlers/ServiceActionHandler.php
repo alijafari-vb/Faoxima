@@ -20,29 +20,6 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
     ];
 
 
-    private function validatePayload(string $action, array $payload): array
-    {
-        switch ($action) {
-            case 'transfer':
-                $target = trim((string)($payload['target_user_id'] ?? ''));
-                if ($target === '') {
-                    return [\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_transfer_target_required', 'شناسه کاربر مقصد را وارد کنید.'), ''];
-                }
-                if (!ctype_digit($target)) {
-                    return [\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_transfer_target_must_be_numeric', 'شناسه کاربر باید عدد باشد.'), ''];
-                }
-                if ($target === (string)$this->user['id']) {
-                    return [\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_transfer_cannot_self', 'نمی‌توانید سرویس را به خودتان انتقال دهید.'), ''];
-                }
-                return [null, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_transfer_target_block_tpl', '👤 کاربر مقصد: <code>{target}</code>'), ['target' => htmlspecialchars($target, ENT_QUOTES)])];
-
-            case 'changelink':
-            default:
-                return [null, ''];
-        }
-    }
-
-
     private const LEGACY_ACTIONS = [
         'renew', 'extra_time', 'extra_volume',
         'toggle_status', 'note', 'report_problem',
@@ -74,13 +51,7 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
             return;
         }
 
-        $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
-            'SELECT * FROM invoice WHERE id_user = :u AND username = :n LIMIT 1',
-            [':u' => $this->user['id'], ':n' => $username]
-        );
-        if ($invoice === null) {
-            \Faoxima\Api\Runtime\Response::notFound('Service not found');
-        }
+        $invoice = $this->subscriptionInvoice($username);
 
 
         if ($action === 'changelink') {
@@ -99,115 +70,38 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
 
+        $this->transferSubscription($invoice);
+    }
+
+    private function transferSubscription(array $invoice): void
+    {
         $payload = \Faoxima\Api\Runtime\Input::array($this->data, 'payload');
-        [$err, $extraBlock] = $this->validatePayload($action, $payload);
-        if ($err !== null) {
-            \Faoxima\Api\Runtime\Response::fail(422, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_validation_error_tpl', '❌ {err}'), ['err' => $err]));
-        }
-
-
-        $adminIds = [];
+        $target = (string) ($payload['target_user_id'] ?? '');
         try {
-            $rows = \Faoxima\Api\Runtime\Db::fetchAll(
-                "SELECT id_admin FROM admin
-                  WHERE rule = 'administrator'
-                     OR rule = 'Seller'"
+            $error = \Faoxima\Services\Subscriptions\SubscriptionTransfer::toUser(
+                \Faoxima\Api\Runtime\Db::pdo(), new ManagePanel(), $invoice, (string) $this->user['id'], $target
             );
-            foreach ($rows as $r) {
-                $id = trim((string)($r['id_admin'] ?? ''));
-                if ($id !== '' && ctype_digit($id)) $adminIds[] = $id;
-            }
+        } catch (Throwable $error) {
+            \Faoxima\Api\Runtime\Logger::error('Subscription transfer outcome unknown', ['order_id' => $invoice['id_invoice']]);
+            \Faoxima\Api\Runtime\Response::fail(503, 'وضعیت انتقال قابل تأیید نیست. فهرست اشتراک‌ها را بررسی کنید.');
+        }
+        if ($error !== '') {
+            \Faoxima\Api\Runtime\Response::fail(409, $error);
+        }
+
+        try {
+            telegram('sendmessage', [
+                'chat_id' => \Faoxima\Services\Subscriptions\ServiceSearch::numericId($target),
+                'text' => \Faoxima\Telegram\Support\MessageTemplates::get('service_transfer_received_notice', [
+                    'username' => htmlspecialchars($invoice['username'], ENT_QUOTES),
+                    'from_id' => $this->user['id'],
+                ]),
+                'parse_mode' => 'HTML',
+            ]);
         } catch (Throwable $e) {
-            \Faoxima\Api\Runtime\Logger::userFacing('admin table fetch failed (service_action)', ['err' => $e->getMessage()]);
+            \Faoxima\Api\Runtime\Logger::warn('Subscription transfer notification failed', ['order_id' => $invoice['id_invoice']]);
         }
-        if (empty($adminIds)) {
-            \Faoxima\Api\Runtime\Response::fail(503, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_receipt_no_admin_configured', '❌ هیچ ادمینی روی سرور تنظیم نشده است.'));
-        }
-
-
-        global $APIKEY;
-        $apiKey = is_string($APIKEY ?? null) ? $APIKEY : '';
-        if ($apiKey === '') {
-            $rowKey = \Faoxima\Core\Database\Db::select('setting', 'token_bot', null, null, 'select');
-            $apiKey = is_array($rowKey) ? (string)($rowKey['token_bot'] ?? '') : '';
-        }
-        if ($apiKey === '') {
-            \Faoxima\Api\Runtime\Response::fail(503, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_receipt_bot_token_missing', '❌ توکن ربات روی سرور تنظیم نشده است.'));
-        }
-
-
-        $userId   = (string)$this->user['id'];
-        $userName = (string)($this->user['username'] ?? '');
-        $userFull = trim((string)($this->user['first_name'] ?? '') . ' ' . (string)($this->user['last_name'] ?? ''));
-        if ($userFull === '') $userFull = $userId;
-
-        $label = \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_label_' . $action, self::ACTION_LABELS[$action]);
-
-        $textParts = [];
-        $textParts[] = $label . \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_from_miniapp_suffix', ' (از مینی‌اپ)');
-        $textParts[] = '';
-        $textParts[] = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_user_line_tpl', '👤 کاربر: <a href="tg://user?id={user_id}">{user_full}</a>{username_part}'), [
-            'user_id' => $userId,
-            'user_full' => htmlspecialchars($userFull, ENT_QUOTES),
-            'username_part' => $userName !== '' ? ' (@' . htmlspecialchars($userName, ENT_QUOTES) . ')' : '',
-        ]);
-        $textParts[] = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_user_id_line_tpl', '🪪 شناسه عددی: <code>{user_id}</code>'), ['user_id' => htmlspecialchars($userId, ENT_QUOTES)]);
-        $textParts[] = '';
-        $textParts[] = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_product_line_tpl', '🛍 محصول: {product}'), ['product' => htmlspecialchars((string)$invoice['name_product'], ENT_QUOTES)]);
-        $textParts[] = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_service_username_line_tpl', '👤 نام اشتراک: <code>{username}</code>'), ['username' => htmlspecialchars(\Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername((string)$invoice['username'], (string)($invoice['Service_location'] ?? '')), ENT_QUOTES)]);
-        $textParts[] = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_location_line_tpl', '🌍 موقعیت اشتراک: {location}'), ['location' => htmlspecialchars((string)$invoice['Service_location'], ENT_QUOTES)]);
-        $textParts[] = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_invoice_id_line_tpl', '🆔 کد فاکتور: <code>{invoice_id}</code>'), ['invoice_id' => htmlspecialchars((string)$invoice['id_invoice'], ENT_QUOTES)]);
-        if ($extraBlock !== '') {
-            $textParts[] = '';
-            $textParts[] = $extraBlock;
-        }
-        $textParts[] = '';
-        $textParts[] = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_time_line_tpl', '🕒 زمان: {when}'), ['when' => jdate('Y/m/d H:i:s')]);
-        $text = implode("\n", $textParts);
-
-
-        global $usernamebot;
-        $botUsername = '';
-        if (isset($usernamebot) && is_string($usernamebot)) {
-            $botUsername = trim($usernamebot, " @\t\r\n");
-        }
-
-        $manageUserBtn = ($botUsername !== '' && strcasecmp($botUsername, 'NOT_USERNAME') !== 0)
-            ? ['text' => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_manage_user_in_bot_btn', '⚙️ مدیریت کاربر در ربات'), 'url' => 'https://t.me/' . $botUsername . '?start=manageuser_' . $userId]
-            : null;
-
-        $kbRows = [];
-
-
-        $kbRows[] = [['text' => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_receipt_view_user_btn', '👁 مشاهده کاربر'), 'url' => 'tg://user?id=' . $userId]];
-        if ($manageUserBtn !== null) {
-            $kbRows[] = [$manageUserBtn];
-        }
-        $keyboard = json_encode(['inline_keyboard' => $kbRows], JSON_UNESCAPED_UNICODE);
-
-
-        $sent = 0;
-        foreach ($adminIds as $adminId) {
-            if ($this->sendAdminMessage($apiKey, $adminId, $text, $keyboard)) {
-                $sent++;
-            }
-        }
-        if ($sent === 0) {
-            \Faoxima\Api\Runtime\Response::fail(502, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_admin_delivery_failed', '❌ ارسال درخواست به ادمین ناموفق بود. لطفاً دوباره تلاش کنید.'));
-        }
-
-        \Faoxima\Api\Runtime\Logger::debug('Service action request notified', [
-            'user'    => $this->user['id'],
-            'action'  => $action,
-            'invoice' => $invoice['id_invoice'],
-            'admins'  => $sent,
-        ]);
-
-        \Faoxima\Api\Runtime\Response::ok([
-            'kind'    => 'request_sent',
-            'message' => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_request_sent_success', '✅ درخواست شما برای ادمین ارسال شد. ادمین پس از بررسی، با شما تماس می‌گیرد.'),
-            'action'  => $action,
-        ]);
+        \Faoxima\Api\Runtime\Response::ok(['kind' => 'transfer_done', 'message' => 'اشتراک به کاربر مقصد منتقل شد.']);
     }
 
     private function submitSubscriptionRefund(string $username): void
@@ -439,19 +333,6 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
         }
 
-        $balanceCharged = false;
-        if ($priceChange > 0) {
-            $allowNeg = ($agent === 'n2') ? $maxBuyAgent : 0;
-            $charge = \Faoxima\Wallet\Balance\Balances::charge(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'], $priceChange, $allowNeg);
-            if (empty($charge['ok'])) {
-                \Faoxima\Api\Runtime\Response::fail(402, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_purchase_concurrent_balance_conflict', 'موجودی کافی نیست (تلاش هم‌زمان شناسایی شد). یک بار دیگر تلاش کنید.'));
-            }
-            $balanceCharged = true;
-            if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                \Faoxima\Wallet\Ledger\Ledger::record(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'], 'debit', $priceChange, 'service_action', \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_ledger_debit_note', 'تغییر موقعیت اشتراک'), null, 'invoice', (string)($invoice['id_invoice'] ?? ''));
-            }
-        }
-
         if (is_array($product) && ($product['inbounds'] ?? null) !== null) {
             $newPanel['inboundid'] = $product['inbounds'];
         }
@@ -470,66 +351,18 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
             'ip_limit'   => (int)($invoice['ip_limit'] ?? 0),
         ];
 
-        try {
-            if (($oldPanel['url_panel'] ?? '') === ($newPanel['url_panel'] ?? '')) {
-                $managePanel->RemoveUser($oldPanelName, $svcUsername);
-                $remoteOut = $managePanel->createUser($newPanel['name_panel'], 'usertest', $svcUsername, $datac);
-            } else {
-                $remoteOut = $managePanel->createUser($newPanel['name_panel'], 'usertest', $svcUsername, $datac);
-                if (empty($remoteOut['username'])) {
-                    if ($balanceCharged) {
-                        if (\Faoxima\Wallet\Balance\Balances::credit(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'], $priceChange)) {
-                            if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                                \Faoxima\Wallet\Ledger\Ledger::record(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'], 'credit', $priceChange, 'refund', \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_refund_note', 'بازگشت وجه به دلیل خطای تغییر موقعیت'), null, 'invoice', (string)($invoice['id_invoice'] ?? ''));
-                            }
-                        } else {
-                            \Faoxima\Api\Runtime\Logger::error('refund credit failed', ['user' => $this->user['id'], 'amount' => $priceChange]);
-                        }
-                    }
-                    $reason = is_array($remoteOut) ? \Faoxima\Services\Panels\PanelMessages::rx_panel_error_text($remoteOut['msg'] ?? $remoteOut, $remoteOut['detail'] ?? null) : htmlspecialchars((string)$remoteOut, ENT_QUOTES, 'UTF-8');
-                    \Faoxima\Api\Runtime\Logger::error('change_location createUser failed', [
-                        'user' => $this->user['id'], 'reason' => $reason,
-                    ]);
-                    \Faoxima\Api\Runtime\Response::fail(502, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_generic_error', '❌ خطایی هنگام تغییر موقعیت رخ داد. با پشتیبانی در ارتباط باشید.'));
-                }
-                $managePanel->RemoveUser($oldPanelName, $svcUsername);
-            }
-        } catch (Throwable $e) {
-            if ($balanceCharged) {
-                if (\Faoxima\Wallet\Balance\Balances::credit(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'], $priceChange)) {
-                    if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                        \Faoxima\Wallet\Ledger\Ledger::record(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'], 'credit', $priceChange, 'refund', \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_refund_note', 'بازگشت وجه به دلیل خطای تغییر موقعیت'), null, 'invoice', (string)($invoice['id_invoice'] ?? ''));
-                    }
-                } else {
-                    \Faoxima\Api\Runtime\Logger::error('refund credit failed', ['user' => $this->user['id'], 'amount' => $priceChange]);
-                }
-            }
-            \Faoxima\Api\Runtime\Logger::exception($e, 'change_location panel swap threw', ['user' => $this->user['id']]);
-            \Faoxima\Api\Runtime\Response::fail(502, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_generic_error', '❌ خطایی هنگام تغییر موقعیت رخ داد. با پشتیبانی در ارتباط باشید.'));
+        if (($remoteUser['data_limit'] ?? 0) > 0 && $dataLimit <= 0) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'حجم اشتراک تمام شده است.');
         }
-
-        if (empty($remoteOut['username'])) {
-            if ($balanceCharged) {
-                if (\Faoxima\Wallet\Balance\Balances::credit(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'], $priceChange)) {
-                    if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                        \Faoxima\Wallet\Ledger\Ledger::record(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'], 'credit', $priceChange, 'refund', \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_refund_note', 'بازگشت وجه به دلیل خطای تغییر موقعیت'), null, 'invoice', (string)($invoice['id_invoice'] ?? ''));
-                    }
-                } else {
-                    \Faoxima\Api\Runtime\Logger::error('refund credit failed', ['user' => $this->user['id'], 'amount' => $priceChange]);
-                }
-            }
-            $reason = is_array($remoteOut) ? \Faoxima\Services\Panels\PanelMessages::rx_panel_error_text($remoteOut['msg'] ?? $remoteOut, $remoteOut['detail'] ?? null) : htmlspecialchars((string)$remoteOut, ENT_QUOTES, 'UTF-8');
-            \Faoxima\Api\Runtime\Logger::error('change_location createUser failed (same domain)', [
-                'user' => $this->user['id'], 'reason' => $reason,
-            ]);
-            \Faoxima\Api\Runtime\Response::fail(502, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_generic_error', '❌ خطایی هنگام تغییر موقعیت رخ داد. با پشتیبانی در ارتباط باشید.'));
+        $move = \Faoxima\Services\Subscriptions\SubscriptionRelocation::move(
+            \Faoxima\Api\Runtime\Db::pdo(), $managePanel, $invoice, $this->user, $oldPanel, $newPanel, $datac, $priceChange
+        );
+        if (isset($move['error'])) {
+            \Faoxima\Api\Runtime\Response::fail(409, $move['error']);
         }
-
-        \Faoxima\Core\Database\Db::update('user', 'limitchangeloc', $userLimitUsed + 1, 'id', $this->user['id']);
-        \Faoxima\Core\Database\Db::update('invoice', 'Service_location', $newPanel['name_panel'], 'username', $svcUsername);
-        if (($newPanel['inboundid'] ?? null) !== null) {
-            \Faoxima\Core\Database\Db::update('invoice', 'inboundid', $newPanel['inboundid'], 'username', $svcUsername);
-        }
+        $remoteOut = $move['result'];
+        ServiceHandler::invalidatePanelCache($oldPanelName, $svcUsername, $invoice['id_invoice']);
+        ServiceHandler::invalidatePanelCache($newPanel['name_panel'], $svcUsername, $invoice['id_invoice']);
 
         $subLink = ($newPanel['sublink'] ?? '') === 'onsublink' ? (string)($remoteOut['subscription_url'] ?? '') : '';
         $newConfigs = is_array($remoteOut['configs'] ?? null)
@@ -578,21 +411,6 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
         ]);
     }
 
-    private function sendAdminMessage(string $apiKey, string $chatId, string $text, string $keyboardJson): bool
-    {
-        $tg = telegram('sendMessage', [
-            'chat_id' => $chatId,
-            'text' => $text,
-            'parse_mode' => 'HTML',
-            'reply_markup' => $keyboardJson,
-            'disable_web_page_preview' => true,
-            '_rx_curl_timeout' => 15,
-        ], $apiKey);
-        if (empty($tg['ok'])) {
-            \Faoxima\Api\Runtime\Logger::warn('Telegram rejected admin message', ['admin' => $chatId, 'desc' => $tg['description'] ?? '']);
-            return false;
-        }
-        return true;
-    }
+
 }
 

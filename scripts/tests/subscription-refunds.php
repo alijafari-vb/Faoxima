@@ -26,7 +26,8 @@ function telegram($method, $payload, $token = null): array
 }
 
 $pdo->exec("CREATE TEMPORARY TABLE invoice (id_invoice VARCHAR(40) PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(100),
-    Status VARCHAR(40), name_product VARCHAR(100), Service_location VARCHAR(100), Service_time VARCHAR(10), price_product INT)");
+    Status VARCHAR(40), name_product VARCHAR(100), Service_location VARCHAR(100), Service_time VARCHAR(10), price_product INT, time_sell VARCHAR(200) DEFAULT '1700000000',
+    discount_amount VARCHAR(200), discount_code VARCHAR(200)) DEFAULT COLLATE=utf8mb4_unicode_ci");
 $pdo->exec("CREATE TEMPORARY TABLE cancel_service (id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40),
     username VARCHAR(100), description TEXT, status VARCHAR(25))");
 $pdo->exec("CREATE TEMPORARY TABLE service_other (id_user VARCHAR(40), username VARCHAR(100), status VARCHAR(25),
@@ -44,7 +45,7 @@ $pdo->exec("CREATE TEMPORARY TABLE wallet_ledger (
     category VARCHAR(40), description TEXT, id_order VARCHAR(40), ref_table VARCHAR(40), ref_id VARCHAR(40)
 )");
 $pdo->exec("INSERT INTO user VALUES ('10', 1000), ('20', 3000)");
-$pdo->exec("INSERT INTO invoice VALUES
+$pdo->exec("INSERT INTO invoice (id_invoice,id_user,username,Status,name_product,Service_location,Service_time,price_product) VALUES
     ('old', '10', 'same', 'removedbyadmin', 'plan', 'east', '30', 300000),
     ('new', '10', 'same', 'active', 'plan', 'east', '30', 200000),
     ('west', '10', 'same', 'active', 'plan', 'west', '30', 200000),
@@ -122,7 +123,7 @@ check((int) $pdo->query("SELECT COUNT(*) FROM wallet_ledger WHERE ref_id = 'new'
 check(SubscriptionRefunds::invoice($pdo, 'new', '10')['Status'] === 'removedbyadmin', 'Order remains as a refund record');
 check(SubscriptionRefunds::invoice($pdo, 'west', '10')['Status'] === 'active', 'Same username in another panel is untouched');
 $pdo->exec("ALTER TABLE invoice ADD source_panel_code VARCHAR(40), ADD user_info TEXT");
-$pdo->exec("INSERT INTO invoice VALUES ('stock', '20', 'stock-account', 'active', 'plan', 'east', '30', 25000, 'east-code', 'fixture')");
+$pdo->exec("INSERT INTO invoice (id_invoice,id_user,username,Status,name_product,Service_location,Service_time,price_product,source_panel_code,user_info) VALUES ('stock', '20', 'stock-account', 'active', 'plan', 'east', '30', 25000, 'east-code', 'fixture')");
 $pdo->exec("INSERT INTO nm_config_stock VALUES ('stock')");
 $stock = SubscriptionRefunds::invoice($pdo, 'stock', '20');
 $stockRequest = SubscriptionRefunds::submit($pdo, $provider, $stock, '20', '');

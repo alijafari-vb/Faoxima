@@ -196,7 +196,15 @@ final class Checkout
         }
         self::expireStale($runtimePdo);
         $now = time();
-        $checkoutId = self::newId();
+        $idempotent = !empty($p['meta']['confirmation_id']);
+        $checkoutId = $idempotent ? substr(hash('sha256', $userId . '|' . $opKey), 0, 16) : self::newId();
+        $activeRetry = static function (?array $row) use ($opKey, $finalPrice): bool {
+            return $row !== null && $row['op_key'] === $opKey && (int) $row['final_price'] === $finalPrice
+                && in_array($row['status'], ['awaiting_choice', 'confirmed'], true);
+        };
+        if ($idempotent && ($previous = self::fetch($pdo, $checkoutId, $userId)) !== null) {
+            return $activeRetry($previous) ? $previous : null;
+        }
         $meta = isset($p['meta']) && is_array($p['meta']) ? json_encode($p['meta'], JSON_UNESCAPED_UNICODE) : null;
         try {
             self::tx($runtimePdo, function (PDO $pdo) use ($userId, $operation, $opKey, $finalPrice, $now, $checkoutId, $meta, $p) {
@@ -204,7 +212,9 @@ final class Checkout
                     "UPDATE checkout_order SET status = 'cancelled', updated_at = ? "
                     . "WHERE id_user = ? AND op_key = ? AND status IN ('awaiting_choice', 'confirmed')"
                 );
-                $sup->execute([$now, $userId, $opKey]);
+                if (empty($p['meta']['confirmation_id'])) {
+                    $sup->execute([$now, $userId, $opKey]);
+                }
                 $ins = $pdo->prepare(
                     "INSERT INTO checkout_order (checkout_id, id_user, operation, op_key, target, final_price, wallet_choice, wallet_amount, external_amount, status, reservation_state, source, meta, expires_at, created_at, updated_at) "
                     . "VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, 'awaiting_choice', 'none', ?, ?, ?, ?, ?)"
@@ -225,6 +235,9 @@ final class Checkout
                 ]);
             });
         } catch (Throwable $e) {
+            if ($idempotent && ($previous = self::fetch($pdo, $checkoutId, $userId)) !== null) {
+                return $activeRetry($previous) ? $previous : null;
+            }
             self::log('CHECKOUT_OPEN_FAILED', $e->getMessage(), ['id_user' => $userId, 'op_key' => $opKey]);
             return null;
         }

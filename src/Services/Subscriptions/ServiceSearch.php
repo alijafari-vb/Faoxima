@@ -11,8 +11,8 @@ use PDO;
 
 final class ServiceSearch
 {
-    public const VISIBLE_STATUS = "Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'disabled', 'disablebyadmin')";
-    public const ADMIN_STATUS = '(' . self::VISIBLE_STATUS . " OR Status IN ('limited', 'expired', 'disabledn', 'on_hold'))";
+    public const VISIBLE_STATUS = "Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'disabled', 'disablebyadmin', 'limited', 'expired', 'on_hold')";
+    public const ADMIN_STATUS = '(' . self::VISIBLE_STATUS . " OR Status = 'disabledn')";
     public const MAX_QUERY_LENGTH = 2048;
     public const TABLE_SORTS = ['recent', 'username', 'panel_user_id', 'days_remaining', 'remaining_bytes', 'expires_at'];
     private const REBECCA_CLIENT_FORMATS = [
@@ -129,6 +129,16 @@ final class ServiceSearch
             $matches = array_column(iterator_to_array(self::rebeccaMatchingUsers($panel, $query, $url, $number, $uuid), false), 'username');
             if ($number !== null && $matches === []) {
                 $matches = self::rebeccaIdFromScopedNames($pdo, $panel, $number, $scope, $scopeParams);
+            }
+            if ($number !== null && $matches === []) {
+                $index = count($exact);
+                $json = "IF(JSON_VALID(user_info), user_info, NULL)";
+                $exact[] = "(Service_location = :svc_cache_panel_$index
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT($json, '$.panel_user_id')) = :svc_cache_id_$index
+                    AND (JSON_EXTRACT($json, '$.username') IS NULL
+                        OR BINARY JSON_UNQUOTE(JSON_EXTRACT($json, '$.username')) = BINARY username))";
+                $exactParams[":svc_cache_panel_$index"] = $panel;
+                $exactParams[":svc_cache_id_$index"] = $number;
             }
             foreach (array_unique($matches) as $username) {
                 $index = count($exact);
@@ -542,6 +552,16 @@ final class ServiceSearch
             return null;
         }
         return self::numericId($cached['panel_user_id'] ?? null);
+    }
+
+    public static function preservePanelUserId(array $invoice, array $panelData): array
+    {
+        if (!isset($panelData['panel_user_id'])
+            && ($panelData['username'] ?? $invoice['username']) === $invoice['username']
+            && ($id = self::cachedPanelUserId($invoice)) !== null) {
+            $panelData['panel_user_id'] = $id;
+        }
+        return $panelData;
     }
 
     public static function detailPanelUserId(PDO $pdo, array $invoice, mixed $liveId = null): ?string

@@ -5,7 +5,7 @@ const cfg = window.__APP_CONFIG__ || {};
 const API_URL = cfg.apiUrl || '/api';
 
 
-export async function configFileUrl(username, index = 0, clientType = '', downloadType = '') {
+export async function configFileUrl(username, index = 0, clientType = '', downloadType = '', orderId = '') {
     let dlToken = null;
     try {
         const res = await call('config_dl_token');
@@ -24,6 +24,7 @@ export async function configFileUrl(username, index = 0, clientType = '', downlo
         download_type: downloadType,
         dl_token: dlToken,
     });
+    if (orderId) qs.set('order_id', String(orderId));
     if (clientType && clientType !== 'links') {
         qs.set('client_type', String(clientType));
     }

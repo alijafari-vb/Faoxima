@@ -15,13 +15,7 @@ final class ServiceLocationsHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::badRequest('username is required');
         }
 
-        $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
-            'SELECT * FROM invoice WHERE id_user = :u AND username = :n LIMIT 1',
-            [':u' => $this->user['id'], ':n' => $username]
-        );
-        if ($invoice === null) {
-            \Faoxima\Api\Runtime\Response::notFound('Service not found');
-        }
+        $invoice = $this->subscriptionInvoice($username);
 
         $currentPanel = (string)($invoice['Service_location'] ?? '');
         $agent = (string)($this->user['agent'] ?? 'f');

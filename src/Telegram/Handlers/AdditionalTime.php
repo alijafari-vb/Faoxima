@@ -2,6 +2,8 @@
 
 namespace Faoxima\Telegram\Handlers;
 
+use Faoxima\Services\Subscriptions\ExtraPurchase;
+
 use Throwable;
 
 /**
@@ -64,8 +66,7 @@ final class AdditionalTime
                 sendmessage($from_id, $datatextbot['dyn_errors_not_connected_extend'] ?? "❌ هنوز به سرویس متصل نشده اید برای تمدید اشتراک ابتدا به سرویس متصل شوید سپس اقدام به تمدید کنید", null, 'html');
                 return;
             }
-            $eextraprice = json_decode($marzban_list_get['priceextratime'], true);
-            $extratimepricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'extra_time');
+            $extratimepricevalue = ExtraPurchase::unitPrice($marzban_list_get, $user['agent'], 'time');
             \Faoxima\Core\Database\Db::update("user", "Processing_value", $nameloc['id_invoice'], "id", $from_id);
             $textextra = \Faoxima\Telegram\Support\MessageTemplates::get('service_extra_time_ask', ['price' => $extratimepricevalue]);
             $bakinfos = json_encode([
@@ -79,16 +80,21 @@ final class AdditionalTime
             \Faoxima\Telegram\Navigation\Steps::step('gettimeextra', $from_id);
             break;
         case 'time_amount':
-            if (!ctype_digit($text) || $text < 1) {
+            $text = \Faoxima\Services\Subscriptions\ServiceSearch::asciiDigits(trim($text));
+            if (!ctype_digit($text) || strlen(ltrim($text, '0')) > 9 || $text < 1) {
                 sendmessage($from_id, $textbotlang['Admin']['Product']['Invalidtime'], $backuser, 'HTML');
                 return;
             }
             $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $user['Processing_value'], "select");
+            if (!is_array($nameloc) || (string) $nameloc['id_user'] !== (string) $from_id) {
+                return;
+            }
             $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $eextraprice = json_decode($marzban_list_get['priceextratime'], true);
-            $extratimepricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'extra_time');
-            $eextraprice = json_decode($marzban_list_get['priceextravolume'], true);
-            $extrapricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'extra_volume');
+            if (($error = ExtraPurchase::timeError($marzban_list_get, $user['agent'], (int) $text)) !== null) {
+                sendmessage($from_id, $error, $backuser, 'HTML');
+                return;
+            }
+            $extratimepricevalue = ExtraPurchase::unitPrice($marzban_list_get, $user['agent'], 'time');
             $priceextratime = $extratimepricevalue * $text;
             $priceextratime = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($priceextratime, $marzban_list_get, 'extra_time');
             \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteStoreServer($from_id, \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteContextKey('extra_time', (string) $nameloc['id_invoice']), $priceextratime, $marzban_list_get, 'extra_time', ['qty' => (int) $text]);
@@ -107,7 +113,6 @@ final class AdditionalTime
             }
             $keyboardsetting = json_encode(['inline_keyboard' => $__timeRows]);
             $priceextratime = number_format($priceextratime, 0);
-            $extrapricevalues = number_format($extrapricevalue, 0);
             $textextra = \Faoxima\Telegram\Support\MessageTemplates::get('service_extra_time_invoice', ['price' => $extratimepricevalue, 'days' => $text, 'total' => $priceextratime]);
             sendmessage($from_id, $textextra, $keyboardsetting, 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
@@ -193,8 +198,7 @@ final class AdditionalTime
                 return;
             }
             $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $eextraprice = json_decode($marzban_list_get['priceextratime'], true);
-            $extratimepricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'extra_time');
+            $extratimepricevalue = ExtraPurchase::unitPrice($marzban_list_get, $user['agent'], 'time');
             $fxTimeVerify = \Faoxima\Orders\Pricing\ExchangePricing::fxExtraQuoteVerify($from_id, \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteContextKey('extra_time', (string) $nameloc['id_invoice']), $extratimepricevalue, $tmieextra, $marzban_list_get, 'extra_time');
             if ($fxTimeVerify['status'] === 'missing') {
                 sendmessage($from_id, $datatextbot['dyn_errors_extra_time_restart_process'] ?? "❌ مراحل خرید زمان اضافه را مجددا انجام دهید", $keyboard, 'HTML');
@@ -205,7 +209,25 @@ final class AdditionalTime
                 return;
             }
             $fxTimeQty = $fxTimeVerify['qty'];
-            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $__timeCharge && $user['agent'] != "n2") {
+            if (($error = ExtraPurchase::timeError($marzban_list_get, $user['agent'], (int) $fxTimeQty)) !== null) {
+                sendmessage($from_id, $error, $backuser, 'HTML');
+                return;
+            }
+            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username'], 'links', (string) $nameloc['id_invoice']);
+            if (!is_array($DataUserOut) || empty($DataUserOut['status']) || $DataUserOut['status'] === 'Unsuccessful') {
+                sendmessage($from_id, 'وضعیت اشتراک از پنل دریافت نشد. لطفاً دوباره تلاش کنید.', $backuser, 'HTML');
+                return;
+            }
+            $stateError = ExtraPurchase::stateError('time', is_numeric($DataUserOut['data_limit'] ?? null) ? (int) $DataUserOut['data_limit'] : null, (string) $DataUserOut['status']);
+            if ($stateError !== null) {
+                sendmessage($from_id, $stateError, $backuser, 'HTML');
+                return;
+            }
+            $pricelasttime = ExtraPurchase::finalPrice($__timeCharge, $marzban_list_get, 'time', (int) $user['pricediscount']);
+            if ((int) $user['pricediscount'] !== 0 && $__timeCharge > 0) {
+                sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
+            }
+            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $pricelasttime && $user['agent'] != "n2") {
                 $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($marzban_list_get, 'directbuy') ? "ondirectbuy" : "offdirectbuy";
                 if ($marzbandirectpay == "offdirectbuy") {
                     $minbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']]);
@@ -222,20 +244,16 @@ final class AdditionalTime
                     return;
                 } else {
                     $valuetime = $fxTimeQty ?? $tmieextra / $extratimepricevalue;
-                    if (intval($user['pricediscount']) != 0) {
-                        $result = ($__timeCharge * $user['pricediscount']) / 100;
-                        $pricelasttime = $__timeCharge - $result;
-                        sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
-                    }
-                    $pricelasttime = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($pricelasttime, $marzban_list_get, 'extra_time');
                     if (intval($pricelasttime) != 0) {
+                        $paymentTarget = $nameloc['username'] . '%' . $valuetime . '%' . substr($operationId, 8);
                         \Faoxima\Orders\Checkout\CheckoutRuntime::rx_ck_bot_begin($user, [
                             'operation' => 'getextratimeuser',
-                            'op_key' => "getextratimeuser|{$nameloc['username']}%{$valuetime}",
+                            'op_key' => 'getextratimeuser|' . $paymentTarget,
                             'target' => (string) $nameloc['username'],
+                            'meta' => \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($nameloc) + ['confirmation_id' => $operationId],
                             'final_price' => $pricelasttime,
                             'message_id' => $message_id,
-                            'one' => "{$nameloc['username']}%{$valuetime}",
+                            'one' => $paymentTarget,
                             'tow' => 'getextratimeuser',
                             'four' => $__timeDiscountCode !== '' ? "dtime|" . $__timeDiscountCode . "|" . $tmieextra : '',
                         ]);
@@ -244,12 +262,6 @@ final class AdditionalTime
                 }
             }
             deletemessage($from_id, $message_id);
-            if (intval($user['pricediscount']) != 0 and intval($pricelasttime) != 0) {
-                $result = ($__timeCharge * $user['pricediscount']) / 100;
-                $pricelasttime = $__timeCharge - $result;
-                sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
-            }
-            $pricelasttime = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($pricelasttime, $marzban_list_get, 'extra_time');
             $Balance_Low_user = $user['Balance'] - $pricelasttime;
             if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
                 if ($Balance_Low_user < intval("-" . $user['maxbuyagent'])) {
@@ -259,7 +271,6 @@ final class AdditionalTime
             }
         
             $extratimeday = $fxTimeQty ?? $tmieextra / $extratimepricevalue;
-            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
             $data_for_database = json_encode(array(
                 'day' => $extratimeday,
                 'priceـper_day' => $extratimeday,

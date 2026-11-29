@@ -26,6 +26,12 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::notFound('Service not found');
         }
 
+        if (\Faoxima\Services\Subscriptions\SubscriptionInvoice::sharesPanelAccount(\Faoxima\Api\Runtime\Db::pdo(), $invoice)) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'این نام برای بیش از یک اشتراک روی پنل ثبت شده است. با پشتیبانی در ارتباط باشید.');
+        }
+        if (\Faoxima\Api\Runtime\Input::string($this->data, 'fresh') === '1') {
+            self::invalidatePanelCache($invoice['Service_location'], $invoice['username'], $invoice['id_invoice']);
+        }
         $payload = $this->buildPayloadFromInvoice($invoice);
         if ($payload === null) {
             \Faoxima\Api\Runtime\Response::fail(200, 'اطلاعات اشتراک در حال حاضر از پنل در دسترس نیست؛ لطفاً چند لحظه دیگر دوباره تلاش کنید.');
@@ -46,13 +52,9 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     public function lookupInvoice(string $username, ?string $orderId = null): ?array
     {
-        $params = [':user_id' => $this->user['id'], ':username' => $username];
-        $scope = 'id_user = :user_id AND BINARY username = :username AND ' . \Faoxima\Services\Subscriptions\ServiceSearch::VISIBLE_STATUS;
-        if ($orderId !== null) {
-            $scope .= ' AND BINARY id_invoice = :id';
-            $params[':id'] = $orderId;
-        }
-        return \Faoxima\Api\Runtime\Db::fetchOne("SELECT * FROM invoice WHERE $scope ORDER BY time_sell DESC, id_invoice DESC LIMIT 1", $params);
+        return \Faoxima\Services\Subscriptions\SubscriptionInvoice::find(
+            \Faoxima\Api\Runtime\Db::pdo(), (string) $this->user['id'], $username, $orderId
+        );
     }
 
 
@@ -112,6 +114,8 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     public function buildPayloadFromInvoice(array $invoice, string $clientType = 'links'): ?array
     {
+        $plans = new \Faoxima\Telegram\Support\ServiceProductIdentity(\Faoxima\Api\Runtime\Db::pdo(), (string) $invoice['id_user']);
+        $invoice = $plans->displayInvoice($invoice);
         $clientType = self::normalizeClientType($clientType);
         $stock = $this->resolveStockRow($invoice);
         if ($stock !== null) {
@@ -227,6 +231,7 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
         } else {
             try {
                 if ($savedLink === '' || !empty($remote['subscription_url'])) {
+                    $remote = \Faoxima\Services\Subscriptions\ServiceSearch::preservePanelUserId($invoice, $remote);
                     \Faoxima\Core\Database\Db::update('invoice', 'user_info', json_encode($remote, JSON_UNESCAPED_UNICODE), 'id_invoice', $invoice['id_invoice']);
                 }
             } catch (Throwable $e) {
@@ -887,9 +892,8 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             $disabled[] = 'refund';
         }
 
-        if ((string)($invoice['Volume'] ?? '') === '0' || (int)($invoice['Volume'] ?? 0) === 0) {
+        if (is_numeric($invoice['Volume'] ?? null) && (float) $invoice['Volume'] === 0.0) {
             $disabled[] = 'extra_volume';
-            $disabled[] = 'extra_time';
         }
         if ((string)($invoice['Service_time'] ?? '') === '0' || (int)($invoice['Service_time'] ?? 0) === 0) {
             $disabled[] = 'extra_time';

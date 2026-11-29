@@ -11,6 +11,16 @@ use Throwable;
 
 final class VerifyHandler
 {
+    public static function needsPhoneVerification(array $user, array $settings, bool $isAdmin): bool
+    {
+        $phoneRequired = ($settings['get_number'] ?? '') === 'onAuthenticationphone'
+            || ($settings['iran_number'] ?? '') === 'onAuthenticationiran';
+        $needsNumber = $phoneRequired && ($user['number'] ?? 'none') === 'none';
+        $needsVerification = !$isAdmin && ($settings['verifystart'] ?? '') === 'onverify' && (int) ($user['verify'] ?? 0) === 0;
+        return $needsNumber || $needsVerification;
+    }
+
+
     public static function run(): void
     {
         global $APIKEY;
@@ -132,13 +142,7 @@ final class VerifyHandler
             }
         }
 
-        $needPhone  = ((($setting['get_number'] ?? '') === 'onAuthenticationphone') || (($setting['iran_number'] ?? '') === 'onAuthenticationiran'))
-            && (($userRecord['number'] ?? 'none') === 'none');
-        $needVerify = (($setting['verifystart'] ?? '') === 'onverify')
-            && (intval($userRecord['verify'] ?? 0) === 0)
-            && !$isAdmin;
-
-        if ($needPhone || $needVerify) {
+        if (self::needsPhoneVerification($userRecord, $setting, $isAdmin)) {
             return [
                 'gate' => 'phone_required',
                 'iran' => (($setting['iran_number'] ?? '') === 'onAuthenticationiran'),

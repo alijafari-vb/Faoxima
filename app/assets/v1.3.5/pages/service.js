@@ -1,12 +1,12 @@
 import { durationCardsHtml, bindDurationCards, customPriceSummaryHtml, updateCustomPriceSummary } from '../custom-duration.js?v=1';
-import { call, ApiError, configFileUrl } from '../api.js?v=0.0.54';
+import { call, ApiError, configFileUrl } from '../api.js?v=0.0.55';
 import { downloadFromUrl, downloadBlob, dataUriToBlob, decodeDataUriText, isTelegramApp, tgPlatform } from '../download.js?v=0.0.52';
 import {
     escapeHtml, fmtPrice, fmtGb, fmtBytes, fmtIpLimit, skeletonList, copyToClipboard, toast, trafficPercent, serviceStatusBadge, blobToDataUrl,
 } from '../utils.js?v=0.0.52';
 import { hapticImpact, hapticNotify, showConfirm, openLink, supportsNativeDownload, downloadFileNative } from '../telegram.js?v=0.0.52';
 import { icon } from '../icons.js?v=0.0.52';
-import { showVerifyPending } from '../card-verify.js?v=0.0.7';
+import { showVerifyPending } from '../card-verify.js?v=0.0.8';
 import { renderMethodCard, handleInitResult, resolveWalletChoice, walletBreakdownHtml } from '../payment-ui.js?v=0.0.76';
 
 const ALL_ACTIONS = [
@@ -28,7 +28,7 @@ const ACTION_HINTS = {
     renew: 'انتخاب پلن و ادامهٔ اشتراک', extra_time: 'روزهای بیشتری به سرویس اضافه کن',
     extra_volume: 'افزایش حجم قابل استفاده', changelink: 'ساخت لینک اشتراک جدید',
     refund: 'ثبت درخواست بازگشت وجه', toggle_status: 'مدیریت وضعیت اتصال',
-    transfer: 'واگذاری سرویس به حساب دیگر', change_location: 'انتخاب موقعیت اتصال',
+    transfer: 'واگذاری اشتراک به کاربر دیگر', change_location: 'انتخاب موقعیت اتصال',
     report_problem: 'پیگیری مشکل اتصال', note: 'یک نام یا یادداشت شخصی',
     update_info: 'دریافت آخرین وضعیت اشتراک', subscription: 'مشاهده و کپی لینک اشتراک', config: 'نمایش تنظیمات اتصال',
 };
@@ -135,8 +135,8 @@ function configName(c, i) {
     return 'کانفیگ ' + (i + 1);
 }
 
-async function serverDownload(username, index, name, clientType = '', downloadType = 'config') {
-    const url = await configFileUrl(username, index, clientType, downloadType);
+async function serverDownload(username, index, name, clientType = '', downloadType = 'config', orderId = '') {
+    const url = await configFileUrl(username, index, clientType, downloadType, orderId);
     if (!url) {
         return false;
     }
@@ -527,9 +527,11 @@ function structuredInfoCardHtml(c, i) {
 }
 
 let __cfgUsername = '';
+let __cfgOrderId = '';
 let __cfgFilePrefix = '';
 
-export function setConfigUsername(u, prefix) {
+export function setConfigUsername(u, prefix, orderId = '') {
+    __cfgOrderId = String(orderId || '');
     __cfgUsername = String(u || '');
     if (prefix !== undefined) {
         __cfgFilePrefix = String(prefix || '').replace(/_/g, '-').replace(/[^A-Za-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
@@ -565,9 +567,9 @@ function configListHtml(configs, isManual, offset = 0, downloads = {}) {
             <div class="cfg-detail" data-i="${i}" style="display:none;margin:8px 0 12px">
                 ${isFileDownload
                     ? (wgInfo
-                        ? `<button type="button" class="btn btn-ghost btn-block" data-wg-download data-wg-name="${escapeHtml(wgFileName)}" data-wg-user="${escapeHtml(__cfgUsername)}" data-wg-index="${serverIndex}" data-wg-conf="${escapeHtml(wgInfo.conf)}">${icon('download', 'class="ico ico-sm"')} دانلود فایل کانفیگ (${escapeHtml(wgFileName)})</button>
+                        ? `<button type="button" class="btn btn-ghost btn-block" data-wg-download data-wg-name="${escapeHtml(wgFileName)}" data-wg-user="${escapeHtml(__cfgUsername)}" data-order-id="${escapeHtml(__cfgOrderId)}" data-wg-index="${serverIndex}" data-wg-conf="${escapeHtml(wgInfo.conf)}">${icon('download', 'class="ico ico-sm"')} دانلود فایل کانفیگ (${escapeHtml(wgFileName)})</button>
                        <button type="button" class="btn btn-ghost btn-block copy-btn" data-copy="${escapeHtml(wgInfo.conf)}" style="margin-top:6px">${icon('copy', 'class="ico ico-sm"')} کپی متن کانفیگ</button>`
-                        : `<button type="button" class="btn btn-ghost btn-block" data-url-download data-url-name="${escapeHtml(remoteFileName)}" data-url-user="${escapeHtml(__cfgUsername)}" data-url-index="${serverIndex}" data-download-id="${downloadId}">${icon('download', 'class="ico ico-sm"')} دانلود فایل کانفیگ (${escapeHtml(remoteFileName)})</button>`)
+                        : `<button type="button" class="btn btn-ghost btn-block" data-url-download data-url-name="${escapeHtml(remoteFileName)}" data-url-user="${escapeHtml(__cfgUsername)}" data-order-id="${escapeHtml(__cfgOrderId)}" data-url-index="${serverIndex}" data-download-id="${downloadId}">${icon('download', 'class="ico ico-sm"')} دانلود فایل کانفیگ (${escapeHtml(remoteFileName)})</button>`)
                     : structured
                     ? `
                 <div class="rx-info-card-wrap" style="position:relative">
@@ -670,7 +672,7 @@ export function bindConfigList($scope) {
             const idx = parseInt(btn.dataset.wgIndex || '0', 10) || 0;
             const inTelegram = isTelegramApp();
             if (inTelegram && user) {
-                const served = await serverDownload(user, idx, name);
+                const served = await serverDownload(user, idx, name, '', 'config', btn.dataset.orderId);
                 if (served) {
                     closeOpenConfigDetail(btn);
                     return;
@@ -680,7 +682,7 @@ export function bindConfigList($scope) {
             if (ok) {
                 closeOpenConfigDetail(btn);
             } else if (user) {
-                const served2 = await serverDownload(user, idx, name);
+                const served2 = await serverDownload(user, idx, name, '', 'config', btn.dataset.orderId);
                 if (served2) closeOpenConfigDetail(btn);
             }
         });
@@ -695,7 +697,7 @@ export function bindConfigList($scope) {
             if (!src) return;
             const sourceUser = btn.dataset.urlUser || '';
             if (sourceUser) {
-                const served = await serverDownload(sourceUser, parseInt(btn.dataset.urlIndex || '0', 10) || 0, name);
+                const served = await serverDownload(sourceUser, parseInt(btn.dataset.urlIndex || '0', 10) || 0, name, '', 'config', btn.dataset.orderId);
                 if (served) {
                     closeOpenConfigDetail(btn);
                     return;
@@ -719,7 +721,7 @@ export function bindConfigList($scope) {
             try { hapticImpact('light'); } catch (_) {}
             const fileUser = btn.dataset.fileUser || '';
             if (isTelegramApp() && fileUser) {
-                const served = await serverDownload(fileUser, parseInt(btn.dataset.fileIndex || '0', 10) || 0, name, '', 'file');
+                const served = await serverDownload(fileUser, parseInt(btn.dataset.fileIndex || '0', 10) || 0, name, '', 'file', btn.dataset.orderId);
                 if (served) {
                     closeOpenConfigDetail(btn);
                     return;
@@ -828,11 +830,11 @@ export async function service(view, encodedUsername, encodedOrderId) {
 
 
     let info = null;
-    async function loadAndRender() {
+    async function loadAndRender(fresh = false) {
         const $body = view.querySelector('#service-body');
         $body.innerHTML = skeletonList(4);
         try {
-            const res = await call('service', { params: orderId ? { username, order_id: orderId } : { username } });
+            const res = await call('service', { params: { username, order_id: info?.order_id || orderId, ...(fresh === true ? { fresh: '1' } : {}) } });
             info = res?.obj;
         } catch (err) {
             const _msg = String(err.message || '');
@@ -862,7 +864,7 @@ export async function service(view, encodedUsername, encodedOrderId) {
 }
 
 function renderBody($body, info, username, reload) {
-    setConfigUsername(info && info.username ? info.username : username, info && info.file_prefix);
+    setConfigUsername(info && info.username ? info.username : username, info && info.file_prefix, info?.order_id);
 
 
     const isStock = info.is_stock === true
@@ -895,7 +897,7 @@ function renderBody($body, info, username, reload) {
     const disabled = Array.isArray(info.disabled_actions) ? new Set(info.disabled_actions) : new Set();
 
 
-    const visibleActions = ALL_ACTIONS.filter(a => !disabled.has(a.id) && (!info.ambiguous_username || a.id === 'refund'));
+    const visibleActions = ALL_ACTIONS.filter(a => !disabled.has(a.id) && (!!info.order_id || !info.ambiguous_username));
     const { primary: primaryActions, extra: extraActions } = managementActionGroups(visibleActions);
 
     $body.innerHTML = `
@@ -909,7 +911,6 @@ function renderBody($body, info, username, reload) {
             <h1><bdi>${escapeHtml(info.display_username || info.username || username)}</bdi></h1>
             ${info.panel_user_id ? `<div class="sd-identifier"><span>شناسهٔ اشتراک</span><bdi>${escapeHtml(info.panel_user_id)}</bdi></div>` : ''}
             <p class="muted">نام پلن · ${escapeHtml(info.plan_label || info.product_name || '—')}</p>
-            ${info.ambiguous_username ? '<p class="muted">برای سایر عملیات، این اشتراک را از فهرست بات باز کنید.</p>' : ''}
         </section>
 
         ${info.has_queued_renewal ? `
@@ -1021,7 +1022,7 @@ function renderBody($body, info, username, reload) {
     const hasLinkConfigs = outputs.some((o) => String(o?.type || '').toLowerCase() === 'config');
     if (String(info.panel_type || '') === 'pasarguard' && !isStock && hasLinkConfigs && !disabled.has('config')) {
         $cfgHost.insertAdjacentHTML('beforeend', clientFormatCardHtml());
-        bindClientFormatCard($cfgHost, username);
+        bindClientFormatCard($cfgHost, username, info.order_id);
     }
 
     bindConfigList($body);
@@ -1075,8 +1076,8 @@ function handleAction(actionId, info, username, $body, reload, btn) {
             return;
         case 'update_info':
             $panel.innerHTML = '';
-            toast('در حال بروزرسانی…', 'info', 1200);
-            reload();
+            toast('در حال به‌روزرسانی…', 'info', 1200);
+            reload(true);
             return;
         case 'note':
             renderNotePanel($panel, info, username, reload);
@@ -1097,7 +1098,7 @@ function handleAction(actionId, info, username, $body, reload, btn) {
             renderExtraPanel($panel, info, username, 'volume', reload);
             return;
         case 'change_location':
-            renderChangeLocationPanel($panel, username, reload);
+            renderChangeLocationPanel($panel, username, info.order_id, reload);
             return;
 
         default:
@@ -1140,7 +1141,7 @@ function clientFormatCardHtml() {
     `;
 }
 
-function bindClientFormatCard($host, username) {
+function bindClientFormatCard($host, username, orderId) {
     const $card = $host.querySelector('[data-client-format-card]');
     if (!$card) return;
     const $select = $card.querySelector('[data-client-format]');
@@ -1164,7 +1165,7 @@ function bindClientFormatCard($host, username) {
         $fetch.disabled = true;
         $result.innerHTML = `<div class="muted center mono" style="font-size:12px;padding:6px 0">در حال دریافت…</div>`;
         try {
-            const res = await call('service_configs', { params: { username, client_type: clientType } });
+            const res = await call('service_configs', { params: { username, order_id: orderId, client_type: clientType } });
             const obj = res?.obj || {};
             if (obj.client_type !== clientType || !Array.isArray(obj.configs) || obj.configs.length === 0) {
                 $result.innerHTML = `<div class="muted center" style="font-size:12px;padding:6px 0">این فرمت از پنل دریافت نشد؛ از لینک‌ها یا لینک اشتراک بالا استفاده کنید.</div>`;
@@ -1201,7 +1202,7 @@ function bindClientFormatCard($host, username) {
             return;
         }
         if (isTelegramApp()) {
-            const served = await serverDownload(username, i, names[i], loadedType);
+            const served = await serverDownload(username, i, names[i], loadedType, 'config', orderId);
             if (served) return;
         }
         await triggerBlobDownload(new Blob([doc], { type: 'application/octet-stream' }), names[i], doc);
@@ -1237,7 +1238,7 @@ function scrollToSubscription($body, info) {
 
 
 async function showConfigSection($body, info, username) {
-    setConfigUsername(username, info && info.file_prefix);
+    setConfigUsername(username, info && info.file_prefix, info?.order_id);
     const $cfg = $body.querySelector('#service-config-host');
     if (!$cfg) return;
 
@@ -1261,7 +1262,7 @@ async function showConfigSection($body, info, username) {
     scrollToConfig($body);
 
     try {
-        const res = await call('service_configs', { params: { username } });
+        const res = await call('service_configs', { params: { username, order_id: info.order_id } });
         const obj = res?.obj || {};
         const configs = Array.isArray(obj.configs) ? obj.configs : [];
 
@@ -1385,7 +1386,7 @@ function renderNotePanel($panel, info, username, reload) {
         try {
             const res = await call('service_simple_action', {
                 method: 'POST',
-                body: { action: 'note', username, text },
+                body: { action: 'note', username, order_id: info.order_id, text },
             });
             const obj = res?.obj || {};
             toast(obj.message || 'انجام شد', 'success', 2500);
@@ -1440,7 +1441,7 @@ function renderToggleStatusPanel($panel, info, username, reload) {
         try {
             const res = await call('service_simple_action', {
                 method: 'POST',
-                body: { action: 'toggle_status', username },
+                body: { action: 'toggle_status', username, order_id: info.order_id },
             });
             const obj = res?.obj || {};
             toast(obj.message || 'انجام شد', 'success', 2500);
@@ -1482,7 +1483,7 @@ function renderReportProblemPanel($panel, info, username) {
         try {
             const res = await call('service_simple_action', {
                 method: 'POST',
-                body: { action: 'report_problem', username, text: ($txt.value || '').trim() },
+                body: { action: 'report_problem', username, order_id: info.order_id, text: ($txt.value || '').trim() },
             });
             const obj = res?.obj || {};
             $panel.innerHTML = `
@@ -1505,6 +1506,7 @@ function renderReportProblemPanel($panel, info, username) {
 
 
 async function renderRenewPanel($panel, info, username, reload) {
+    const orderId = info.order_id;
     $panel.innerHTML = `
         <div class="card-section sd-form">
             ${actionPanelHeading('تمدید اشتراک', 'rotate')}
@@ -1517,7 +1519,7 @@ async function renderRenewPanel($panel, info, username, reload) {
     const $loadingList = $panel.querySelector('#renew-list');
     let opts = null;
     try {
-        const res = await call('service_renew_options', { params: { username } });
+        const res = await call('service_renew_options', { params: { username, order_id: info.order_id } });
         if (!$loadingList.isConnected) return;
         opts = res?.obj || {};
     } catch (err) {
@@ -1595,7 +1597,7 @@ async function renderRenewPanel($panel, info, username, reload) {
         if (!btn) return;
         hapticImpact('light');
         if (btn.dataset.code === '__custom__') {
-            renderRenewCustomForm($panel, opts, username, reload);
+            renderRenewCustomForm($panel, opts, username, orderId, reload);
         } else {
             const choice = {
                 code: btn.dataset.code,
@@ -1604,17 +1606,17 @@ async function renderRenewPanel($panel, info, username, reload) {
                 volume_gb: Number(btn.dataset.volume || 0),
                 time_days: Number(btn.dataset.time || 0),
             };
-            renderRenewConfirm($panel, opts, choice, username, reload);
+            renderRenewConfirm($panel, opts, choice, username, orderId, reload);
         }
     });
 
     if (products.length === 0 && custom.enabled) {
         $list.hidden = true;
-        renderRenewCustomForm($panel, opts, username, reload);
+        renderRenewCustomForm($panel, opts, username, orderId, reload);
     }
 }
 
-function renderRenewCustomForm($panel, opts, username, reload) {
+function renderRenewCustomForm($panel, opts, username, orderId, reload) {
     const c = opts.custom || {};
     const volFixed = Number(c.min_volume_gb) === Number(c.max_volume_gb) && Number(c.max_volume_gb) > 0;
     const timeFixed = Number(c.min_time_days) === Number(c.max_time_days) && Number(c.max_time_days) > 0;
@@ -1673,7 +1675,7 @@ function renderRenewCustomForm($panel, opts, username, reload) {
         }
         updateCustomPriceSummary($summary, { volume: v, days: d, tariff });
         try {
-            const r = await call('service_renew_preview', { method: 'POST', body: { username, custom: { volume_gb: v, time_days: d } } });
+            const r = await call('service_renew_preview', { method: 'POST', body: { username, order_id: orderId, custom: { volume_gb: v, time_days: d } } });
             if (seq !== priceSeq || !$summary.isConnected) return;
             const pricing = r?.obj?.pricing;
             if (!pricing || pricing.volume_gb !== v || pricing.time_days !== d || pricing.price === null || pricing.price === undefined || !Number.isFinite(pricing.price) || Number(pricing.price) < 0
@@ -1721,11 +1723,11 @@ function renderRenewCustomForm($panel, opts, username, reload) {
             time_days: d,
             custom: { volume_gb: v, time_days: d },
         };
-        renderRenewConfirm($panel, opts, choice, username, reload);
+        renderRenewConfirm($panel, opts, choice, username, orderId, reload);
     });
 }
 
-function renderRenewConfirm($panel, opts, choice, username, reload) {
+function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
     const balance = Number(opts.balance || 0);
     const $host = $panel.querySelector('#renew-confirm-host');
     $panel.querySelector('#renew-pay-host').innerHTML = '';
@@ -1787,8 +1789,8 @@ function renderRenewConfirm($panel, opts, choice, username, reload) {
             $discApply.disabled = true;
             try {
                 const r = choice.code === '__custom__'
-                    ? await call('service_renew_preview', { method: 'POST', body: { username, custom: choice.custom, discount_code: code } })
-                    : await call('discount_validate', { method: 'POST', body: { code, context: 'extend', username, base_price: basePrice } });
+                    ? await call('service_renew_preview', { method: 'POST', body: { username, order_id: orderId, custom: choice.custom, discount_code: code } })
+                    : await call('discount_validate', { method: 'POST', body: { code, context: 'extend', username, order_id: orderId, product_code: choice.code, base_price: basePrice } });
                 const obj = choice.code === '__custom__' ? { final_price: r?.obj?.pricing?.price, message: 'کد تخفیف اعمال شد' } : (r?.obj || {});
                 if (choice.code === '__custom__') {
                     choice.fx_quote = r?.obj?.pricing?.fx_quote || '';
@@ -1820,7 +1822,7 @@ function renderRenewConfirm($panel, opts, choice, username, reload) {
         const seq = ++previewSeq;
         $btn.disabled = true;
         try {
-            const previewBody = { username };
+            const previewBody = { username, order_id: orderId };
             if (appliedDiscount) previewBody.discount_code = appliedDiscount;
             if (choice.code === '__custom__') {
                 previewBody.custom = choice.custom;
@@ -1857,7 +1859,7 @@ function renderRenewConfirm($panel, opts, choice, username, reload) {
         $btn.disabled = true;
         $label.textContent = 'در حال انجام…';
         try {
-            const body = { username, operation_id: renewalOperationId };
+            const body = { username, order_id: orderId, operation_id: renewalOperationId };
             if (choice.code === '__custom__') {
                 body.custom = choice.custom;
             } else {
@@ -1915,7 +1917,7 @@ function renderRenewConfirm($panel, opts, choice, username, reload) {
                 choice.price = Number(fxObj.price || choice.price || 0);
                 choice.fx_quote = fxObj.fx_quote || '';
                 toast(`${err.message || ''} مبلغ جدید: ${fmtNum(choice.price)} تومان`, 'warn', 7000);
-                renderRenewConfirm($panel, opts, choice, username, reload);
+                renderRenewConfirm($panel, opts, choice, username, orderId, reload);
                 return;
             }
             const msg = err.message || 'خطا در تمدید اشتراک';
@@ -2067,7 +2069,7 @@ async function renderExtraPanel($panel, info, username, kind, reload) {
 
     let q = null;
     try {
-        const res = await call('service_extra_quote', { params: { username, kind } });
+        const res = await call('service_extra_quote', { params: { username, order_id: info.order_id, kind } });
         q = res?.obj || {};
     } catch (err) {
         $host.innerHTML = `
@@ -2084,7 +2086,9 @@ async function renderExtraPanel($panel, info, username, kind, reload) {
     let ppu = Number(q.price_per_unit || 0);
     let fxQuote = q.fx_quote || '';
     let fxStep = Number(q.fx_round_step || 0);
+    let personalDiscount = Number(q.personal_discount || 0);
     const fxRound = (amount) => (fxStep > 0 && amount > 0 ? Math.ceil(amount / fxStep) * fxStep : amount);
+    const estimatedPrice = (amount) => Math.round(fxRound(fxRound(amount * ppu) * (1 - personalDiscount / 100)));
 
     $host.innerHTML = `
         <p class="muted" style="font-size:13px">تعرفه هر ${unitLabel}: <span class="accent mono">${fmtNum(ppu)} تومان</span></p>
@@ -2123,7 +2127,7 @@ async function renderExtraPanel($panel, info, username, kind, reload) {
         discountedTotal = null;
         const $dmsg = $host.querySelector('#extra-discount-msg');
         if ($dmsg) $dmsg.style.display = 'none';
-        $total.textContent = `${fmtNum(fxRound(a * ppu))} تومان`;
+        $total.textContent = `${fmtNum(estimatedPrice(a))} تومان`;
     };
     $amount.addEventListener('input', recompute);
 
@@ -2141,7 +2145,7 @@ async function renderExtraPanel($panel, info, username, kind, reload) {
             try {
                 const r = await call('discount_validate', {
                     method: 'POST',
-                    body: { code, context: kind === 'time' ? 'time' : 'volume', username, base_price: fxRound(a * ppu) },
+                    body: { code, context: kind === 'time' ? 'time' : 'volume', username, order_id: info.order_id, base_price: fxRound(a * ppu) },
                 });
                 const obj = r?.obj || {};
                 appliedDiscount = code;
@@ -2157,7 +2161,7 @@ async function renderExtraPanel($panel, info, username, kind, reload) {
                 discountedTotal = null;
                 $discMsg.style.display = 'block';
                 $discMsg.textContent = err.message || 'کد تخفیف نامعتبر است';
-                $total.textContent = `${fmtNum(fxRound(a * ppu))} تومان`;
+                $total.textContent = `${fmtNum(estimatedPrice(a))} تومان`;
                 hapticNotify('error');
             } finally {
                 $discApply.disabled = false;
@@ -2181,8 +2185,8 @@ async function renderExtraPanel($panel, info, username, kind, reload) {
         $label.textContent = 'در حال انجام…';
         try {
             const extraBody = appliedDiscount
-                ? { username, kind, amount: a, discount_code: appliedDiscount }
-                : { username, kind, amount: a };
+                ? { username, order_id: info.order_id, kind, amount: a, discount_code: appliedDiscount }
+                : { username, order_id: info.order_id, kind, amount: a };
             if (fxQuote) extraBody.fx_quote = fxQuote;
             const inputs = JSON.stringify([a, appliedDiscount || '']);
             if (!confirmationIds.has(inputs)) {
@@ -2226,16 +2230,17 @@ async function renderExtraPanel($panel, info, username, kind, reload) {
             if (err && err.status === 409 && fxObj && fxObj.code === 'price_changed') {
                 fxQuote = fxObj.fx_quote || '';
                 try {
-                    const fresh = await call('service_extra_quote', { params: { username, kind, amount: String(a) } });
+                    const fresh = await call('service_extra_quote', { params: { username, order_id: info.order_id, kind, amount: String(a) } });
                     const fo = fresh?.obj || {};
                     ppu = Number(fo.price_per_unit || ppu);
                     fxStep = Number(fo.fx_round_step || 0);
+                    personalDiscount = Number(fo.personal_discount || 0);
                     fxQuote = fo.fx_quote || fxQuote;
                 } catch (_) {  }
                 appliedDiscount = '';
                 discountedTotal = null;
-                $total.textContent = `${fmtNum(Number(fxObj.price || fxRound(a * ppu)))} تومان`;
-                toast(`${err.message || ''} مبلغ جدید: ${fmtNum(Number(fxObj.price || 0))} تومان`, 'warn', 7000);
+                $total.textContent = `${fmtNum(estimatedPrice(a))} تومان`;
+                toast(`${err.message || ''} مبلغ جدید: ${fmtNum(estimatedPrice(a))} تومان`, 'warn', 7000);
                 $btn.disabled = false;
                 $label.textContent = old;
                 return;
@@ -2331,7 +2336,7 @@ async function renderExtraInlinePayment($host, pay, reload, $panel, kind) {
                         amount: amountDue,
                         checkoutId: pay.checkout_id || '',
                         pendingKind: kind === 'time' ? 'extra_time' : 'extra_volume',
-                        pendingOne: `${username}%${pay.extra_amount}`,
+                        pendingOne: pay.pending_target || `${username}%${pay.extra_amount}`,
                         onBack: () => reload(),
                     });
                     return;
@@ -2367,7 +2372,7 @@ async function renderExtraInlinePayment($host, pay, reload, $panel, kind) {
 }
 
 
-async function renderChangeLocationPanel($panel, username, reload) {
+async function renderChangeLocationPanel($panel, username, orderId, reload) {
     $panel.innerHTML = `
         <div class="card-section">
             <p class="section-title">${icon('pin')} تغییر موقعیت اشتراک</p>
@@ -2379,7 +2384,7 @@ async function renderChangeLocationPanel($panel, username, reload) {
 
     let data = null;
     try {
-        const res = await call('service_locations', { params: { username } });
+        const res = await call('service_locations', { params: { username, order_id: orderId } });
         data = res?.obj || {};
     } catch (err) {
         $list.innerHTML = `<div class="empty">${icon('alert', 'class="ico ico-xxl ico-warn"')}<p class="muted">${escapeHtml(err.message || '')}</p></div>`;
@@ -2413,7 +2418,7 @@ async function renderChangeLocationPanel($panel, username, reload) {
             try {
                 const res = await call('service_action', {
                     method: 'POST',
-                    body: { action: 'change_location', username, payload: { target_panel: btn.dataset.id } },
+                    body: { action: 'change_location', username, order_id: orderId, payload: { target_panel: btn.dataset.id } },
                 });
                 const obj = res?.obj || {};
                 hapticNotify('success');
@@ -2423,7 +2428,7 @@ async function renderChangeLocationPanel($panel, username, reload) {
                 hapticNotify('error');
                 toast(err.message || 'خطا در تغییر موقعیت', 'error', 4500);
                 $list.querySelectorAll('.plan').forEach((b) => { b.disabled = false; });
-                renderChangeLocationPanel($panel, username, reload);
+                renderChangeLocationPanel($panel, username, orderId, reload);
             }
         });
     });
@@ -2445,8 +2450,10 @@ function requestAdminAction($panel, actionId, username, orderId) {
 const ACTION_REQUEST_META = {
     transfer: {
         title:   'انتقال اشتراک به کاربر دیگر',
-        intro:   'شناسهٔ عددی کاربری که می‌خواهید سرویس به او منتقل شود را وارد کنید. ادمین درخواست را بررسی خواهد کرد.',
+        intro:   'شناسهٔ تلگرام کاربر مقصد را وارد کنید. با تأیید نهایی، اشتراک به او منتقل می‌شود.',
         ico:     'transfer',
+        immediate: true,
+        submitLabel: 'انتقال اشتراک',
         fields: [
             { id: 'target_user_id', label: 'شناسهٔ عددی کاربر مقصد', type: 'tel', placeholder: 'مثلاً 123456789', required: true,
               help: 'شناسهٔ عددی تلگرام کاربر مقصد را وارد کنید؛ یوزرنیم و شماره تلفن قابل استفاده نیست.' },
@@ -2513,7 +2520,8 @@ function renderAdminRequestForm($panel, actionId, username, orderId, meta) {
         let firstError = null;
         for (const f of meta.fields) {
             const $el = $panel.querySelector(`[data-field="${f.id}"]`);
-            const val = ($el?.value || '').trim();
+            let val = ($el?.value || '').trim();
+            if (f.type === 'tel') val = val.replace(/[۰-۹٠-٩]/g, digit => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10));
             if (f.required && val === '') {
                 firstError = firstError || `لطفاً «${f.label}» را وارد کنید`;
                 continue;
@@ -2529,7 +2537,7 @@ function renderAdminRequestForm($panel, actionId, username, orderId, meta) {
             return;
         }
         if (meta.immediate) {
-            const ok = await showConfirm(meta.intro);
+            const ok = await showConfirm(actionId === 'transfer' ? `اشتراک به کاربر با شناسهٔ ${payload.target_user_id} منتقل شود؟` : meta.intro);
             if (!ok) return;
         }
         const old = $label.textContent;
@@ -2561,6 +2569,12 @@ async function submitAdminRequest($panel, actionId, username, orderId, payload) 
         const obj = res?.obj || {};
         hapticNotify('success');
 
+
+        if (obj.kind === 'transfer_done') {
+            toast(obj.message, 'success');
+            location.hash = '#/services';
+            return;
+        }
 
         if (obj.kind === 'changelink_done') {
             const newLink = String(obj.subscription_url || '');
@@ -2635,7 +2649,7 @@ export function bindOutputCopy($scope) {
 }
 
 export function renderServiceOutputs($host, outputs, opts) {
-    if (opts && opts.username) setConfigUsername(opts.username, opts.filePrefix || '');
+    if (opts && opts.username) setConfigUsername(opts.username, opts.filePrefix || '', opts.orderId);
     if (!$host) return false;
     const list = Array.isArray(outputs) ? outputs : [];
     const isManual = !!(opts && opts.isManual);
@@ -2736,7 +2750,7 @@ export function renderOutput(o) {
                 <p class="section-title">${icon('fileText')} فایل کانفیگ</p>
                 ${isRemoteUrl
                     ? `<button type="button" class="btn btn-ghost btn-block" data-url-download data-url-name="${escapeHtml(fileName)}" data-download-id="${downloadId}">${icon('download', 'class="ico ico-leading"')} دانلود ${escapeHtml(fileName)}</button>`
-                    : `<button type="button" class="btn btn-ghost btn-block" data-file-download data-file-name="${escapeHtml(fileName)}" data-file-user="${escapeHtml(__cfgUsername)}" data-file-index="${Number.isInteger(o.file_index) ? o.file_index : 0}" ${isDataUri ? `data-file-src="${escapeHtml(fileValue)}"` : `data-file-text="${escapeHtml(fileValue)}"`}>${icon('download', 'class="ico ico-leading"')} دانلود ${escapeHtml(fileName)}</button>
+                    : `<button type="button" class="btn btn-ghost btn-block" data-file-download data-file-name="${escapeHtml(fileName)}" data-file-user="${escapeHtml(__cfgUsername)}" data-order-id="${escapeHtml(__cfgOrderId)}" data-file-index="${Number.isInteger(o.file_index) ? o.file_index : 0}" ${isDataUri ? `data-file-src="${escapeHtml(fileValue)}"` : `data-file-text="${escapeHtml(fileValue)}"`}>${icon('download', 'class="ico ico-leading"')} دانلود ${escapeHtml(fileName)}</button>
                        ${fileText ? `<button type="button" class="btn btn-ghost btn-block copy-btn" data-copy="${escapeHtml(fileText)}" style="margin-top:6px">${icon('copy', 'class="ico ico-sm"')} کپی متن فایل</button>` : ''}`}
             </div>
         `;

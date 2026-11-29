@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Faoxima\Api\Handlers;
 
 use Faoxima\Services\Subscriptions\ExtraVolumeLimits;
+use Faoxima\Services\Subscriptions\ExtraPurchase;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 use ManagePanel;
 use RuntimeException;
@@ -54,20 +55,25 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         if ($kind === 'volume' && $amount > 0 && ($error = ExtraVolumeLimits::error($panel, (string) ($this->user['agent'] ?? 'f'), $amount)) !== null) {
             \Faoxima\Api\Runtime\Response::fail(422, $error);
         }
+        if ($kind === 'time' && $amount > 0 && ($error = ExtraPurchase::timeError($panel, (string) ($this->user['agent'] ?? 'f'), $amount)) !== null) {
+            \Faoxima\Api\Runtime\Response::fail(422, $error);
+        }
         if ($amount > 0) {
             $total = $amount * $pricePerUnit;
             $total = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($total, $panel, $fxKind);
+            $total = ExtraPurchase::finalPrice($total, $panel, $kind, (int) ($this->user['pricediscount'] ?? 0));
         }
 
         \Faoxima\Api\Runtime\Response::ok([
             'username'        => (string)$invoice['username'],
             'kind'            => $kind,
-            'price_per_unit'  => (int)$pricePerUnit,
+            'price_per_unit'  => $pricePerUnit,
             'unit_label'      => $kind === 'time' ? \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceextra_unit_day', 'روز') : \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceextra_unit_gigabyte', 'گیگابایت'),
             'min'             => $bounds[0],
             'max'             => $bounds[1],
             'amount'          => $amount,
             'total_price'     => $total === null ? null : (int)$total,
+            'personal_discount' => (int) ($this->user['pricediscount'] ?? 0),
             'balance'         => (float)($this->user['Balance'] ?? 0),
             'fx_enabled'      => \Faoxima\Orders\Pricing\ExchangePricing::fxContext($panel, $fxKind) !== null,
             'fx_quote'        => \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteToken($panel, $fxKind),
@@ -83,11 +89,8 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         if ($kind === 'volume' && ($error = ExtraVolumeLimits::error($panel, (string) ($this->user['agent'] ?? 'f'), $amount)) !== null) {
             \Faoxima\Api\Runtime\Response::fail(422, $error);
         }
-        if ($kind === 'time' && $bounds[0] > 0 && $amount < $bounds[0]) {
-            \Faoxima\Api\Runtime\Response::fail(422, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceextra_amount_min_tpl', '❌ مقدار باید حداقل {min} باشد'), ['min' => $bounds[0]]));
-        }
-        if ($kind === 'time' && $bounds[1] > 0 && $amount > $bounds[1]) {
-            \Faoxima\Api\Runtime\Response::fail(422, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceextra_amount_max_tpl', '❌ مقدار باید حداکثر {max} باشد'), ['max' => $bounds[1]]));
+        if ($kind === 'time' && ($error = ExtraPurchase::timeError($panel, (string) ($this->user['agent'] ?? 'f'), $amount)) !== null) {
+            \Faoxima\Api\Runtime\Response::fail(422, $error);
         }
 
         $price = (float) ($amount * $pricePerUnit);
@@ -135,14 +138,9 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
 
-        $discount = (int)($this->user['pricediscount'] ?? 0);
-        $finalPrice = $price;
-        if ($discount !== 0) {
-            $finalPrice = $finalPrice - (($finalPrice * $discount) / 100);
-        }
-        $finalPrice = (int) round($finalPrice);
-        $finalPrice = (int) \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($finalPrice, $panel, $fxKind);
-        $fxBaseUnit = \Faoxima\Orders\Pricing\ExchangePricing::fxPanelRawUnitPrice($panel, $this->fxPriceField($invoice, $kind), (string)($this->user['agent'] ?? 'f'));
+        $finalPrice = ExtraPurchase::finalPrice($price, $panel, $kind, (int) ($this->user['pricediscount'] ?? 0));
+        $priceField = $kind === 'time' ? 'priceextratime' : 'priceextravolume';
+        $fxBaseUnit = \Faoxima\Orders\Pricing\ExchangePricing::fxPanelRawUnitPrice($panel, $priceField, (string) ($this->user['agent'] ?? 'f'));
         $fxSnapshot = \Faoxima\Orders\Pricing\ExchangePricing::fxPricingSnapshot($panel, $fxKind, $amount * ($fxBaseUnit ?? 0), $finalPrice, $fxListPrice - $finalPrice, ['quantity' => $amount, 'unit_price' => (int) $pricePerUnit, 'source_channel' => 'miniapp']);
 
         $requestId = \Faoxima\Api\Runtime\Input::string($this->data, 'operation_id');
@@ -150,7 +148,7 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::badRequest('شناسه عملیات نامعتبر است');
         }
         $operationId = $requestId === '' ? 'extra_' . bin2hex(random_bytes(16))
-            : 'extra_' . substr(hash('sha256', json_encode([(string) $this->user['id'], $invoice['username'], $kind, strtolower($requestId)], JSON_THROW_ON_ERROR)), 0, 48);
+            : 'extra_' . substr(hash('sha256', json_encode([(string) $this->user['id'], $invoice['id_invoice'], $kind, strtolower($requestId)], JSON_THROW_ON_ERROR)), 0, 48);
         $operationType = $kind === 'time' ? 'extra_time_user' : 'extra_user';
         $existing = \Faoxima\Services\Fulfillment\WalletExtensions::blockingOperation(
             \Faoxima\Api\Runtime\Db::pdo(), (string) $this->user['id'], (string) $invoice['username'],
@@ -161,6 +159,17 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
             return;
         }
 
+        $managePanel = new ManagePanel();
+        $beforeSnapshot = is_callable([\Faoxima\Services\Fulfillment\ProviderState::class, 'panelSnapshot'])
+            ? \Faoxima\Services\Fulfillment\ProviderState::panelSnapshot($managePanel, (string)$panel['name_panel'], (string)$invoice['username'], (string)($panel['type'] ?? ''))
+            : null;
+        if (empty($beforeSnapshot['ok']) || empty($beforeSnapshot['exists'])) {
+            \Faoxima\Api\Runtime\Response::fail(502, 'وضعیت اشتراک از پنل دریافت نشد. لطفاً دوباره تلاش کنید.');
+        }
+        $stateError = ExtraPurchase::stateError($kind, $beforeSnapshot['data_limit'] ?? null, (string) ($beforeSnapshot['status'] ?? ''));
+        if ($stateError !== null) {
+            \Faoxima\Api\Runtime\Response::fail(409, $stateError);
+        }
         $balance = (float)($this->user['Balance'] ?? 0);
         $agent = (string)($this->user['agent'] ?? 'f');
 
@@ -184,11 +193,9 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
             $orderId = bin2hex(random_bytes(4));
 
             $extendStateTow = $kind === 'time' ? 'getextratimeuser' : 'getextravolumeuser';
-            $opened = $this->openCheckout($extendStateTow, $extendStateTow . '|' . $invoice['username'] . '%' . $amount, (string) $invoice['username'], (int) $finalPrice, ['extra_kind' => $kind, 'extra_amount' => $amount]);
+            $paymentTarget = $invoice['username'] . '%' . $amount . '%' . substr($operationId, 6);
+            $opened = $this->openCheckout($extendStateTow, $extendStateTow . '|' . $paymentTarget, (string) $invoice['username'], (int) $finalPrice, \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($invoice) + ['extra_kind' => $kind, 'extra_amount' => $amount, 'confirmation_id' => $operationId]);
             $amountDue = (int) $opened['checkout']['external_amount'];
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value',     $amountDue,                              'id', $this->user['id']);
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_one', $invoice['username'] . '%' . $amount, 'id', $this->user['id']);
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow', $extendStateTow,                       'id', $this->user['id']);
 
             \Faoxima\Api\Runtime\Response::ok(array_merge($this->checkoutResponseFields($opened), [
                 'kind'        => 'requires_payment',
@@ -199,6 +206,7 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'order_id'    => $orderId,
                 'extra_kind'  => $kind,
                 'extra_amount'=> $amount,
+                'pending_target' => $paymentTarget,
                 'message'     => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_insufficient_balance_pay_shortfall', 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.'),
             ]));
             return;
@@ -206,10 +214,6 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
 
 
         $pendingRowId = 0;
-        $managePanel = new ManagePanel();
-        $beforeSnapshot = is_callable([\Faoxima\Services\Fulfillment\ProviderState::class, 'panelSnapshot'])
-            ? \Faoxima\Services\Fulfillment\ProviderState::panelSnapshot($managePanel, (string)$panel['name_panel'], (string)$invoice['username'], (string)($panel['type'] ?? ''))
-            : null;
         $targetState = null;
         if (is_array($beforeSnapshot) && !empty($beforeSnapshot['ok']) && !empty($beforeSnapshot['exists'])) {
             $targetState = $kind === 'time'
@@ -429,13 +433,7 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::badRequest("kind must be 'time' or 'volume'");
         }
 
-        $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
-            'SELECT * FROM invoice WHERE id_user = :u AND username = :n LIMIT 1',
-            [':u' => $this->user['id'], ':n' => $username]
-        );
-        if ($invoice === null) {
-            \Faoxima\Api\Runtime\Response::notFound('Service not found');
-        }
+        $invoice = $this->subscriptionInvoice($username);
 
         if ($method === 'POST'
             && !in_array((string)$invoice['Status'], ['active','end_of_time','end_of_volume','sendedwarn','send_on_hold'], true)) {
@@ -464,48 +462,23 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
         $agent = (string)($this->user['agent'] ?? 'f');
-        $isCustomService = in_array($invoice['name_product'] ?? '', ['🛍 حجم دلخواه', '⚙️ سرویس دلخواه'], true);
-        $priceField = $this->fxPriceField($invoice, $kind);
-        if ($isCustomService) {
-            $fxKind = $kind === 'time' ? 'custom_time' : 'custom_volume';
-        } else {
-            $fxKind = $kind === 'time' ? 'extra_time' : 'extra_volume';
+        $fxKind = 'extra_' . $kind;
+        $pricePerUnit = ExtraPurchase::unitPrice($panel, $agent, $kind);
+        $stateError = ExtraPurchase::stateError($kind, null, (string) $invoice['Status']);
+        if ($stateError !== null) {
+            \Faoxima\Api\Runtime\Response::fail(409, $stateError);
         }
-        $pricePerUnit = (int) \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($this->jsonAgentValue($panel[$priceField] ?? '', $agent, 0), $panel, $fxKind);
         if ($pricePerUnit <= 0) {
             \Faoxima\Api\Runtime\Response::fail(503, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceextra_tariff_not_configured', '❌ تعرفه خرید اضافه روی این پنل تنظیم نشده است.'));
         }
 
 
-        if ($kind === 'volume') {
-            $bounds = ExtraVolumeLimits::forRole($panel, $agent);
-        } else {
-            $min = max(1, (int) $this->jsonAgentValue($panel['maintime'] ?? '', $agent, 1));
-            $max = (int) $this->jsonAgentValue($panel['maxtime'] ?? '', $agent, 0);
-            $bounds = [$min, $max > 0 ? $max : 9999];
-        }
+        $bounds = ExtraPurchase::bounds($panel, $agent, $kind);
         if ($bounds[1] < $bounds[0]) {
             \Faoxima\Api\Runtime\Response::fail(409, 'بازهٔ خرید اضافه برای این گروه درست تنظیم نشده است.');
         }
 
         return [$invoice, $panel, $kind, $pricePerUnit, $bounds, $fxKind];
-    }
-
-    private function fxPriceField(array $invoice, string $kind): string
-    {
-        if (in_array($invoice['name_product'] ?? '', ['🛍 حجم دلخواه', '⚙️ سرویس دلخواه'], true)) {
-            return $kind === 'time' ? 'pricecustomtime' : 'pricecustomvolume';
-        }
-        return $kind === 'time' ? 'priceextratime' : 'priceextravolume';
-    }
-
-    private function jsonAgentValue($raw, string $agent, $default = '')
-    {
-        if (is_array($raw)) return $raw[$agent] ?? $default;
-        if (!is_string($raw) || $raw === '') return $default;
-        $decoded = json_decode($raw, true);
-        if (!is_array($decoded)) return $default;
-        return $decoded[$agent] ?? $default;
     }
 
     private function reportError(string $text): void

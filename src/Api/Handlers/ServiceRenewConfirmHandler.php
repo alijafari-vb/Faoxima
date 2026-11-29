@@ -21,13 +21,7 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
 
-        $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
-            'SELECT * FROM invoice WHERE id_user = :u AND username = :n LIMIT 1',
-            [':u' => $this->user['id'], ':n' => $username]
-        );
-        if ($invoice === null) {
-            \Faoxima\Api\Runtime\Response::notFound('Service not found');
-        }
+        $invoice = $this->subscriptionInvoice($username);
 
         if (!in_array((string)$invoice['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold'], true)) {
             \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_status_invalid_restart', '❌ تمدید با خطا مواجه گردید مراحل تمدید را مجددا انجام دهید.'));
@@ -203,7 +197,7 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
 
             $orderId = bin2hex(random_bytes(4));
 
-            $idOrder = bin2hex(random_bytes(2));
+            $idOrder = $requestId === '' ? bin2hex(random_bytes(12)) : $discountOperationId;
             $soCode = \Faoxima\Services\Renewal\Plans::renewalNormalizeProductCode((string)$product['code_product']);
 
             $oldDataLimit = '';
@@ -219,41 +213,41 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
 
             $soValue = json_encode([
-                'volumebuy'    => (int)$product['Volume_constraint'],
+                'volumebuy'    => (float)$product['Volume_constraint'],
                 'Service_time' => (int)$product['Service_time'],
                 'oldvolume'    => $oldDataLimit,
                 'oldtime'      => $oldExpire,
                 'code_product' => $soCode,
                 'id_order'     => $idOrder,
+                'invoice_id'   => $invoice['id_invoice'],
                 'reservation'  => $reservation,
             ], JSON_UNESCAPED_UNICODE);
             $soValue = \Faoxima\Orders\Pricing\ExchangePricing::fxValueWithSnapshot($soValue, $fxSnapshot);
 
             try {
                 $pdo = \Faoxima\Api\Runtime\Db::pdo();
-                $stmt = $pdo->prepare(
-                    "INSERT IGNORE INTO service_other
-                        (id_user, username, value, type, time, price, output, status)
-                     VALUES (:u, :n, :v, 'extend_user', :t, :p, '', 'unpaid')"
-                );
-                $stmt->execute([
-                    ':u' => $this->user['id'],
-                    ':n' => $invoice['username'],
-                    ':v' => $soValue,
-                    ':t' => date('Y/m/d H:i:s'),
-                    ':p' => (int)round((float)$product['price_product']),
-                ]);
+                $lock = $pdo->prepare('SELECT id_invoice FROM invoice WHERE id_invoice = ? AND id_user = ? FOR UPDATE');
+                \Faoxima\Payments\Fulfillment\Store::tx($pdo, function (\PDO $pdo) use ($lock, $invoice, $idOrder, $soValue, $finalPrice) {
+                    $lock->execute([$invoice['id_invoice'], $this->user['id']]);
+                    if ($lock->fetchColumn() === false) {
+                        throw new \RuntimeException('renewal_subscription_changed');
+                    }
+                    $found = $pdo->prepare("SELECT value FROM service_other WHERE id_user = ? AND BINARY username = ? AND type = 'extend_user'
+                        AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.id_order')) = ? LIMIT 1");
+                    $found->execute([$this->user['id'], $invoice['username'], $idOrder]);
+                    if ($found->fetchColumn() === false) {
+                        $stmt = $pdo->prepare("INSERT INTO service_other (id_user, username, value, type, time, price, output, status)
+                            VALUES (?, ?, ?, 'extend_user', ?, ?, '', 'unpaid')");
+                        $stmt->execute([$this->user['id'], $invoice['username'], $soValue, date('Y/m/d H:i:s'), $finalPrice]);
+                    }
+                });
             } catch (Throwable $e) {
                 \Faoxima\Api\Runtime\Response::fail(500, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_request_save_failed', '❌ خطا در ثبت درخواست تمدید. لطفاً دوباره تلاش کنید.'));
             }
 
-            $opened = $this->openCheckout('getextenduser', 'getextenduser|' . $invoice['username'] . '%' . $idOrder, (string) $invoice['username'], (int) $finalPrice, ['id_order' => $idOrder]);
+            $opened = $this->openCheckout('getextenduser', 'getextenduser|' . $invoice['username'] . '%' . $idOrder, (string) $invoice['username'], (int) $finalPrice, \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($invoice) + ['id_order' => $idOrder, 'confirmation_id' => $idOrder]);
             $amountDue = (int) $opened['checkout']['external_amount'];
 
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value',      $amountDue,                                'id', $this->user['id']);
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_one',  $invoice['username'] . '%' . $idOrder,     'id', $this->user['id']);
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow',  'getextenduser',                           'id', $this->user['id']);
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_four', '',                                        'id', $this->user['id']);
 
 
             \Faoxima\Api\Runtime\Response::ok(array_merge($this->checkoutResponseFields($opened), [

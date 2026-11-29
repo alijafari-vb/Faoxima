@@ -404,9 +404,9 @@ function renderPendingCard(p) {
             <div class="pending-banner-actions">
                 ${!p.verify || p.resumable || p.status !== 'Unpaid' ? `<button type="button" class="btn btn-primary btn-block" data-resume="${escapeHtml(p.order_id)}">
                     ${icon('arrowLeft', 'class="ico ico-leading"')}
-                    <span>${p.verify && p.resumable ? 'ادامه پرداخت' : 'ادامه پیگیری'}</span>
+                    <span>${p.read_only ? 'مشاهدهٔ وضعیت' : p.verify && p.resumable ? 'ادامه پرداخت' : 'ادامه پیگیری'}</span>
                 </button>` : ''}
-                ${cancelAllowed ? `<button type="button" class="btn btn-ghost btn-block" data-cancel="${escapeHtml(p.order_id)}" data-method="${escapeHtml(p.method || '')}" data-verify="${p.verify ? '1' : '0'}">
+                ${cancelAllowed && !p.read_only ? `<button type="button" class="btn btn-ghost btn-block" data-cancel="${escapeHtml(p.order_id)}" data-method="${escapeHtml(p.method || '')}" data-verify="${p.verify ? '1' : '0'}">
                     ${icon('close', 'class="ico ico-leading"')}
                     <span>${isRialit ? 'انصراف و پرداخت جدید' : 'انصراف'}</span>
                 </button>` : ''}

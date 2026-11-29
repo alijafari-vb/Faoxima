@@ -129,6 +129,7 @@ foreach ([
     $profile = ['id' => $id, 'agent' => $role, 'maxbuyagent' => $cap];
     $allowed = $after !== $before;
     check(Balances::allowsResellerCredit($profile, $before, 1000) === $allowed, "Mini App wallet routing for $id");
+    $pdo->prepare("INSERT INTO invoice (id_invoice,id_user,username,Status) VALUES (?,?,?,'active')")->execute([$id,$id,$id]);
     $order = ['operation_id' => $id, 'invoice_id' => $id, 'discount_code' => ''];
     $result = WalletExtensions::reserve($pdo, $profile, $id, $order, 'extra_user', 1000, $role, 'fixture');
     check($result['ok'] === $allowed, "Extra traffic credit eligibility for $id");

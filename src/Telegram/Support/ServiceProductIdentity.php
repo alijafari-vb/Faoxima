@@ -66,6 +66,24 @@ final class ServiceProductIdentity
         return ['id' => $id, 'name' => trim((string) ($this->products[$id] ?? ''))];
     }
 
+    public function displayInvoice(array $invoice): array
+    {
+        $renewal = $this->renewals[$invoice['id_invoice']] ?? null;
+        if ($renewal === null) {
+            return $invoice;
+        }
+        $code = (string) ($renewal['code_product'] ?? '');
+        if (Plans::renewalIsCustomCode($code)) {
+            $invoice['code_product'] = 'custom_volume';
+        } elseif (($product = $this->productForInvoice($invoice)) !== null && $product['name'] !== '') {
+            $invoice['name_product'] = $product['name'];
+            $invoice['code_product'] = $code;
+        }
+        $invoice['Volume'] = $renewal['volumebuy'] ?? $renewal['new_limit_gb'] ?? $invoice['Volume'];
+        $invoice['Service_time'] = $renewal['Service_time'] ?? $renewal['time_day'] ?? $invoice['Service_time'];
+        return $invoice;
+    }
+
     private function loadRenewals(PDO $pdo, string $userId): void
     {
         $verified = [];
@@ -111,7 +129,7 @@ final class ServiceProductIdentity
         }
 
         if (Db::rxTableColumnPresent($pdo, 'queued_renewal', 'id_invoice')) {
-            $reservations = $pdo->prepare("SELECT id, id_invoice, code_product, applied_at FROM queued_renewal
+            $reservations = $pdo->prepare("SELECT id, id_invoice, code_product, applied_at, new_limit_gb, time_day FROM queued_renewal
                 WHERE id_user = ? AND status = 'applied'");
             $reservations->execute([$userId]);
             while ($reservation = $reservations->fetch(PDO::FETCH_ASSOC)) {
@@ -123,7 +141,7 @@ final class ServiceProductIdentity
     private function rememberRenewal(string $invoiceId, array $target, int $appliedAt, int $sequence): void
     {
         $code = trim((string) ($target['code_product'] ?? ''));
-        if ($invoiceId === '' || $appliedAt <= 0 || $code === '' || Plans::renewalIsCustomCode($code)) {
+        if ($invoiceId === '' || $appliedAt <= 0 || $code === '') {
             return;
         }
         $order = [$appliedAt, $sequence];

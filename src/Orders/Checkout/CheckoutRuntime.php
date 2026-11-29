@@ -183,7 +183,7 @@ final class CheckoutRuntime
             'target' => (string) ($p['target'] ?? ''),
             'final_price' => $p['final_price'],
             'source' => 'bot',
-            'meta' => ['one' => (string) ($p['one'] ?? ''), 'tow' => (string) ($p['tow'] ?? ''), 'four' => (string) ($p['four'] ?? '')],
+            'meta' => ['one' => (string) ($p['one'] ?? ''), 'tow' => (string) ($p['tow'] ?? ''), 'four' => (string) ($p['four'] ?? '')] + ($p['meta'] ?? []),
         ]);
         if ($ck === null) {
             sendmessage($chatId, self::rx_ck_text('dyn_ck_failed', '❌ خطایی در آماده‌سازی پرداخت رخ داد. لطفاً مراحل را دوباره انجام دهید.'), null, 'HTML');

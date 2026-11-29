@@ -25,6 +25,11 @@ final class WalletExtensions
             } else {
                 $pdo->exec('SAVEPOINT ' . $savepoint);
             }
+            $invoice = SubscriptionRefunds::invoice($pdo, (string) $order['invoice_id'], (string) $user['id'], true);
+            if (!$invoice || $invoice['username'] !== $username
+                || (isset($order['panel']) && $invoice['Service_location'] !== $order['panel'])) {
+                throw new RuntimeException('subscription_changed');
+            }
             $blockingOperation = self::existingOperation($pdo, (string) $user['id'], $username, $type, $order, false);
             if ($blockingOperation !== null) {
                 throw new RuntimeException($blockingOperation === $order['operation_id'] ? 'operation_already_recorded' : 'operation_pending');

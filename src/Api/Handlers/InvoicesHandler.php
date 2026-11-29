@@ -30,7 +30,7 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
         if (($all && $search === null) || ($search !== null && $method !== 'POST' && \Faoxima\Services\Subscriptions\ServiceSearch::isPrivate($search))) {
             \Faoxima\Api\Runtime\Response::badRequest('عبارت جستجو را از فرم اشتراک‌ها بفرستید.');
         }
-        $where = $all ? \Faoxima\Services\Subscriptions\ServiceSearch::VISIBLE_STATUS : 'id_user = :user_id AND ' . \Faoxima\Services\Subscriptions\ServiceSearch::VISIBLE_STATUS;
+        $where = $all ? \Faoxima\Services\Subscriptions\ServiceSearch::ADMIN_STATUS : 'id_user = :user_id AND ' . \Faoxima\Services\Subscriptions\ServiceSearch::VISIBLE_STATUS;
         $params = $all ? [] : [':user_id' => $this->user['id']];
         if ($search !== null) {
             [$condition, $searchParams] = \Faoxima\Services\Subscriptions\ServiceSearch::condition($db, $search, $where, $params);
@@ -38,6 +38,23 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
             $params += $searchParams;
         }
         $totalItems = (int) \Faoxima\Api\Runtime\Db::fetchScalar("SELECT COUNT(*) FROM invoice WHERE $where", $params);
+        if ($all && $totalItems === 0 && $search !== null) {
+            $matches = \Faoxima\Services\Subscriptions\ServiceSearch::adminRebeccaMatches($db, $search);
+            $totalItems = count($matches);
+            $totalPages = (int) ceil($totalItems / $limit);
+            $page = min($page, max(1, $totalPages));
+            $rows = array_map(static fn(array $match): array => [
+                'username' => $match['account']['username'],
+                'Service_location' => $match['panel'],
+                'Status' => $match['account']['status'] ?? '',
+                'panel_user_id' => \Faoxima\Services\Subscriptions\ServiceSearch::numericId($match['account']['id'] ?? null),
+                'panel_only' => true,
+            ], array_slice($matches, ($page - 1) * $limit, $limit));
+            \Faoxima\Api\Runtime\Response::ok([
+                'items' => $rows, 'total' => $totalItems, 'total_pages' => $totalPages,
+                'page' => $page, 'limit' => $limit, 'can_search_all' => true,
+            ]);
+        }
         $totalPages = (int) ceil($totalItems / $limit);
         $page = min($page, max(1, $totalPages));
         $sort = \Faoxima\Api\Runtime\Input::nullableString($this->data, 'sort');
@@ -52,23 +69,15 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
             ]);
         }
 
-        $queuedUsernames = [];
-        if (!empty($rows)) {
-            $usernames = array_values(array_unique(array_map(static fn($r) => (string)$r['username'], $rows)));
-            $placeholders = [];
-            $queuedParams = [];
-            foreach ($usernames as $i => $uname) {
-                $ph = ":qu{$i}";
-                $placeholders[] = $ph;
-                $queuedParams[$ph] = $uname;
-            }
+        $queuedOrders = [];
+        if ($rows !== []) {
+            $ids = array_column($rows, 'id_invoice');
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
             $queuedRows = \Faoxima\Api\Runtime\Db::fetchAll(
-                "SELECT DISTINCT username FROM queued_renewal WHERE status IN (" . \Faoxima\Services\Renewal\ReservationStore::unresolvedSql() . ") AND username IN (" . implode(',', $placeholders) . ")",
-                $queuedParams
+                "SELECT invoice_id FROM queued_renewal WHERE status IN (" . \Faoxima\Services\Renewal\ReservationStore::unresolvedSql() . ") AND invoice_id IN ($placeholders)",
+                $ids
             );
-            foreach ($queuedRows as $qr) {
-                $queuedUsernames[(string)$qr['username']] = true;
-            }
+            $queuedOrders = array_fill_keys(array_column($queuedRows, 'invoice_id'), true);
         }
 
         foreach ($rows as &$row) {
@@ -86,8 +95,8 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
                     $panel = new ManagePanel();
                     $live = $panel->DataUser($row['Service_location'], $row['username'], 'links', (string) $row['id_invoice']);
                     if (is_array($live) && !empty($live['status']) && $live['status'] !== 'Unsuccessful') {
-                        $remote = $live;
-                        \Faoxima\Core\Database\Db::update('invoice', 'user_info', json_encode($live, JSON_UNESCAPED_UNICODE), 'id_invoice', $row['id_invoice']);
+                        $remote = \Faoxima\Services\Subscriptions\ServiceSearch::preservePanelUserId($row, $live);
+                        \Faoxima\Core\Database\Db::update('invoice', 'user_info', json_encode($remote, JSON_UNESCAPED_UNICODE), 'id_invoice', $row['id_invoice']);
                     }
                 } catch (Throwable $e) {
                     // Keep the last known state when the panel is temporarily unavailable.
@@ -102,7 +111,7 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
             $row = array_replace($row, \Faoxima\Services\Subscriptions\ServiceSearch::usage($row, time()));
             unset($row['panel_usage']);
             $row['plan_label'] = \Faoxima\Services\Subscriptions\PlanLabel::display($row);
-            $row['has_queued_renewal'] = isset($queuedUsernames[(string)$row['username']]);
+            $row['has_queued_renewal'] = isset($queuedOrders[(string) $row['id_invoice']]);
             $row['display_username'] = \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername((string)$row['username'], (string)($row['Service_location'] ?? ''));
         }
         unset($row);

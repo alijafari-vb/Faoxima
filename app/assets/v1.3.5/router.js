@@ -1,19 +1,19 @@
-import { home } from './pages/home.js?v=0.0.102';
-import { services as servicesPage } from './pages/services.js?v=0.0.56';
+import { home } from './pages/home.js?v=0.0.103';
+import { services as servicesPage } from './pages/services.js?v=0.0.57';
 
-import { buy as buyPage } from './pages/buy.js?v=0.0.70';
+import { buy as buyPage } from './pages/buy.js?v=0.0.71';
 import { account as accountPage } from './pages/account.js?v=0.0.57';
 import { settings as settingsPage } from './pages/settings.js?v=0.0.53';
-import { recharge as rechargePage } from './pages/recharge.js?v=0.0.72';
+import { recharge as rechargePage } from './pages/recharge.js?v=0.0.73';
 import { icon } from './icons.js?v=0.0.52';
 import { methodLabel, handleInitResult } from './payment-ui.js?v=0.0.76';
-import { startVerifyTracker } from './card-verify.js?v=0.0.7';
+import { startVerifyTracker } from './card-verify.js?v=0.0.8';
 
 
 let _watchModulePromise = null;
 function loadWatchPage() {
     if (_watchModulePromise) return _watchModulePromise;
-    _watchModulePromise = import('./pages/gateway-watch.js?v=4');
+    _watchModulePromise = import('./pages/gateway-watch.js?v=5');
     return _watchModulePromise;
 }
 
@@ -66,6 +66,23 @@ async function watchResumePage(view, encodedOrderId) {
             expiresAtSec = nowSec;
         }
     } catch (_) {  }
+    if (statusObj.read_only === true) {
+        const labels = {
+            Unpaid: 'در انتظار پرداخت', AwaitingHash: 'در انتظار ثبت هش', pending: 'در انتظار نتیجه',
+            waiting: 'در انتظار بررسی رسید', paid: 'پرداخت شده', reject: 'تأیید نشد',
+            cancelled: 'لغو شده', expire: 'منقضی شده', manual_review: 'نیازمند بررسی',
+            processing: 'در حال بررسی', reconciling: 'در حال بررسی',
+        };
+        view.innerHTML = `
+            <div class="empty">
+                ${icon('hourglass', 'class="ico ico-xxl"')}
+                <h3>${escapeHtml(labels[paymentStatus] || 'وضعیت پرداخت')}</h3>
+                <p class="muted">کد پیگیری <bdi>${escapeHtml(orderId)}</bdi></p>
+                <p>برای ادامهٔ این پرداخت، به بات تلگرام برگردید.</p>
+                <a href="#/" class="btn btn-primary mt-md">بازگشت به خانه</a>
+            </div>`;
+        return;
+    }
     if (statusObj.tonpay_custom) {
         const customMod = await import('./pages/tonpay-custom.js?v=0.0.11');
         return customMod.startTonpayCustom(view, orderId, {
@@ -211,7 +228,7 @@ function loadServicePage() {
 
 
     const url = new URL('./pages/service.js', import.meta.url);
-    url.searchParams.set('v', `${ver}-0.0.80`);
+    url.searchParams.set('v', `${ver}-0.0.81`);
     _serviceModulePromise = import(url.href).catch((err) => {
 
 

@@ -2,6 +2,8 @@
 
 namespace Faoxima\Telegram\Handlers;
 
+use Faoxima\Services\Subscriptions\ExtraPurchase;
+
 use Faoxima\Services\Subscriptions\ExtraVolumeLimits;
 use Throwable;
 
@@ -61,8 +63,7 @@ final class AdditionalTraffic
                 sendmessage($from_id, $textbotlang['users']['stateus']['error'], null, 'html');
                 return;
             }
-            $eextraprice = json_decode($marzban_list_get['priceextravolume'], true);
-            $extrapricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'extra_volume');
+            $extrapricevalue = ExtraPurchase::unitPrice($marzban_list_get, $user['agent'], 'volume');
             \Faoxima\Core\Database\Db::update("user", "Processing_value", $nameloc['id_invoice'], "id", $from_id);
             $textextra = \Faoxima\Telegram\Support\MessageTemplates::get('service_extra_traffic_ask', ['price' => \Faoxima\Core\Support\Formatting::rxFormatToman($extrapricevalue)]);
             $bakinfos = json_encode([
@@ -99,8 +100,7 @@ final class AdditionalTraffic
                 sendmessage($from_id, $error, $backuser, 'HTML');
                 return;
             }
-            $eextraprice = json_decode($marzban_list_get['priceextravolume'], true);
-            $extrapricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'extra_volume');
+            $extrapricevalue = ExtraPurchase::unitPrice($marzban_list_get, $user['agent'], 'volume');
             $priceextra = $extrapricevalue * $text;
             $priceextra = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($priceextra, $marzban_list_get, 'extra_volume');
             \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteStoreServer($from_id, \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteContextKey('extra_volume', (string) $nameloc['id_invoice']), $priceextra, $marzban_list_get, 'extra_volume', ['qty' => (int) $text]);
@@ -204,8 +204,7 @@ final class AdditionalTraffic
                 return;
             }
             $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $eextraprice = json_decode($marzban_list_get['priceextravolume'], true);
-            $extrapricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'extra_volume');
+            $extrapricevalue = ExtraPurchase::unitPrice($marzban_list_get, $user['agent'], 'volume');
             $fxExtraVerify = \Faoxima\Orders\Pricing\ExchangePricing::fxExtraQuoteVerify($from_id, \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteContextKey('extra_volume', (string) $nameloc['id_invoice']), $extrapricevalue, $volume, $marzban_list_get, 'extra_volume');
             if ($fxExtraVerify['status'] === 'missing') {
                 sendmessage($from_id, $datatextbot['dyn_errors_extra_volume_restart_process'] ?? "❌ مراحل خرید حجم اضافه را مجددا انجام دهید", $keyboard, 'HTML');
@@ -220,7 +219,21 @@ final class AdditionalTraffic
                 return;
             }
             $fxExtraQty = $fxExtraVerify['qty'];
-            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $__volCharge && $user['agent'] != "n2") {
+            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username'], 'links', (string) $nameloc['id_invoice']);
+            if (!is_array($DataUserOut) || empty($DataUserOut['status']) || $DataUserOut['status'] === 'Unsuccessful') {
+                sendmessage($from_id, 'وضعیت اشتراک از پنل دریافت نشد. لطفاً دوباره تلاش کنید.', $backuser, 'HTML');
+                return;
+            }
+            $stateError = ExtraPurchase::stateError('volume', is_numeric($DataUserOut['data_limit'] ?? null) ? (int) $DataUserOut['data_limit'] : null, (string) $DataUserOut['status']);
+            if ($stateError !== null) {
+                sendmessage($from_id, $stateError, $backuser, 'HTML');
+                return;
+            }
+            $volumepricelast = ExtraPurchase::finalPrice($__volCharge, $marzban_list_get, 'volume', (int) $user['pricediscount']);
+            if ((int) $user['pricediscount'] !== 0 && $__volCharge > 0) {
+                sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
+            }
+            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $volumepricelast && $user['agent'] != "n2") {
                 $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($marzban_list_get, 'directbuy') ? "ondirectbuy" : "offdirectbuy";
                 if ($marzbandirectpay == "offdirectbuy") {
                     $minbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']]);
@@ -237,19 +250,15 @@ final class AdditionalTraffic
                     return;
                 } else {
                     $valuevolume = $fxExtraQty ?? intval($volume) / intval($extrapricevalue);
-                    if (intval($user['pricediscount']) != 0) {
-                        $result = ($__volCharge * $user['pricediscount']) / 100;
-                        $__volCharge = $__volCharge - $result;
-                        sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
-                    }
-                    $__volCharge = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($__volCharge, $marzban_list_get, 'extra_volume');
+                    $paymentTarget = $nameloc['username'] . '%' . $valuevolume . '%' . substr($operationId, 8);
                     \Faoxima\Orders\Checkout\CheckoutRuntime::rx_ck_bot_begin($user, [
                         'operation' => 'getextravolumeuser',
-                        'op_key' => "getextravolumeuser|{$nameloc['username']}%{$valuevolume}",
+                        'op_key' => 'getextravolumeuser|' . $paymentTarget,
                         'target' => (string) $nameloc['username'],
-                        'final_price' => $__volCharge,
+                        'meta' => \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($nameloc) + ['confirmation_id' => $operationId],
+                        'final_price' => $volumepricelast,
                         'message_id' => $message_id,
-                        'one' => "{$nameloc['username']}%{$valuevolume}",
+                        'one' => $paymentTarget,
                         'tow' => 'getextravolumeuser',
                         'four' => $__volDiscountCode !== '' ? "dvol|" . $__volDiscountCode . "|" . $volume : '',
                     ]);
@@ -257,20 +266,12 @@ final class AdditionalTraffic
                 }
             }
             deletemessage($from_id, $message_id);
-            $volumepricelast = $__volCharge;
-            if (intval($user['pricediscount']) != 0) {
-                $result = ($__volCharge * $user['pricediscount']) / 100;
-                $volumepricelast = $__volCharge - $result;
-                sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
-            }
-            $volumepricelast = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($volumepricelast, $marzban_list_get, 'extra_volume');
             if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
                 if (($user['Balance'] - $volumepricelast) < intval("-" . $user['maxbuyagent'])) {
                     sendmessage($from_id, $textbotlang['users']['Balance']['maxpurchasereached'], null, 'HTML');
                     return;
                 }
             }
-            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
             $data_for_database = json_encode(array(
                 'volume_value' => $fxExtraQty ?? intval($volume) / intval($extrapricevalue),
                 'priceـper_gig' => $extrapricevalue,

@@ -151,11 +151,14 @@ export function evaluateVerifyStatus(obj, flowHint) {
     const amount = obj.fulfillment && obj.fulfillment.amount ? Number(obj.fulfillment.amount) : 0;
     if (f === 'refunded') return { kind: 'refunded', amount, flow };
     if (f === 'wallet_credit') return { kind: 'wallet_credit', amount, flow };
-    if (f === 'failed') return { kind: 'failed', flow };
+    if (f === 'failed' || obj.operation_status === 'failed') return { kind: 'failed', flow };
+    if (obj.operation_status === 'wallet_credit') return { kind: 'wallet_credit', amount: Number(obj.amount || 0), flow };
+    if (obj.operation_status === 'manual_review') return { kind: 'processing', flow };
     if (st === 'paid' || f === 'completed') {
         if (flow === 'direct_buy') {
             return (obj.is_service_ready && obj.service) ? { kind: 'service_ready', flow } : { kind: 'provisioning', flow };
         }
+        if (flow === 'pending_action' && obj.operation_status !== 'applied' && f !== 'completed') return { kind: 'processing', flow };
         return { kind: 'success', flow };
     }
     if (st === 'reject' || st === 'cancelled' || st === 'expire' || f === 'closed') return { kind: 'closed', status: st, flow };

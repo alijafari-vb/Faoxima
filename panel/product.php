@@ -148,7 +148,7 @@ if (is_string($nameProduct)) {
                                         <?php endforeach; ?>
                                     </dl>
                                 </td>
-                                <td data-label="حجم (GB)"><span class="product-spec"><?php echo ((int)$list['Volume_constraint'] === 0) ? 'نامحدود' : (int)$list['Volume_constraint'] . ' GB'; ?></span></td>
+                                <td data-label="حجم (GB)"><span class="product-spec"><?php echo ((float)$list['Volume_constraint'] === 0.0) ? 'نامحدود' : htmlspecialchars((string) (float) $list['Volume_constraint'], ENT_QUOTES) . ' گیگ'; ?></span></td>
                                 <td data-label="زمان (روز)"><span class="product-spec"><?php echo (int)$list['Service_time']; ?> روز</span></td>
                                 <td data-label="لوکیشن">
                                     <?php

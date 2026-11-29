@@ -174,6 +174,10 @@ final class MiniApp
                 \Faoxima\Api\Runtime\Response::fail(403, 'join channel required');
             }
         }
+        $settings = \Faoxima\Core\Database\Db::select('setting', '*');
+        if (\Faoxima\Api\Handlers\VerifyHandler::needsPhoneVerification($user, is_array($settings) ? $settings : [], $isAdmin)) {
+            \Faoxima\Api\Runtime\Response::fail(403, 'برای ادامه، شمارهٔ موبایل خود را تأیید کنید.');
+        }
         return $user;
     }
 

@@ -212,6 +212,7 @@ final class ConfirmRenewal
                         'operation' => 'getextenduser',
                         'op_key' => "getextenduser|{$nameloc['username']}%$randomString",
                         'target' => (string) $nameloc['username'],
+                        'meta' => \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($nameloc),
                         'final_price' => $pricelastextend,
                         'message_id' => $message_id,
                         'one' => "{$nameloc['username']}%$randomString",
@@ -253,7 +254,7 @@ final class ConfirmRenewal
             }
             $discountCode = $fxRenewDiscounted ? (string) $partsdic[1] : '';
             $history = [
-                'volumebuy' => (int) $prodcut['Volume_constraint'], 'Service_time' => (int) $prodcut['Service_time'],
+                'volumebuy' => (float) $prodcut['Volume_constraint'], 'Service_time' => (int) $prodcut['Service_time'],
                 'oldvolume' => $DataUserOut['data_limit'] ?? '', 'oldtime' => $DataUserOut['expire'] ?? '',
                 'code_product' => \Faoxima\Services\Renewal\Plans::renewalNormalizeProductCode($prodcut['code_product']),
                 'catalog_product_id' => $prodcut['id'] ?? null, 'reservation' => $rxReservationSelection, 'pricing_snapshot' => $fxRenewSnapshot,

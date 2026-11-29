@@ -38,6 +38,24 @@ abstract class BaseHandler
     }
 
 
+    protected function subscriptionInvoice(string $username, bool $requireUniquePanelAccount = true): array
+    {
+        $orderId = \Faoxima\Api\Runtime\Input::nullableString($this->data, 'order_id');
+        $invoice = \Faoxima\Services\Subscriptions\SubscriptionInvoice::find(
+            \Faoxima\Api\Runtime\Db::pdo(), (string) $this->user['id'], $username, $orderId
+        );
+        if ($invoice === null) {
+            \Faoxima\Api\Runtime\Response::fail($orderId === null ? 409 : 404, 'اشتراک را دوباره از فهرست اشتراک‌های من باز کنید.');
+        }
+
+        if ($requireUniquePanelAccount && \Faoxima\Services\Subscriptions\SubscriptionInvoice::sharesPanelAccount(\Faoxima\Api\Runtime\Db::pdo(), $invoice)) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'این نام برای بیش از یک اشتراک روی پنل ثبت شده است. با پشتیبانی در ارتباط باشید.');
+        }
+
+        return $invoice;
+    }
+
+
     protected function paySetting(string $name, string $default = ''): string
     {
         if (array_key_exists($name, self::$paySettingCache)) {
@@ -217,6 +235,9 @@ abstract class BaseHandler
             \Faoxima\Api\Runtime\Response::serverError(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_ck_failed', '❌ خطایی در آماده‌سازی پرداخت رخ داد. لطفاً دوباره تلاش کنید.'));
         }
         $preview = \Faoxima\Orders\Checkout\Checkout::preview(\Faoxima\Api\Runtime\Db::pdo(), $ck);
+        if ($ck['status'] === 'confirmed') {
+            return ['checkout' => $ck, 'preview' => $preview, 'choice_required' => false];
+        }
         if (!$preview['can_use_wallet']) {
             $conf = \Faoxima\Orders\Checkout\Checkout::confirm(\Faoxima\Api\Runtime\Db::pdo(), (string) $ck['checkout_id'], $this->user['id'], 'none', 0, $finalPrice);
             if (empty($conf['ok'])) {

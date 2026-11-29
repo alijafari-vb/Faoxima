@@ -202,9 +202,13 @@ final class Tickets
                     return;
                 }
                 $body = trim($desc . $mediaTokens);
-                $stmt = $pdo->prepare("INSERT IGNORE INTO support_message (Tracking,idsupport,iduser,name_departman,text,result,time,status) VALUES (?,?,?,?,?,?,?,?)");
-                $stmt->execute([$idtraking, $tkdetail['idsupport'], $from_id, $tkdetail['name_departman'], $body, 'user', $time, 'Customerresponse']);
-                \Faoxima\Core\Database\Db::update("support_message", "status", "Customerresponse", "Tracking", $idtraking);
+                $outcome = \Faoxima\Telegram\Support\TicketReplies::record($pdo, $idtraking, (string) $from_id, $body);
+                if ($outcome !== 'recorded') {
+                    sendmessage($from_id, 'امکان پاسخ به این تیکت وجود ندارد. وضعیت تیکت را بررسی کنید.', $keyboard, 'HTML');
+                    \Faoxima\Core\Database\Db::update("user", "Processing_value", "0", "id", $from_id);
+                    \Faoxima\Telegram\Navigation\Steps::step("home", $from_id);
+                    return;
+                }
                 $textreport = "💬 پاسخ جدید کاربر در تیکت\n\nکاربر : <a href=\"tg://user?id=$from_id\">$from_id</a>\nیوزرنیم : @$username\nدپارتمان : {$tkdetail['name_departman']}\nکد پیگیری : <code>$idtraking</code>\nزمان : $timejalali\n\nمتن : $desc";
                 $adminReplyKb = json_encode(['inline_keyboard' => [[['text' => '💬 پاسخ به تیکت', 'callback_data' => 'ticketadminreply_' . $idtraking]]]], JSON_UNESCAPED_UNICODE);
                 \Faoxima\Telegram\Support\FeatureFunctionsHelpers::rxDeliverTicketReport($tkdetail['idsupport'] ?? '', $mainadmin, $channel, $reportTopic, $textreport, $adminReplyKb, $media);

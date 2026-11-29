@@ -19,12 +19,9 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::ok(['pending' => []]);
         }
 
-        $sbvSourceSql = (method_exists(\Faoxima\Payments\Receipts\ReceiptRuntime::class, 'rx_sbv_has_schema') && \Faoxima\Payments\Receipts\Settings::hasSchema(\Faoxima\Api\Runtime\Db::pdo()))
-            ? " OR EXISTS (SELECT 1 FROM card_sms_payment csp WHERE csp.id_order = Payment_report.id_order)"
-            : '';
         try {
             $rows = \Faoxima\Api\Runtime\Db::fetchAll(
-                "SELECT id, id_order, time, price, payment_Status, Payment_Method,
+                "SELECT id, id_order, time, price, payment_Status, Payment_Method, source, tonpay_gateway_mode, atlaspay_gateway_mode,
                         dec_not_confirmed, crypto_currency, crypto_tx_hash, tonpay_invoice_id, cubepay_payment_link, blupal_invoice_id, atlaspay_order_id,
                         rialit_token, rialit_status, rialit_created_at, rialit_payer_amount, rialit_payer_fee,
                         tetraminator_pay_id, tetraminator_status, tetraminator_created_at, tetraminator_payment_url, tetraminator_abandoned_at
@@ -36,7 +33,7 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
                     AND (Payment_Method <> 'rialit' OR COALESCE(rialit_abandoned_at, 0) = 0)
                     AND (Payment_Method <> 'tetraminator' OR COALESCE(tetraminator_abandoned_at, 0) = 0)
                      AND Payment_Method IN ('plisio','nowpayment','digitaltron','arze digital offline','cart to cart','carttocart_pv','iranpay2','tonpay','rialit','tetraminator','cubepay','blupal','variza','abangateway','atlaspay')
-                    AND (source = 'miniapp'" . $sbvSourceSql . " OR (Payment_Method = 'tonpay' AND tonpay_gateway_mode = 'custom') OR (Payment_Method = 'atlaspay' AND atlaspay_gateway_mode = 'custom') OR Payment_Method = 'rialit' OR Payment_Method = 'tetraminator')
+
                   ORDER BY id DESC
                   LIMIT 8",
                 [':u' => $userId]
@@ -237,6 +234,7 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'expires_at'    => $expiresAt,
                 'remaining_sec' => max(0, $expiresAt - $now),
                 'currency_code' => trim((string)($r['crypto_currency'] ?? '')) ?: null,
+                'read_only'     => !isset($sbvMap[(string) $r['id_order']]) && !PaymentStatusHandler::canContinueInMiniApp($r),
                 'verify'        => isset($sbvMap[(string) $r['id_order']]),
                 'rialit'        => $methodLc === 'rialit' ? [
                     'token' => trim((string)($r['rialit_token'] ?? '')),

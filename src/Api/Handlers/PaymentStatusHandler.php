@@ -47,14 +47,41 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::notFound('Payment not found');
         }
 
-        [$report, $sbvView] = $this->refreshStatusReport($orderId, $rxPayCacheKey, $report, $sbvView);
+        $readOnly = $sbvView === null && !self::canContinueInMiniApp($report);
+        if (!$readOnly) {
+            [$report, $sbvView] = $this->refreshStatusReport($orderId, $rxPayCacheKey, $report, $sbvView);
+        }
 
         $paymentStatus = (string)($report['payment_Status'] ?? 'Unpaid');
         $reasonRaw = trim((string)($report['dec_not_confirmed'] ?? ''));
         $reasonFa  = $this->resolveReason($paymentStatus, $reasonRaw);
 
 
-        $invoice = $this->resolveInvoice($report, $orderId);
+        $pdo = \Faoxima\Api\Runtime\Db::pdo();
+        [$operation, $target] = \Faoxima\Orders\Checkout\Checkout::keyParts((string) ($report['id_invoice'] ?? ''));
+        $isServicePayment = in_array($operation, \Faoxima\Orders\Checkout\Checkout::operations(), true);
+        $execution = null;
+        if ($isServicePayment && $paymentStatus !== 'Unpaid') {
+            try {
+                $execution = \Faoxima\Payments\Fulfillment\Store::fetch($pdo, $orderId);
+            } catch (Throwable $e) {
+                \Faoxima\Api\Runtime\Logger::warn('Payment execution status unavailable', ['order_id' => $orderId]);
+            }
+        }
+        $result = json_decode((string) ($execution['result_state'] ?? ''), true);
+        $result = is_array($result) ? $result : [];
+        $operationStatus = $isServicePayment ? match ((string) ($execution['state'] ?? '')) {
+            'completed' => isset($result['resolved']) ? (string) $result['resolved'] : 'applied',
+            'failed' => 'failed',
+            'manual_review' => 'manual_review',
+            'claimed', 'applying', 'reconciling' => 'processing',
+            default => (int) ($report['direct_payment_done'] ?? 0) === 1 ? 'applied' : 'pending',
+        } : null;
+        if ($operationStatus === 'pending' && $paymentStatus === 'manual_review') {
+            $operationStatus = 'manual_review';
+        }
+
+        $invoice = $operationStatus === 'applied' ? $this->resolveInvoice($report, $operation, $target, $result) : null;
 
         $service = null;
         $isServiceReady = false;
@@ -66,6 +93,7 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
                 $svcHandler = new \Faoxima\Api\Handlers\ServiceHandler($this->user, []);
                 $service = $svcHandler->buildPayloadFromInvoice($invoice);
                 if ($service !== null) {
+                    $service['order_id'] = $invoice['id_invoice'];
                     $isServiceReady = true;
                 }
             } catch (Throwable $e) {
@@ -206,6 +234,8 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
             'payment_status'   => $paymentStatus,
             'invoice_status'   => $invoiceStatus !== '' ? $invoiceStatus : null,
             'is_service_ready' => $isServiceReady,
+            'operation_status' => $operationStatus,
+            'read_only'        => $readOnly,
             'service'          => $service,
             'reason'           => $reasonFa,
             'method'           => (string)($report['Payment_Method'] ?? ''),
@@ -232,6 +262,15 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
     }
 
 
+    public static function canContinueInMiniApp(array $report): bool
+    {
+        $method = $report['Payment_Method'] ?? '';
+        return ($report['source'] ?? '') === 'miniapp'
+            || in_array($method, ['rialit', 'tetraminator'], true)
+            || ($method === 'tonpay' && ($report['tonpay_gateway_mode'] ?? '') === 'custom')
+            || ($method === 'atlaspay' && ($report['atlaspay_gateway_mode'] ?? '') === 'custom');
+    }
+
     private function loadStatusReport(string $orderId, string $rxPayCacheKey): array
     {
         $report = null;
@@ -250,7 +289,7 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
         $sbvView = method_exists(\Faoxima\Payments\Receipts\ReceiptRuntime::class, 'rx_sbv_public_view') ? \Faoxima\Payments\Receipts\ReceiptOrders::publicView(\Faoxima\Api\Runtime\Db::pdo(), $orderId) : null;
         if ($report === null) {
             $report = \Faoxima\Api\Runtime\Db::fetchOne(
-                'SELECT * FROM Payment_report WHERE id_order = :o AND id_user = :u AND ' . ($sbvView !== null ? '1 = 1' : '(source = \'miniapp\' OR (Payment_Method = \'tonpay\' AND tonpay_gateway_mode = \'custom\') OR (Payment_Method = \'atlaspay\' AND atlaspay_gateway_mode = \'custom\') OR Payment_Method = \'rialit\' OR Payment_Method = \'tetraminator\')') . ' LIMIT 1',
+                'SELECT * FROM Payment_report WHERE id_order = :o AND id_user = :u LIMIT 1',
                 [
                     ':o' => $orderId,
                     ':u' => (string)$this->user['id'],
@@ -317,45 +356,23 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
         return [$report, $sbvView];
     }
 
-    private function resolveInvoice(array $report, string $orderId): ?array
+    private function resolveInvoice(array $report, string $operation, string $target, array $result): ?array
     {
-
-        $rawInvoiceField = (string)($report['id_invoice'] ?? '');
-        $candidateUsernames = [];
-
-
-        if ($rawInvoiceField !== '') {
-            if (strpos($rawInvoiceField, '|') !== false) {
-                $parts = explode('|', $rawInvoiceField, 2);
-                if (isset($parts[1]) && $parts[1] !== '') {
-                    $target = $parts[1];
-                    if (strpos($target, '%') !== false) {
-                        $target = explode('%', $target, 2)[0];
-                    }
-                    if ($target !== '') {
-                        $candidateUsernames[] = $target;
-                    }
-                }
-            }
-
-            $candidateUsernames[] = $rawInvoiceField;
-        }
-
-
-        foreach ($candidateUsernames as $username) {
-            $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
-                'SELECT * FROM invoice WHERE id_user = :u AND username = :n LIMIT 1',
-                [':u' => $this->user['id'], ':n' => $username]
+        $pdo = \Faoxima\Api\Runtime\Db::pdo();
+        $username = explode('%', $target, 2)[0];
+        $owner = (string) $this->user['id'];
+        $checkout = \Faoxima\Orders\Checkout\Settlement::findForReport($pdo, $report);
+        $reference = \Faoxima\Orders\Checkout\Checkout::meta($checkout);
+        $reference = $result + $reference;
+        if ($operation === 'getconfigafterpay') {
+            return \Faoxima\Services\Subscriptions\SubscriptionInvoice::find(
+                $pdo, $owner, (string) ($result['username'] ?? $username), $reference['invoice_id'] ?? null
             );
-            if ($invoice !== null) return $invoice;
         }
-
-
-        $invoice = \Faoxima\Api\Runtime\Db::fetchOne(
-            'SELECT * FROM invoice WHERE id_user = :u AND id_invoice = :i LIMIT 1',
-            [':u' => $this->user['id'], ':i' => $orderId]
+        return \Faoxima\Services\Subscriptions\SubscriptionInvoice::forPayment(
+            $pdo, $owner, $username, $reference,
+            \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentTime((string) ($report['time'] ?? ''))
         );
-        return $invoice;
     }
 
 

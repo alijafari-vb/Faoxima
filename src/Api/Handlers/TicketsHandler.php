@@ -343,11 +343,6 @@ final class TicketsHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
         $replyToId = \Faoxima\Api\Runtime\Input::int($this->data, 'reply_to_id');
-        if ($replyToId > 0) {
-            $replyTarget = \Faoxima\Api\Runtime\Db::fetchOne("SELECT id FROM support_message WHERE id = :id AND Tracking = :t", [':id' => $replyToId, ':t' => $T]);
-            if ($replyTarget === null) $replyToId = 0;
-        }
-
         $idsupport = (string)($tk['idsupport'] ?? '');
         $mediaArr = [];
         $uploadTarget = '';
@@ -358,14 +353,10 @@ final class TicketsHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
         $body = trim($text . $this->mediaTokens($mediaArr));
-        $time = date('Y/m/d H:i:s');
-
-        \Faoxima\Api\Runtime\Db::execute(
-            "INSERT IGNORE INTO support_message (Tracking,idsupport,iduser,name_departman,text,result,time,status,reply_to_id)
-             VALUES (:t,:s,:u,:n,:x,'user',:tm,'Customerresponse',:r)",
-            [':t' => $T, ':s' => $idsupport, ':u' => $uid, ':n' => (string)$tk['name_departman'], ':x' => $body, ':tm' => $time, ':r' => $replyToId > 0 ? $replyToId : null]
-        );
-        \Faoxima\Core\Database\Db::update('support_message', 'status', 'Customerresponse', 'Tracking', $T);
+        $outcome = \Faoxima\Telegram\Support\TicketReplies::record(\Faoxima\Api\Runtime\Db::pdo(), $T, $uid, $body, $replyToId);
+        if ($outcome !== 'recorded') {
+            \Faoxima\Api\Runtime\Response::fail(409, 'امکان پاسخ به این تیکت وجود ندارد. وضعیت تیکت را به‌روز کنید.');
+        }
 
         $report = "💬 پاسخ جدید کاربر در تیکت (مینی‌اپ)\n\nکاربر : <a href=\"tg://user?id=$uid\">$uid</a>\nدپارتمان : " . (string)$tk['name_departman'] . "\nکد پیگیری : <code>$T</code>\nزمان : " . jdate('Y/m/d H:i:s') . "\n\nمتن : " . $text;
         $this->notifyAdmins($idsupport, $report, $mediaArr, $uploadTarget, $T);

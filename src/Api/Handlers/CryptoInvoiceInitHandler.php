@@ -82,7 +82,6 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
             $ck = $this->validateCheckoutForPayment($ck, 'crypto_' . strtolower($currency));
         }
 
-        \Faoxima\Core\Database\Db::update('user', 'Processing_value', $amount, 'id', $this->user['id']);
         $this->user['Processing_value'] = $amount;
 
         $pendingActionMap = [
@@ -101,21 +100,15 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
             if ($unpaidExists === 0) {
                 \Faoxima\Api\Runtime\Response::fail(404, '❌ فاکتور خرید ناتمامی برای این نام کاربری پیدا نشد.');
             }
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_one', $purchaseUser, 'id', $this->user['id']);
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow', 'getconfigafterpay', 'id', $this->user['id']);
             $this->user['Processing_value_one'] = $purchaseUser;
             $this->user['Processing_value_tow'] = 'getconfigafterpay';
             $invoiceMeta = 'getconfigafterpay|' . $purchaseUser;
         } elseif ($pendingKind !== '' && isset($pendingActionMap[$pendingKind]) && $pendingOne !== '') {
             $action = $pendingActionMap[$pendingKind];
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_one', $pendingOne, 'id', $this->user['id']);
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow', $action, 'id', $this->user['id']);
             $this->user['Processing_value_one'] = $pendingOne;
             $this->user['Processing_value_tow'] = $action;
             $invoiceMeta = $action . '|' . $pendingOne;
         } else {
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_one', '', 'id', $this->user['id']);
-            \Faoxima\Core\Database\Db::update('user', 'Processing_value_tow', '', 'id', $this->user['id']);
             $this->user['Processing_value_one'] = '';
             $this->user['Processing_value_tow'] = '';
         }

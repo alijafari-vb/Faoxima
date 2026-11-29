@@ -236,6 +236,10 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $walletState = is_callable([\Faoxima\Orders\Checkout\Checkout::class, 'available']) ? \Faoxima\Orders\Checkout\Checkout::available(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id']) : ['balance' => (int) $this->user['Balance'], 'available' => (int) $this->user['Balance']];
         $shortfall = (float)$product['price_product'] - (float)$walletState['available'];
+        if ($shortfall > 0 && ($this->user['agent'] ?? '') === 'n2'
+            && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($this->user, (float) $walletState['balance'], (float) $product['price_product'])) {
+            \Faoxima\Api\Runtime\Response::fail(403, 'سقف اعتبار نمایندگی برای این خرید کافی نیست.');
+        }
         if ($shortfall > 0.0 && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit(
             $this->user, (float) $walletState['balance'], (float) $product['price_product']
         )) {
@@ -287,7 +291,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
             \Faoxima\Orders\Pricing\ExchangePricing::fxStoreInvoiceSnapshot($orderId, $fxSnapshot);
 
-            $opened = $this->openCheckout('getconfigafterpay', 'getconfigafterpay|' . $usernameAc, (string) $usernameAc, (int) round((float) $product['price_product']), ['order_id' => $orderId]);
+            $opened = $this->openCheckout('getconfigafterpay', 'getconfigafterpay|' . $usernameAc, (string) $usernameAc, (int) round((float) $product['price_product']), ['order_id' => $orderId, 'invoice_id' => $orderId, 'invoice_panel' => $panel['name_panel']]);
             $amountDue = (int) $opened['checkout']['external_amount'];
 
             \Faoxima\Api\Runtime\Logger::debug('Direct-buy initiated', [
@@ -315,7 +319,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'order_id'         => $orderId,
                 'product'          => [
                     'name'       => (string)$product['name_product'],
-                    'traffic_gb' => (int)$product['Volume_constraint'],
+                    'traffic_gb' => (float)$product['Volume_constraint'],
                     'time_days'  => $serviceTime,
                 ],
                 'panel'            => [
@@ -548,7 +552,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $createPayload = [
             'expire'     => $expireTs,
-            'data_limit' => (int)$product['Volume_constraint'] * pow(1024, 3),
+            'data_limit' => (int) round(\Faoxima\Core\Support\Formatting::rxVolumeToBytes($product['Volume_constraint'], 'GB')),
             'from_id'    => $this->user['id'],
             'username'   => $this->user['username'] ?? '',
             'type'       => 'buy',
@@ -668,7 +672,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
         $template = str_replace('{location}', $panel['name_panel'] ?? '', $template);
 
         $displayDays   = $serviceTime === 0 ? ($textbotlang['users']['stateus']['Unlimited'] ?? '∞') : $serviceTime;
-        $displayVolume = (int)$product['Volume_constraint'] === 0 ? ($textbotlang['users']['stateus']['Unlimited'] ?? '∞') : $product['Volume_constraint'];
+        $displayVolume = (float)$product['Volume_constraint'] === 0.0 ? ($textbotlang['users']['stateus']['Unlimited'] ?? '∞') : $product['Volume_constraint'];
         $template = str_replace('{day}', (string)$displayDays, $template);
         $template = str_replace('{volume}', (string)$displayVolume, $template);
 
@@ -787,7 +791,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
             'amount'   => $product['price_product'],
         ]);
 
-        $totalBytes = (int)$product['Volume_constraint'] * (int) pow(1024, 3);
+        $totalBytes = (int) round(\Faoxima\Core\Support\Formatting::rxVolumeToBytes($product['Volume_constraint'], 'GB'));
         $serviceTimeInt = (int)$serviceTime;
         $configsArr = array_values(array_filter(array_map(static function ($c) {
             return is_string($c) ? $c : '';
@@ -833,7 +837,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'panel_type'        => (string)($panel['type'] ?? ''),
                 'service_time_days' => $serviceTimeInt,
                 'days_left'         => $serviceTimeInt,
-                'volume_gb'         => (int)$product['Volume_constraint'],
+                'volume_gb'         => (float)$product['Volume_constraint'],
                 'used_bytes'        => 0,
                 'total_bytes'       => $totalBytes,
                 'unlimited_volume'  => $totalBytes === 0,
@@ -908,7 +912,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
 
-        $totalBytes = (int)$product['Volume_constraint'] * (int) pow(1024, 3);
+        $totalBytes = (int) round(\Faoxima\Core\Support\Formatting::rxVolumeToBytes($product['Volume_constraint'], 'GB'));
         $params = [
             'config_name'    => $usernameAc,
             'bot_username'   => $botUsername,

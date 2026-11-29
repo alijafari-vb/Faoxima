@@ -2,6 +2,7 @@
 
 namespace Faoxima\Services\Fulfillment;
 
+use Faoxima\Admin\Reporting\Statistics;
 use PDO;
 use Throwable;
 use RuntimeException;
@@ -127,8 +128,19 @@ final class Purchase
 
     public static function finishWalletInvoice(PDO $pdo, string $userId, string $invoice, string $status): bool
     {
-        $statement = $pdo->prepare("UPDATE invoice SET Status = ? WHERE id_invoice = ? AND id_user = ? AND Status = 'processing'");
-        return $statement->execute([$status, $invoice, $userId]) && $statement->rowCount() === 1;
+        if ($status === 'active') {
+            Statistics::rx_stats_ensure_sales_history($pdo);
+        }
+        return \Faoxima\Payments\Fulfillment\Store::tx($pdo, static function (PDO $pdo) use ($userId, $invoice, $status) {
+            $statement = $pdo->prepare("UPDATE invoice SET Status = ? WHERE id_invoice = ? AND id_user = ? AND Status = 'processing'");
+            if (!$statement->execute([$status, $invoice, $userId]) || $statement->rowCount() !== 1) {
+                return false;
+            }
+            if ($status === 'active') {
+                Statistics::snapshotPurchase($pdo, $invoice);
+            }
+            return true;
+        });
     }
 
     public static function persistProvisionedUserInfo(PDO $pdo, string $invoice, array $remote, bool $replace = false): bool
@@ -389,6 +401,7 @@ final class Purchase
 
     private static function activateRecoveredWalletInvoice(PDO $pdo, string $user, string $invoice, string $panel, string $oldName, string $name): bool
     {
+        Statistics::rx_stats_ensure_sales_history($pdo);
         return \Faoxima\Payments\Fulfillment\Store::tx($pdo, static function (PDO $pdo) use ($user, $invoice, $panel, $oldName, $name) {
             $complete = $pdo->prepare("UPDATE invoice SET Status = 'active', username = ?
                 WHERE id_invoice = ? AND id_user = ? AND username = ? AND Service_location = ?
@@ -396,6 +409,7 @@ final class Purchase
             if (!$complete->execute([$name, $invoice, $user, $oldName, $panel]) || $complete->rowCount() !== 1) {
                 return false;
             }
+            Statistics::snapshotPurchase($pdo, $invoice);
             $exists = $pdo->prepare("SELECT 1 FROM service_other WHERE id_user = ? AND value = ? AND type = 'wallet_purchase_effect' LIMIT 1");
             $exists->execute([$user, $invoice]);
             if ($exists->fetchColumn() === false) {
@@ -437,17 +451,25 @@ final class Purchase
         $get_invoice = false;
         $__invLookupError = false;
         if ($__invUsername !== '' && $__invOwner !== '') {
+            $reference = \Faoxima\Orders\Checkout\Checkout::meta($rxCk);
+            $invoiceId = (string) ($reference['invoice_id'] ?? $reference['order_id'] ?? '');
+            $scope = "id_user = ? AND BINARY username = ? AND Status IN ('unpaid', 'Unpaid')";
+            $parameters = [$__invOwner, $__invUsername];
+            if ($invoiceId !== '') {
+                $scope .= ' AND BINARY id_invoice = ?';
+                $parameters[] = $invoiceId;
+            }
             try {
-                $stmt = $pdo->prepare("SELECT * FROM invoice WHERE username = :u AND id_user = :uid AND Status IN ('unpaid', 'Unpaid') ORDER BY id_invoice DESC LIMIT 1");
-                $stmt->execute([':u' => $__invUsername, ':uid' => $__invOwner]);
-                $get_invoice = $stmt->fetch(PDO::FETCH_ASSOC);
-            } catch (Throwable $__e) { $get_invoice = false; $__invLookupError = true; }
-            if (!$get_invoice) {
-                try {
-                    $stmt = $pdo->prepare("SELECT * FROM invoice WHERE LOWER(username) = LOWER(:u) AND id_user = :uid AND Status IN ('unpaid', 'Unpaid') ORDER BY id_invoice DESC LIMIT 1");
-                    $stmt->execute([':u' => $__invUsername, ':uid' => $__invOwner]);
-                    $get_invoice = $stmt->fetch(PDO::FETCH_ASSOC);
-                } catch (Throwable $__e) { $get_invoice = false; $__invLookupError = true; }
+                $stmt = $pdo->prepare("SELECT * FROM invoice WHERE $scope LIMIT 2");
+                $stmt->execute($parameters);
+                $invoices = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                if (count($invoices) > 1 || ($invoiceId !== '' && count($invoices) !== 1)
+                    || (!empty($reference['invoice_panel']) && $invoices[0]['Service_location'] !== $reference['invoice_panel'])) {
+                    return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'purchase_subscription_unresolved');
+                }
+                $get_invoice = $invoices[0] ?? false;
+            } catch (Throwable $__e) {
+                $__invLookupError = true;
             }
         }
         // اگه با هیچ روشی پیدا نشد، قبل از اینکه به refund برسیم به ادمین گزارش بدیم و مستقیم برگردیم
@@ -568,7 +590,7 @@ final class Purchase
         }
         $datac = array(
             'expire' => $timestamp,
-            'data_limit' => $get_invoice['Volume'] * pow(1024, 3),
+            'data_limit' => (int) round(\Faoxima\Core\Support\Formatting::rxVolumeToBytes($get_invoice['Volume'], 'GB')),
             'id_invoice' => (string) $get_invoice['id_invoice'],
             'from_id' => $Balance_id['id'],
             'username' => $Balance_id['username'],
@@ -738,8 +760,10 @@ final class Purchase
         $activateInvoice = array_key_exists('invalidated_at', $get_invoice)
             ? "UPDATE invoice SET Status = 'active', invalidated_at = NULL WHERE id_invoice = ?"
             : "UPDATE invoice SET Status = 'active' WHERE id_invoice = ?";
+        Statistics::rx_stats_ensure_sales_history($pdo);
         $rxStatements[] = [$activateInvoice, [$get_invoice['id_invoice']]];
-        $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete($pdo, $order_id, $rxToken, ['username' => (string) $dataoutput['username'], 'renamed_from' => $dataoutput['renamed_from'] ?? null], $rxStatements);
+        $rxStatements[] = Statistics::snapshotStatement((string) $get_invoice['id_invoice']);
+        $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete($pdo, $order_id, $rxToken, ['invoice_id' => (string) $get_invoice['id_invoice'], 'username' => (string) $dataoutput['username'], 'renamed_from' => $dataoutput['renamed_from'] ?? null], $rxStatements);
         if ($rxCompletion !== 'completed') {
             return \Faoxima\Payments\Fulfillment\Settlement::completionOutcome($pdo, $order_id, $rxToken, $rxCompletion);
         }
