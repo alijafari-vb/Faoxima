@@ -5,10 +5,7 @@ use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\Pagination;
-use Faoxima\Admin\Web\Support\SearchFilter;
-use Faoxima\Services\Subscriptions\PlanLabel;
 use Faoxima\Services\Subscriptions\ServiceSearch;
-use Faoxima\Services\Subscriptions\SubscriptionTable;
 
 require_once __DIR__ . '/../src/bootstrap.php';
 Csrf::fx_session_start();
@@ -35,12 +32,18 @@ $statusLabels = SubscriptionsPage::statuses();
 $pageNumber = max(1, (int) $input($_GET, 'p'));
 $isPost = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
 $action = $isPost ? $input($_POST, 'action') : '';
-$owner = ServiceSearch::numericId($input($_GET, 'owner')) ?? '';
-$status = $input($_GET, 'status');
-$status = isset($statusLabels[$status]) ? $status : '';
-$location = $input($_GET, 'panel');
+$filterInput = $action === 'service_lookup' ? $_POST : $_GET;
+$owner = ServiceSearch::numericId($input($filterInput, 'owner')) ?? '';
+$status = SubscriptionsPage::normalizeStatus($input($filterInput, 'status'));
+$location = $input($filterInput, 'panel');
 $location = strlen($location) <= 200 ? $location : '';
-$filters = ['owner' => $owner, 'status' => $status, 'panel' => $location];
+$online = $input($filterInput, 'online') === '1';
+$sort = $input($filterInput, 'sort');
+$sort = isset(SubscriptionsPage::SORTS[$sort]) ? $sort : 'recent:d';
+if ($online && !in_array($status, ['', 'active', 'sendedwarn'], true)) {
+    $status = '';
+}
+$filters = ['owner' => $owner, 'status' => $status, 'panel' => $location, 'online' => $online ? '1' : '', 'sort' => $sort === 'recent:d' ? '' : $sort];
 $notices = [];
 if ($isPost && $action === 'service_lookup') {
     $query = $input($_POST, 'q');
@@ -54,10 +57,9 @@ if ($isPost && $action === 'service_lookup') {
         $filters['lookup'] = $key;
     } elseif ($query !== '') {
         $filters['q'] = $query;
+    } elseif (($lookup = $input($_POST, 'lookup')) !== '') {
+        $filters['lookup'] = $lookup;
     }
-    $filters['status'] = isset($statusLabels[$input($_POST, 'status')]) ? $input($_POST, 'status') : '';
-    $filters['owner'] = ServiceSearch::numericId($input($_POST, 'owner')) ?? '';
-    $filters['panel'] = strlen($input($_POST, 'panel')) <= 200 ? $input($_POST, 'panel') : '';
     header('Location: ' . $url($filters), true, 303);
     exit;
 }
@@ -113,12 +115,12 @@ if ($invoice !== null) {
     require_once __DIR__ . '/../panels.php';
     $provider = new ManagePanel();
     $panel = SubscriptionsPage::panel($invoice);
-    $sessionKey = 'fx_subscription_preview';
+    $sessionKey = 'fx_subscription_previews';
     if ($action === 'confirm' || $action === 'cancel') {
-        $saved = $_SESSION[$sessionKey] ?? [];
         $token = $input($_POST, 'preview');
-        if ($token !== '' && hash_equals($saved['token'] ?? '', $token)) {
-            unset($_SESSION[$sessionKey]);
+        $saved = $_SESSION[$sessionKey][$token] ?? [];
+        if ($token !== '' && ($saved['identity']['id'] ?? '') === $id && ($saved['admin'] ?? '') === $adminId) {
+            unset($_SESSION[$sessionKey][$token]);
             if ($action === 'cancel') {
                 header('Location: ' . $detailUrl, true, 303);
                 exit;
@@ -145,7 +147,6 @@ if ($invoice !== null) {
         unset($_SESSION['fx_subscription_feedback']);
     }
     if ($action === 'preview') {
-        unset($_SESSION[$sessionKey]);
         $selectedAction = $input($_POST, 'operation');
         $amount = $input($_POST, 'amount');
         $reason = $input($_POST, 'reason');
@@ -154,16 +155,25 @@ if ($invoice !== null) {
             $notices['error'] = $preview['error'];
             $preview = null;
         } else {
-            $_SESSION[$sessionKey] = $preview;
+            $previews = array_filter($_SESSION[$sessionKey] ?? [], static fn (array $entry): bool => $entry['expires_at'] > time());
+            $previews[$preview['token']] = $preview;
+            $_SESSION[$sessionKey] = array_slice($previews, -8, null, true);
         }
     }
 } elseif ($id === '') {
-    $listing = $searchValid ? SubscriptionsPage::listing($pdo, $owner, $search, $status, $location, $pageNumber)
-        : ['rows' => [], 'page' => 1, 'pages' => 1, 'total' => 0];
+    $listing = $searchValid ? SubscriptionsPage::listing($pdo, $owner, $search, $status, $location, $pageNumber, sort: $sort, online: $online)
+        : ['rows' => [], 'page' => 1, 'pages' => 1, 'total' => 0, 'unavailable' => 0];
     $panels = $pdo->query('SELECT DISTINCT name_panel FROM marzban_panel ORDER BY name_panel')->fetchAll(PDO::FETCH_COLUMN);
 }
 
 $date = static fn (int $time): string => $time > 0 ? jdate('Y/m/d H:i', $time) : '—';
+$subscriptionNum = static fn (int|string $number): string => Pagination::fx_persian_num($number);
+$statusTone = static fn (string $state): string => match ($state) {
+    'active' => 'good',
+    'sendedwarn', 'send_on_hold', 'on_hold' => 'warn',
+    'expired', 'end_of_time', 'limited', 'end_of_volume', 'disabledn', 'missing', 'unavailable' => 'danger',
+    default => 'neutral',
+};
 $liveLabels = ['active' => 'فعال', 'limited' => 'اتمام حجم', 'expired' => 'اتمام زمان', 'disabled' => 'غیرفعال',
     'on_hold' => 'در انتظار اولین اتصال', 'credit_suspended' => 'تعلیق اعتبار پنل'];
 $operationLabels = [
@@ -174,7 +184,7 @@ $operationLabels = [
     'pending' => 'در انتظار', 'waiting' => 'در انتظار شرط اجرا', 'retry' => 'در انتظار تلاش مجدد',
     'blocked' => 'متوقف', 'cancelled' => 'لغوشده', 'applied' => 'اعمال‌شده',
 ];
-$traffic = static fn (int $bytes): string => $bytes === 0 ? 'نامحدود' : SubscriptionTable::formatTraffic($bytes);
+$traffic = static fn (int $bytes): string => $bytes === 0 ? 'نامحدود' : \Faoxima\Services\Subscriptions\SubscriptionTable::formatTraffic($bytes);
 $expiry = static function (int $time, ?int $duration = null, bool $pending = false) use ($date): string {
     if ($pending) {
         return $duration > 0 ? 'از نخستین اتصال، ' . (string) round($duration / 86400, 2) . ' روز' : 'از نخستین اتصال';
@@ -189,130 +199,57 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
-    <link rel="stylesheet" href="css/subscriptions.css?v=1">
+    <link rel="stylesheet" href="css/subscriptions.css?v=2">
     <script src="js/theme.js?v=dark62" defer></script>
-    <script src="js/subscriptions.js?v=1" defer></script>
+    <script src="js/subscriptions.js?v=2" defer></script>
 </head>
 <body>
 <section id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <section id="main-content">
 <div class="wrapper fx-subscription-admin">
-    <div class="page-head">
-        <div>
-            <h1 class="page-head__title"><?= Icons::icon('list', 'svg-icon svg-lg') ?> <?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></h1>
-            <?php if ($id !== ''): ?>
-                <div class="page-head__sub"><a class="text-link" href="<?= $subscriptionEscape($listUrl) ?>">بازگشت به فهرست اشتراک‌ها</a></div>
-            <?php elseif ($owner !== ''): ?>
-                <div class="page-head__sub"><a class="text-link" href="user.php?id=<?= $subscriptionEscape($owner) ?>">بازگشت به پروفایل <bdi><?= $subscriptionEscape($owner) ?></bdi></a></div>
+    <?php if ($id === ''): ?>
+        <div class="subscription-heading">
+            <div class="subscription-heading__identity">
+                <span class="subscription-icon"><?= Icons::icon('list') ?></span>
+                <div>
+                    <h1><?= $owner === '' ? 'مدیریت اشتراک‌ها' : 'اشتراک‌های کاربر' ?></h1>
+                    <?php if ($owner !== ''): ?>
+                        <a class="text-link" href="user.php?id=<?= $subscriptionEscape($owner) ?>">پروفایل کاربر <bdi><?= $subscriptionEscape($owner) ?></bdi></a>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php if ($owner !== ''): ?><a class="btn btn-outline" href="subscriptions.php">فهرست همهٔ کاربران</a><?php endif; ?>
+        </div>
+    <?php else: ?>
+        <nav class="subscription-crumb" aria-label="مسیر صفحه">
+            <a href="<?= $subscriptionEscape($listUrl) ?>"><?= Icons::icon('arrow-right') ?> بازگشت به <?= $online ? 'اشتراک‌های آنلاین' : 'فهرست اشتراک‌ها' ?></a>
+        </nav>
+        <div class="subscription-heading">
+            <div class="subscription-heading__identity">
+                <span class="subscription-icon"><?= Icons::icon('package') ?></span>
+                <div><span class="subscription-eyebrow">جزئیات اشتراک</span>
+                    <h1><bdi><?= $subscriptionEscape($invoice['username'] ?? $id) ?></bdi></h1>
+                </div>
+            </div>
+            <?php if ($invoice !== null): ?>
+                <div class="subscription-buttons">
+                    <a class="btn btn-outline" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><?= Icons::icon('user') ?> مدیریت کاربر</a>
+                    <a class="btn btn-outline subscription-refresh" href="<?= $subscriptionEscape($detailUrl) ?>"><?= Icons::icon('refresh') ?> بررسی دوباره</a>
+                    <?php if ($actions !== []): ?><a class="btn btn-primary" href="#subscription-operations"><?= Icons::icon('sliders') ?> عملیات اشتراک</a><?php endif; ?>
+                </div>
             <?php endif; ?>
         </div>
-        <?php if ($invoice !== null): ?>
-            <a class="btn btn-outline" href="user.php?id=<?= $subscriptionEscape($invoice['id_user']) ?>">مدیریت کاربر</a>
-        <?php elseif ($owner !== '' && $id === ''): ?>
-            <a class="btn btn-outline" href="subscriptions.php">همهٔ اشتراک‌ها</a>
-        <?php endif; ?>
-    </div>
+    <?php endif; ?>
 
     <?php foreach ($notices as $kind => $message): ?>
         <div class="alert alert-<?= $kind === 'success' ? 'success' : ($kind === 'error' ? 'danger' : 'info') ?>" role="status"><?= $subscriptionEscape($message) ?></div>
     <?php endforeach; ?>
 
     <?php if ($id === ''): ?>
-        <?= SearchFilter::fx_search_ui('subscriptions.php', $query, $filters, 'نام اشتراک، شناسه یا لینک اشتراک', 'q', true) ?>
-        <details class="subscription-search-help">
-            <summary>روش‌های جست‌وجو</summary>
-            <p>برای حساب تلگرام از <bdi>@example</bdi> یا <bdi>tg:123456</bdi> و برای شمارهٔ سفارش از <bdi>order:AB123</bdi> استفاده کنید.</p>
-        </details>
-        <form class="subscription-filters" method="get" action="subscriptions.php">
-            <?php foreach (array_intersect_key($filters, array_flip(['owner', 'q', 'lookup'])) as $name => $value): ?>
-                <?php if ($value !== ''): ?><input type="hidden" name="<?= $subscriptionEscape($name) ?>" value="<?= $subscriptionEscape($value) ?>"><?php endif; ?>
-            <?php endforeach; ?>
-            <label>وضعیت
-                <select name="status" class="form-control">
-                    <option value="">همه</option>
-                    <?php foreach ($statusLabels as $value => $label): ?>
-                        <option value="<?= $subscriptionEscape($value) ?>" <?= $status === $value ? 'selected' : '' ?>><?= $subscriptionEscape($label) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <label>موقعیت
-                <select name="panel" class="form-control">
-                    <option value="">همه</option>
-                    <?php foreach ($panels as $name): ?>
-                        <option value="<?= $subscriptionEscape($name) ?>" <?= $name === $location ? 'selected' : '' ?>><?= $subscriptionEscape($name) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <button class="btn btn-outline" type="submit">اعمال فیلتر</button>
-        </form>
-        <div class="card">
-            <div class="card__head"><h2 class="card__title">فهرست اشتراک‌ها</h2></div>
-            <?php if ($listing['rows'] === []): ?>
-                <p class="subscription-empty"><?= $searchValid ? 'اشتراکی با این مشخصات پیدا نشد.' : 'برای دیدن نتیجه دوباره جست‌وجو کنید.' ?></p>
-            <?php else: ?>
-                <div class="table-wrap">
-                    <table class="app-table">
-                        <thead><tr><th>نام اشتراک</th><th>شناسهٔ اشتراک</th><th>کاربر تلگرام</th><th>شماره سفارش</th><th>موقعیت</th><th>وضعیت ثبت‌شده</th></tr></thead>
-                        <tbody>
-                        <?php foreach ($listing['rows'] as $row): ?>
-                            <tr>
-                                <td><a class="text-link" href="<?= $subscriptionEscape($url($filters + ['id' => $row['id_invoice'], 'p' => $listing['page']])) ?>"><bdi><?= $subscriptionEscape($row['username']) ?></bdi></a></td>
-                                <td><bdi><?= $subscriptionEscape($row['panel_user_id'] ?? ServiceSearch::cachedPanelUserId($row) ?? '—') ?></bdi></td>
-                                <td><a class="text-link" href="user.php?id=<?= $subscriptionEscape(rawurlencode($row['id_user'])) ?>"><bdi><?= $subscriptionEscape(ServiceSearch::telegramUsername($row['owner_username'] ?? '') !== null ? '@' . $row['owner_username'] : $row['id_user']) ?></bdi></a></td>
-                                <td><bdi><?= $subscriptionEscape($row['id_invoice']) ?></bdi></td>
-                                <td><?= $subscriptionEscape($row['Service_location']) ?></td>
-                                <td><span class="badge <?= $row['Status'] === 'active' ? 'badge-success' : 'badge-info' ?>"><?= $subscriptionEscape($statusLabels[$row['Status']] ?? 'نامشخص') ?></span></td>
-                            </tr>
-                        <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </div>
-        <?= Pagination::fx_pager_html($listing['page'], $listing['pages'], $listing['total'], count($listing['rows']), 'subscriptions.php', $filters) ?>
+        <?php require __DIR__ . '/lib/subscriptions/list.php'; ?>
     <?php elseif ($invoice !== null): ?>
-        <div class="subscription-grid">
-            <article class="card">
-                <div class="card__head"><h2 class="card__title">اطلاعات اشتراک</h2></div>
-                <dl class="subscription-data">
-                    <div><dt>نام اشتراک</dt><dd><bdi><?= $subscriptionEscape($invoice['username']) ?></bdi></dd></div>
-                    <div><dt>شناسهٔ اشتراک</dt><dd><bdi><?= $subscriptionEscape(($snapshot['state'] === 'live' ? ServiceSearch::detailPanelUserId($pdo, $invoice, $snapshot['panel_user_id']) : ServiceSearch::cachedPanelUserId($invoice)) ?? '—') ?></bdi></dd></div>
-                    <div><dt>شماره سفارش</dt><dd><a class="text-link" href="invoice.php?q=<?= $subscriptionEscape(rawurlencode('order:' . $id)) ?>"><bdi><?= $subscriptionEscape($id) ?></bdi></a></dd></div>
-                    <div><dt>شناسهٔ تلگرام کاربر</dt><dd><a class="text-link" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><bdi><?= $subscriptionEscape($invoice['id_user']) ?></bdi></a></dd></div>
-                    <div><dt>موقعیت</dt><dd><?= $subscriptionEscape($invoice['Service_location']) ?></dd></div>
-                    <div><dt>نام پلن</dt><dd><?= PlanLabel::escapedDisplay($invoice) ?></dd></div>
-                    <div><dt>وضعیت ثبت‌شده</dt><dd><?= $subscriptionEscape($statusLabels[$invoice['Status']] ?? 'نامشخص') ?></dd></div>
-                </dl>
-            </article>
-            <article class="card">
-                <div class="card__head"><h2 class="card__title">وضعیت زندهٔ پنل</h2></div>
-                <?php if ($snapshot['state'] === 'live'): ?>
-                    <?php $onlineAt = ctype_digit($snapshot['online_at']) ? (int) $snapshot['online_at'] : (int) strtotime($snapshot['online_at']); ?>
-                    <dl class="subscription-data">
-                        <div><dt>وضعیت</dt><dd><?= $subscriptionEscape($liveLabels[$snapshot['status']] ?? 'نامشخص') ?></dd></div>
-                        <div><dt>حجم کل</dt><dd><bdi><?= $subscriptionEscape($traffic($snapshot['data_limit'])) ?></bdi></dd></div>
-                        <div><dt>حجم مصرف‌شده</dt><dd><bdi><?= $subscriptionEscape(SubscriptionTable::formatTraffic($snapshot['used_traffic'])) ?></bdi></dd></div>
-                        <div><dt>حجم باقی‌مانده</dt><dd><bdi><?= $subscriptionEscape($snapshot['data_limit'] === 0 ? 'نامحدود' : SubscriptionTable::formatTraffic(max(0, $snapshot['data_limit'] - $snapshot['used_traffic']))) ?></bdi></dd></div>
-                        <div><dt>انقضا</dt><dd><?= $subscriptionEscape($expiry($snapshot['expire'], $snapshot['pending_duration'], $snapshot['pending'])) ?></dd></div>
-                        <div><dt>آخرین اتصال</dt><dd><bdi><?= $subscriptionEscape($date($onlineAt)) ?></bdi></dd></div>
-                        <div><dt>آخرین بررسی</dt><dd><bdi><?= $subscriptionEscape($date($snapshot['checked_at'])) ?></bdi></dd></div>
-                    </dl>
-                    <?php if ($snapshot['link'] !== ''): ?>
-                        <label class="subscription-link">لینک اشتراک
-                            <span><input id="subscription-url" class="form-control" type="text" dir="ltr" readonly value="<?= $subscriptionEscape($snapshot['link']) ?>"><button type="button" class="btn btn-outline" data-copy-subscription>کپی</button></span>
-                        </label>
-                    <?php endif; ?>
-                <?php else: ?>
-                    <p class="subscription-empty"><?= $subscriptionEscape(match ($snapshot['state']) {
-                        'missing' => 'پنل در دسترس است، اما این اشتراک را پیدا نکرد.',
-                        'ambiguous' => 'بیش از یک سفارش به همین نام در این پنل متصل است. هویت اشتراک باید بررسی شود.',
-                        'unsupported' => 'این نوع اشتراک جزئیات زنده در پنل وب ندارد.',
-                        default => 'وضعیت زنده از پنل دریافت نشد. اتصال پنل را بررسی کنید.',
-                    }) ?></p>
-                <?php endif; ?>
-            </article>
-        </div>
+        <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
         <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
         <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
     <?php endif; ?>

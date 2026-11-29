@@ -398,10 +398,13 @@ final class ServiceSearch
     }
 
     /** Match reported online accounts by both panel and username. */
-    public static function onlineScope(PDO $pdo): array
+    public static function onlineScope(PDO $pdo, string $scope = '1=1', array $params = []): array
     {
-        $panels = $pdo->query("SELECT * FROM marzban_panel WHERE name_panel IN (
-            SELECT Service_location FROM invoice WHERE Status IN ('active', 'sendedwarn'))")->fetchAll(PDO::FETCH_ASSOC);
+        $select = $pdo->prepare("SELECT * FROM marzban_panel WHERE CONVERT(name_panel USING utf8mb4) COLLATE utf8mb4_unicode_ci IN (
+            SELECT CONVERT(Service_location USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            FROM invoice WHERE Status IN ('active', 'sendedwarn') AND ($scope))");
+        $select->execute($params);
+        $panels = $select->fetchAll(PDO::FETCH_ASSOC);
         $conditions = [];
         $params = [];
         $unavailable = 0;
@@ -440,7 +443,7 @@ final class ServiceSearch
         return array_values(array_filter($users, 'is_string'));
     }
 
-    public static function invoicePage(PDO $pdo, string $scope, array $params, int $limit, int $offset, ?string $sort = null, bool $ascending = false, string $columns = '*', bool $liveUsage = true): array
+    public static function invoicePage(PDO $pdo, string $scope, array $params, int $limit, int $offset, ?string $sort = null, bool $ascending = false, string $columns = '*', bool $liveUsage = true, bool $enrichPage = true): array
     {
         $sqlOrder = 'time_sell DESC, id_invoice DESC';
         if ($sort === 'username') {
@@ -455,7 +458,7 @@ final class ServiceSearch
         $pagination = $sortInPhp ? '' : 'LIMIT :limit OFFSET :offset';
         $stmt = $pdo->prepare("SELECT {$columns} FROM invoice WHERE {$scope} ORDER BY {$sqlOrder} {$pagination}");
         foreach ($params as $key => $value) {
-            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+            $stmt->bindValue($key, $value, $value === null ? PDO::PARAM_NULL : (is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR));
         }
         if (!$sortInPhp) {
             $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
@@ -480,7 +483,7 @@ final class ServiceSearch
                 $rows = array_slice($rows, $offset, $limit);
             }
         }
-        return $liveUsage || $sort === 'panel_user_id' ? $rows : self::addPanelIds($pdo, $rows);
+        return !$enrichPage || $liveUsage || $sort === 'panel_user_id' ? $rows : self::addPanelIds($pdo, $rows);
     }
 
     private static function cachedSortExpression(string $sort): string

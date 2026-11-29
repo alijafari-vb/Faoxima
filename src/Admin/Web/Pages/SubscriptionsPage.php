@@ -16,6 +16,19 @@ use Throwable;
 
 final class SubscriptionsPage
 {
+    public const SORTS = [
+        'recent:d' => 'جدیدترین',
+        'username:a' => 'نام اشتراک',
+        'days_remaining:a' => 'روز کمتر',
+        'days_remaining:d' => 'روز بیشتر',
+        'remaining_bytes:a' => 'حجم کمتر',
+        'remaining_bytes:d' => 'حجم بیشتر',
+        'expires_at:a' => 'نزدیک‌ترین انقضا',
+        'panel_user_id:a' => 'شناسهٔ اشتراک',
+    ];
+
+    private const STATUS_ALIASES = ['expired' => 'end_of_time', 'limited' => 'end_of_volume', 'on_hold' => 'send_on_hold'];
+
     public static function find(PDO $pdo, string $id): ?array
     {
         $select = $pdo->prepare('SELECT * FROM invoice WHERE id_invoice = ? AND BINARY id_invoice = ? AND ' . ServiceSearch::ADMIN_STATUS . ' LIMIT 2');
@@ -24,7 +37,8 @@ final class SubscriptionsPage
         return count($rows) === 1 ? $rows[0] : null;
     }
 
-    public static function listing(PDO $pdo, string $owner, string $search, string $status, string $location, int $page, int $perPage = 20): array
+    public static function listing(PDO $pdo, string $owner, string $search, string $status, string $location, int $page,
+        int $perPage = 20, string $sort = 'recent:d', bool $online = false): array
     {
         $where = ServiceSearch::ADMIN_STATUS;
         $params = [];
@@ -33,12 +47,24 @@ final class SubscriptionsPage
             $params[':owner'] = $owner;
         }
         if ($status !== '') {
-            $where .= ' AND Status = :status';
-            $params[':status'] = $status;
+            $params[':status'] = self::normalizeStatus($status);
+            $alias = array_search($params[':status'], self::STATUS_ALIASES, true);
+            if ($alias === false) {
+                $where .= ' AND Status = :status';
+            } else {
+                $where .= ' AND Status IN (:status, :status_alias)';
+                $params[':status_alias'] = $alias;
+            }
         }
         if ($location !== '') {
             $where .= ' AND Service_location = :location';
             $params[':location'] = $location;
+        }
+        $unavailable = 0;
+        if ($online) {
+            [$onlineWhere, $onlineParams, $unavailable] = ServiceSearch::onlineScope($pdo, $where, $params);
+            $where .= " AND ($onlineWhere)";
+            $params += $onlineParams;
         }
         if ($search !== '') {
             if ((str_starts_with($search, '@') || preg_match('~^https?://(?:www\.)?(?:t\.me|telegram\.me)/~i', $search))
@@ -67,20 +93,12 @@ final class SubscriptionsPage
         $total = (int) $count->fetchColumn();
         $pages = max(1, (int) ceil($total / $perPage));
         $page = min(max(1, $page), $pages);
-        $select = $pdo->prepare("SELECT id_invoice, id_user, username, Service_location, Status, user_info,
-            (SELECT u.username FROM user u WHERE BINARY u.id = BINARY invoice.id_user LIMIT 1) AS owner_username
-            FROM invoice WHERE $where ORDER BY time_sell DESC, id_invoice DESC LIMIT :size OFFSET :start");
-        foreach ($params as $name => $value) {
-            $select->bindValue($name, $value, $value === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
-        }
-        $select->bindValue(':size', $perPage, PDO::PARAM_INT);
-        $select->bindValue(':start', ($page - 1) * $perPage, PDO::PARAM_INT);
-        $select->execute();
-        $rows = $select->fetchAll(PDO::FETCH_ASSOC);
-        if ($search !== '') {
-            $rows = ServiceSearch::addPanelIds($pdo, $rows);
-        }
-        return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'total' => $total];
+        [$metric, $direction] = explode(':', isset(self::SORTS[$sort]) ? $sort : 'recent:d');
+        $rows = ServiceSearch::invoicePage($pdo, $where, $params, $perPage, ($page - 1) * $perPage, $metric, $direction === 'a',
+            'id_invoice, id_user, username, Service_location, Status, user_info,
+             (SELECT u.username FROM user u WHERE u.id = CONVERT(invoice.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci LIMIT 1) AS owner_username',
+            liveUsage: false, enrichPage: $search !== '');
+        return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'total' => $total, 'unavailable' => $unavailable];
     }
 
     public static function panel(array $invoice): array
@@ -155,5 +173,15 @@ final class SubscriptionsPage
             'end_of_volume' => 'اتمام حجم', 'limited' => 'اتمام حجم', 'send_on_hold' => 'در انتظار اولین اتصال',
             'on_hold' => 'در انتظار اولین اتصال', 'disabledn' => 'ناموجود در پنل',
         ];
+    }
+
+    public static function normalizeStatus(string $status): string
+    {
+        return self::STATUS_ALIASES[$status] ?? (isset(self::statuses()[$status]) ? $status : '');
+    }
+
+    public static function statusOptions(): array
+    {
+        return array_diff_key(self::statuses(), self::STATUS_ALIASES);
     }
 }

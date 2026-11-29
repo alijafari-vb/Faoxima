@@ -47,6 +47,7 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت کاربر <?php echo htmlspecialchars($user['username'], ENT_QUOTES, 'UTF-8'); ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
+    <link rel="stylesheet" href="css/subscriptions.css?v=2">
 <script src="js/money-input.js?v=fx1" defer></script>
 <script src="js/theme.js?v=dark62" defer>
 
@@ -92,29 +93,33 @@ unset($adminWebPage);
                 $subscriptions = \Faoxima\Admin\Web\Pages\SubscriptionsPage::listing($pdo, (string) $user['id'], '', '', '', 1, 5);
                 $subscriptionStatuses = \Faoxima\Admin\Web\Pages\SubscriptionsPage::statuses();
             ?>
-                <section class="card" id="user-subscriptions">
-                    <div class="card__head">
-                        <h2 class="card__title">اشتراک‌ها</h2>
-                        <a class="btn btn-outline btn-sm" href="subscriptions.php?owner=<?= rawurlencode($user['id']) ?>">فهرست و جست‌وجوی اشتراک‌ها</a>
+                <section class="card user-subscriptions" id="user-subscriptions">
+                    <div class="user-subscriptions__head">
+                        <h2><?= \Faoxima\Admin\Web\Support\Icons::icon('package') ?> اشتراک‌ها
+                            <small><?= \Faoxima\Admin\Web\Support\Pagination::fx_persian_num($subscriptions['total']) ?></small>
+                        </h2>
+                        <a class="btn btn-outline btn-sm" href="subscriptions.php?owner=<?= rawurlencode($user['id']) ?>">مشاهدهٔ همه</a>
                     </div>
-                    <?php if ($subscriptions['total'] === 0): ?>
-                        <p class="card__body">اشتراکی برای این کاربر ثبت نشده است.</p>
+                    <?php if ($subscriptions['rows'] === []): ?>
+                        <p>اشتراکی برای این کاربر ثبت نشده است.</p>
                     <?php else: ?>
-                        <div class="table-wrap">
-                            <table class="app-table">
-                                <thead><tr><th>نام اشتراک</th><th>شناسهٔ اشتراک</th><th>موقعیت</th><th>وضعیت ثبت‌شده</th></tr></thead>
-                                <tbody>
-                                    <?php foreach ($subscriptions['rows'] as $subscription): ?>
-                                        <tr>
-                                            <td><a class="text-link" href="subscriptions.php?owner=<?= rawurlencode($user['id']) ?>&amp;id=<?= rawurlencode($subscription['id_invoice']) ?>"><bdi><?= htmlspecialchars($subscription['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></bdi></a></td>
-                                            <td><bdi><?= \Faoxima\Services\Subscriptions\ServiceSearch::cachedPanelUserId($subscription) ?? '—' ?></bdi></td>
-                                            <td><?= htmlspecialchars($subscription['Service_location'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                                            <td><?= $subscriptionStatuses[$subscription['Status']] ?? 'نامشخص' ?></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                        <ul class="user-subscriptions__list">
+                            <?php foreach ($subscriptions['rows'] as $subscription):
+                                $panelId = \Faoxima\Services\Subscriptions\ServiceSearch::cachedPanelUserId($subscription);
+                            ?>
+                                <li>
+                                    <a href="subscriptions.php?owner=<?= rawurlencode($user['id']) ?>&amp;id=<?= rawurlencode($subscription['id_invoice']) ?>">
+                                        <span class="user-subscriptions__name">
+                                            <bdi><?= htmlspecialchars($subscription['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></bdi>
+                                            <?php if ($panelId !== null): ?><small>شناسه <bdi><?= $panelId ?></bdi></small><?php endif; ?>
+                                        </span>
+                                        <small><?= htmlspecialchars($subscription['Service_location'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></small>
+                                        <span class="badge <?= $subscription['Status'] === 'active' ? 'badge-success' : 'badge-gray' ?>"><?= $subscriptionStatuses[$subscription['Status']] ?? 'نامشخص' ?></span>
+                                        <?= \Faoxima\Admin\Web\Support\Icons::icon('chevron-left') ?>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
                     <?php endif; ?>
                 </section>
             <?php endif; ?>

@@ -1,6 +1,7 @@
 <?php
 
 use Faoxima\Admin\Web\Pages\SubscriptionActions;
+use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Payments\Fulfillment\Claims;
 
 $events = [];
@@ -34,13 +35,13 @@ foreach ($history['status'] as $row) {
 }
 usort($events, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
 ?>
-<section class="card subscription-history" aria-labelledby="subscription-history-heading">
-    <div class="card__head"><h2 id="subscription-history-heading" class="card__title">سوابق عملیات مدیریتی</h2></div>
+<section class="subscription-surface subscription-history" aria-labelledby="subscription-history-heading">
+    <div class="subscription-section-head"><h2 id="subscription-history-heading"><?= Icons::icon('clock') ?> سوابق عملیات مدیریتی</h2></div>
     <?php if ($events === []): ?>
-        <p class="subscription-empty">هنوز عملیات مدیریتی برای این اشتراک ثبت نشده است.</p>
+        <p class="subscription-history-empty">هنوز عملیات مدیریتی برای این اشتراک ثبت نشده است.</p>
     <?php else: ?>
-        <div class="table-wrap">
-            <table class="app-table">
+        <div class="subscription-table-wrap">
+            <table class="subscription-table subscription-history-table">
                 <thead><tr><th>زمان آخرین تغییر</th><th>عملیات</th><th>شناسهٔ مدیر</th><th>دلیل</th><th>قبل</th><th>نتیجه یا هدف</th><th>وضعیت</th></tr></thead>
                 <tbody>
                     <?php foreach (array_slice($events, 0, 20) as [$time, $name, $actor, $why, $state, $before, $after, $reference]): ?>
@@ -60,10 +61,10 @@ usort($events, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
     <?php endif; ?>
 </section>
 <?php if ($history['reservations'] !== []): ?>
-    <section class="card subscription-history">
-        <div class="card__head"><h2 class="card__title">تمدیدهای رزرو در جریان</h2></div>
-        <div class="table-wrap">
-            <table class="app-table">
+    <section class="subscription-surface subscription-history">
+        <div class="subscription-section-head"><h2><?= Icons::icon('hourglass') ?> تمدیدهای رزرو در جریان</h2></div>
+        <div class="subscription-table-wrap">
+            <table class="subscription-table subscription-history-table">
                 <thead><tr><th>شناسهٔ رزرو</th><th>حجم (گیگابایت)</th><th>زمان (روز)</th><th>وضعیت</th></tr></thead>
                 <tbody>
                 <?php foreach ($history['reservations'] as $reservation): ?>

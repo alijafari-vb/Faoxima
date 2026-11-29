@@ -20,6 +20,8 @@ if (PHP_SAPI === 'cli-server') {
     $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
     if ($path === '/api/users') {
         echo json_encode(['total' => 1, 'users' => [$live]]);
+    } elseif ($path === '/api/users/onlines') {
+        echo '["depleted"]';
     } elseif ($path === '/api/user/depleted') {
         echo json_encode($live);
     } elseif ($path === '/api/user/offline') {
@@ -68,6 +70,7 @@ $insert->execute(['missing-order', '100', 'missing', 'active', 'main', null, '{}
 $insert->execute(['offline-order', '100', 'offline', 'active', 'main', null, '{}']);
 $insert->execute(['unpaid-order', '100', 'unpaid', 'unpaid', 'main', null, '{}']);
 $insert->execute(['newer-depleted', '100', 'depleted', 'removebyuser', 'main', null, '{}']);
+$insert->execute(['exhausted-alias', '100', 'legacy-limited', 'limited', 'main', null, '{}']);
 $pdo->exec("UPDATE invoice SET time_sell = '1990000000' WHERE id_invoice = 'newer-depleted'");
 $pdo->exec("CREATE TEMPORARY TABLE service_other (
     id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(100), value VARCHAR(1000),
@@ -87,7 +90,7 @@ function ids(string $query, string $owner = '', string $status = '', string $loc
 }
 
 check(ids('۴۶') === ['Exact-Order'], 'Exact numeric subscription ID wins over Telegram and username substring');
-check(ids('tg:۴۶') === ['other-46'] && ids('@real_owner', status: 'end_of_volume') === ['Exact-Order'], 'Telegram search respects its intended scope');
+check(ids('tg:۴۶') === ['other-46'] && ids('@real_owner', status: 'end_of_volume') === ['exhausted-alias', 'Exact-Order'], 'Telegram search respects its intended scope and equivalent statuses');
 check(ids('https://t.me/real_owner', location: 'elsewhere') === [], 'Telegram link search respects location filter');
 check(ids('order:Exact-Order') === ['Exact-Order'] && ids('order:exact-order') === [], 'Order lookup is exact and case-sensitive');
 check(ids('11111111-2222-4333-8444-555555555555') === ['Exact-Order'] && ids('https://subscriptions.test/sub/test-only-secret') === ['Exact-Order'], 'UUID and subscription link lookup work for depleted subscriptions');
@@ -146,6 +149,13 @@ $preview = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $afte
 check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $preview)['success']), 'Enable verifies and removes the admin lock');
 $history = SubscriptionsPage::detailsHistory($pdo, 'Exact-Order');
 check(count($history['status']) === 2 && array_column($history['status'], 'status') === ['verified', 'verified'], 'Both status changes are audited');
+$online = SubscriptionsPage::listing($pdo, '100', '', '', '', 1, sort: 'username:a', online: true);
+check(array_column($online['rows'], 'id_invoice') === ['Exact-Order'] && $online['unavailable'] === 0, 'Online filtering respects the Telegram owner and exact configured panel');
+$allOnline = SubscriptionsPage::listing($pdo, '', '', '', '', 1, online: true);
+check($allOnline['total'] === 1 && $allOnline['unavailable'] === 1, 'An unsupported panel is distinguishable from a confirmed offline account');
+$pdo->exec("UPDATE invoice SET user_info = '{\"expire\":2100000000,\"data_limit\":500,\"used_traffic\":150}' WHERE id_invoice = 'missing-order'");
+$lowest = SubscriptionsPage::listing($pdo, '100', '', '', 'main', 1, 1, 'remaining_bytes:a');
+check(array_column($lowest['rows'], 'id_invoice') === ['exhausted-alias'], 'Volume is sorted before page slicing, with known exhaustion first');
 $record = $pdo->query("SELECT MAX(id) FROM service_other WHERE type = 'admin_subscription_status'")->fetchColumn();
 check(BulkDelete::fx_bulk_delete_ids($pdo, 'service_other', 'id', [$record], scope: "type <> 'admin_subscription_status'") === 0, 'Protected history cannot be deleted by selecting its ID');
 echo "Web admin subscription search, confirmed operations, and history passed.\n";
