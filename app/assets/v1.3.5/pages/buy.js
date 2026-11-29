@@ -60,7 +60,7 @@ function renderFallbackSuccess(view, res) {
                     ${icon('checkCircle', 'class="ico ico-xxl ico-success"')}
                 </div>
                 <h2 style="margin:8px 0;font-size:20px">اشتراک شما با موفقیت ساخته شد</h2>
-                <p class="muted">جزئیات و کانفیگ سرویس برای شما در تلگرام ارسال شد.</p>
+                <p class="muted">جزئیات و اطلاعات اتصال اشتراک برای شما در تلگرام ارسال شد.</p>
                 <div class="kv mt-md">
                     <span class="kv-label">کد پیگیری</span>
                     <span class="kv-value mono gold">${escapeHtml(id)}</span>
@@ -500,7 +500,7 @@ export async function buy(view) {
                     const quote = currentQuote;
                     draft.product = {
                         id: 'customvolume',
-                        name: 'سرویس سفارشی',
+                        name: 'پلن دلخواه',
                         traffic_gb: quote.volume,
                         time_days: quote.days,
                         price: Number(quote.price),
@@ -546,7 +546,7 @@ export async function buy(view) {
                         <input id="custom-username" type="text" placeholder="مثلا alireza" maxlength="40" style="flex:1" ${usernameRequired ? 'required' : ''} />
                         ${usernameRandom ? '<button type="button" id="gen-random-username" class="btn btn-ghost" style="white-space:nowrap;padding:8px 14px;min-height:auto">🎲 رندوم</button>' : ''}
                     </div>
-                    ${usernameRequired ? '<small class="muted" style="display:block;margin-top:4px;font-size:11px">⚠️ برای این پنل، انتخاب نام اشتراک اجباری است و سرویس بدون نام ساخته نمی‌شود.</small>' : ''}
+                    ${usernameRequired ? '<small class="muted" style="display:block;margin-top:4px;font-size:11px">⚠️ برای این پنل، انتخاب نام اشتراک اجباری است و اشتراک بدون نام ساخته نمی‌شود.</small>' : ''}
                 </div>
             ` : ''}
             ${showNote ? `
@@ -770,7 +770,7 @@ export async function buy(view) {
 
         $inline.innerHTML = `
             <div class="direct-checkout">
-                ${inlinePaymentSummaryHtml(pay, { bannerHint: 'روش پرداخت را انتخاب کن؛ پس از تأیید پرداخت، سرویس به‌صورت خودکار ساخته می‌شود.' })}
+                ${inlinePaymentSummaryHtml(pay, { bannerHint: 'روش پرداخت را انتخاب کن؛ پس از تأیید پرداخت، اشتراک به‌صورت خودکار ساخته می‌شود.' })}
                 <div class="payment-methods" id="inline-pay-list">
                     ${skeletonList(3)}
                 </div>

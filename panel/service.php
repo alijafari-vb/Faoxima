@@ -82,7 +82,7 @@ unset($adminWebPage);
                     <span class="fx-filter-drawer__action"><span class="fx-filter-drawer__show">نمایش فیلترها</span><span class="fx-filter-drawer__hide">بستن فیلترها</span></span>
                     <span class="fx-filter-drawer__chevron" aria-hidden="true"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('chevron-down', 'svg-icon'); ?></span>
                 </summary>
-            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('service.php', $svcQ, array_merge(['status' => $svcStatus !== '' ? $svcStatus : null], $svcDateKeep), 'جستجو در شناسه، شناسهٔ تلگرام کاربر یا نام اشتراک…'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('service.php', $svcQ, array_merge(['status' => $svcStatus !== '' ? $svcStatus : null], $svcDateKeep), 'شناسهٔ عملیات، شناسهٔ تلگرام کاربر یا نام اشتراک…'); ?>
 
             <?php echo \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_ui('service.php', $svcTypeOptions, $svcStatus, array_merge(['q' => $svcQ !== '' ? $svcQ : null], $svcDateKeep), 'status', 'فیلتر بر اساس نوع عملیات'); ?>
 

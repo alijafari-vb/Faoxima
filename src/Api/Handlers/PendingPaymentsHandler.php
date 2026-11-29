@@ -19,23 +19,34 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::ok(['pending' => []]);
         }
 
+        $trackingSql = "'processing','reconciling','manual_review'";
+        $hasFulfillment = \Faoxima\Core\Database\Db::rxTableColumnPresent(
+            \Faoxima\Api\Runtime\Db::pdo(), 'payment_fulfillment', 'state'
+        );
+        $flowMatch = "SELECT 1 FROM payment_fulfillment flow WHERE flow.id_order = Payment_report.id_order";
+        $fulfillment = $hasFulfillment ? "OR EXISTS ($flowMatch AND flow.state IN ('claimed','applying','reconciling','manual_review'))" : '';
+        $manualReview = $hasFulfillment ? "OR EXISTS ($flowMatch AND flow.state = 'manual_review')" : '';
+
         try {
             $rows = \Faoxima\Api\Runtime\Db::fetchAll(
                 "SELECT id, id_order, time, price, payment_Status, Payment_Method, source, tonpay_gateway_mode, atlaspay_gateway_mode,
                         dec_not_confirmed, crypto_currency, crypto_tx_hash, tonpay_invoice_id, cubepay_payment_link, blupal_invoice_id, atlaspay_order_id,
                         rialit_token, rialit_status, rialit_created_at, rialit_payer_amount, rialit_payer_fee,
-                        tetraminator_pay_id, tetraminator_status, tetraminator_created_at, tetraminator_payment_url, tetraminator_abandoned_at
+                        tetraminator_pay_id, tetraminator_status, tetraminator_created_at, tetraminator_payment_url, tetraminator_abandoned_at,
+                        CASE WHEN payment_Status = 'manual_review' $manualReview THEN 'manual_review'
+                             WHEN payment_Status IN ($trackingSql) $fulfillment THEN 'processing' END AS tracking_status
                    FROM Payment_report
                   WHERE id_user = :u
-                    AND (payment_Status IN ('Unpaid','waiting','AwaitingHash','pending','expire')
+                    AND ((payment_Status IN ($trackingSql) $fulfillment)
+                         OR (payment_Status IN ('Unpaid','waiting','AwaitingHash','pending','expire')
                          OR (Payment_Method = 'tonpay' AND tonpay_gateway_mode = 'custom'
                              AND payment_Status = 'cancelled' AND tonpay_remote_status = 'pending'))
                     AND (Payment_Method <> 'rialit' OR COALESCE(rialit_abandoned_at, 0) = 0)
                     AND (Payment_Method <> 'tetraminator' OR COALESCE(tetraminator_abandoned_at, 0) = 0)
-                     AND Payment_Method IN ('plisio','nowpayment','digitaltron','arze digital offline','cart to cart','carttocart_pv','iranpay2','tonpay','rialit','tetraminator','cubepay','blupal','variza','abangateway','atlaspay')
+                     AND Payment_Method IN ('plisio','nowpayment','digitaltron','arze digital offline','cart to cart','carttocart_pv','iranpay2','tonpay','rialit','tetraminator','cubepay','blupal','variza','abangateway','atlaspay'))
 
-                  ORDER BY id DESC
-                  LIMIT 8",
+                  ORDER BY tracking_status IS NULL, id DESC
+                  LIMIT 30",
                 [':u' => $userId]
             );
         } catch (Throwable $e) {
@@ -68,7 +79,6 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
         }
         $sbvActive = method_exists(\Faoxima\Payments\Receipts\ReceiptRuntime::class, 'rx_sbv_active_payment') ? \Faoxima\Payments\Receipts\ReceiptOrders::activePayment(\Faoxima\Api\Runtime\Db::pdo(), $userId) : null;
-        $seenMethods = [];
         $pending = [];
         $labels = [];
         try {
@@ -130,13 +140,29 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         foreach ($rows as $r) {
             $createdAt = $this->parseLegacyTime((string)($r['time'] ?? ''));
-            if ($createdAt === null) continue;
+            $tracking = (string) ($r['tracking_status'] ?? '');
+            if ($createdAt === null && !$tracking) continue;
+            $createdAt ??= $now;
             $customCancelEligible = null;
 
             $method = (string)$r['Payment_Method'];
             $methodLc = strtolower($method);
             $hashVal = trim((string)($r['crypto_tx_hash'] ?? ''));
             $decVal = trim((string)($r['dec_not_confirmed'] ?? ''));
+
+            if ($tracking) {
+                $pending[] = [
+                    'order_id' => (string) $r['id_order'],
+                    'method' => $method,
+                    'method_label' => $resolveMethodLabel($method),
+                    'amount' => (int) $r['price'],
+                    'status' => $tracking,
+                    'created_at' => $createdAt,
+                    'tracking_only' => true,
+                    'read_only' => true,
+                ];
+                continue;
+            }
 
             if ($methodLc === 'arze digital offline') {
                 if ($hashVal === '') continue;
@@ -221,9 +247,6 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
                 continue;
             }
 
-            if (isset($seenMethods[$methodLc])) continue;
-            $seenMethods[$methodLc] = true;
-
             $pending[] = [
                 'order_id'      => (string)$r['id_order'],
                 'method'        => $method,
@@ -295,12 +318,6 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
         if ($raw === '') return null;
         if (ctype_digit($raw)) return (int)$raw;
 
-        $raw = strtr($raw, [
-            '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4',
-            '۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9',
-        ]);
-
-        $ts = strtotime(str_replace('/', '-', $raw));
-        return $ts === false ? null : $ts;
+        return \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentTime($raw);
     }
 }

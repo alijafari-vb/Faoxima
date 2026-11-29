@@ -63,10 +63,12 @@ $live = ['status' => 'active', 'panel_user_id' => '46', 'data_limit' => 1000, 'u
 $renewed = ['id_user' => '10', 'username' => 'cycle', 'id_invoice' => 'cycle-id', 'price_product' => 400000, 'Service_time' => 90];
 $event = $pdo->prepare('INSERT INTO service_other (id_user,username,status,type,value,price,time,output) VALUES (?,?,?,?,?,?,?,?)');
 $event->execute(['10', 'cycle', 'done', 'extra_user', '{"invoice_id":"cycle-id"}', 30000, (string) ($now - 86400), '{}']);
-$event->execute(['10', 'cycle', 'paid', 'extend_user', '{"invoice_id":"cycle-id","Service_time":30}', 100000, (string) ($now - 60), '{"status":true}']);
+$event->execute(['10', 'cycle', 'paid', 'extend_user', '{"invoice_id":"cycle-id","Service_time":30}', 100000, (string) ($now - 60), '{"status":true,"plan":{"policy":"reset_all"}}']);
 $event->execute(['10', 'cycle', 'done', 'extra_user', '{"invoice_id":"cycle-id"}', 20000, (string) ($now - 30), '{}']);
 $state = ['status' => 'active', 'data_limit' => 1000, 'used_traffic' => 0, 'expire' => $now + 15 * 86400];
 check(SubscriptionRefunds::automaticAmount($pdo, $renewed, $state, $now) === 60000, 'Refund uses the verified renewal and extras in its own cycle');
+$event->execute(['10', 'cycle', 'paid', 'extend_user', '{"invoice_id":"cycle-id","Service_time":30}', 100000, (string) ($now - 10), '{"status":true,"plan":{"policy":"carry_all"}}']);
+check(SubscriptionRefunds::automaticAmount($pdo, $renewed, $state, $now) === null, 'An additive renewal requires review instead of dropping paid carried quota');
 $event->execute(['10', 'cycle', 'paid', 'extend_user', '{"invoice_id":"cycle-id","Service_time":30}', 100000, (string) ($now - 5), '{"status":true,"queued":true}']);
 check(SubscriptionRefunds::automaticAmount($pdo, $renewed, $state, $now) === null, 'An unresolved queued renewal requires manual refund calculation');
 
@@ -118,6 +120,9 @@ check(SubscriptionRefunds::automaticAmount($pdo, $new, $live, $now) === 60000, '
 check(SubscriptionRefunds::legacyRequest($pdo, 'old') === null, 'A closed order cannot take a legacy request');
 check(SubscriptionRefunds::legacyRequest($pdo, 'legacy')['id_invoice'] === 'legacy', 'A unique legacy pending request can be linked by its old order button');
 
+$automatic = SubscriptionRefunds::approve($pdo, $provider, $id, 70000, true);
+check($automatic['status'] === 'quote_changed' && $provider->removals === 0
+    && SubscriptionRefunds::request($pdo, $id)['status'] === 'waiting', 'A changed automatic quote needs new approval before any side effects');
 $provider->accounts['east/same']['panel_user_id'] = '47';
 check(SubscriptionRefunds::approve($pdo, $provider, $id, 60000)['status'] === 'review_required', 'Cannot remove a reused username with a different Rebecca ID');
 check($provider->removals === 0, 'Mismatched identity never reaches the provider');

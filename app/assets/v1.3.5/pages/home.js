@@ -201,7 +201,7 @@ async function loadUsertestBanner(view) {
         host.innerHTML = `
             <a href="#/usertest" class="list-item mt-md">
                 <div class="li-main">
-                    <div class="li-title">${icon('gift', 'class="ico ico-leading"')} دریافت اکانت تست</div>
+                    <div class="li-title">${icon('gift', 'class="ico ico-leading"')} دریافت اشتراک آزمایشی</div>
                     <div class="li-sub">${escapeHtml(usertestQuotaText(obj))}</div>
                 </div>
                 <span class="li-action" aria-hidden="true">${icon('chevronLeft', 'class="ico"')}</span>

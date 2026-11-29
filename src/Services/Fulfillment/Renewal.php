@@ -362,7 +362,7 @@ final class Renewal
             'source' => (string) ($rxCk['source'] ?? 'bot'),
         ]);
         \Faoxima\Orders\Checkout\Settlement::recordDiscount($pdo, (string) $Balance_id['id'], $order_id,
-            (string) ($reference['discount_code'] ?? $service_other['discount_code'] ?? ''));
+            (string) ($reference['discount_code'] ?? $service_other['discount_code'] ?? ''), $rxCk);
         $keyboardextendfnished = json_encode([
             'inline_keyboard' => [
                 [
@@ -373,25 +373,22 @@ final class Renewal
                 ]
             ]
         ]);
-        if ($Balance_id['agent'] == "f") {
-            $valurcashbackextend = \Faoxima\Core\Database\Db::select("shopSetting", "*", "Namevalue", "chashbackextend", "select")['value'];
-        } else {
-            $valurcashbackextend = json_decode(\Faoxima\Core\Database\Db::select("shopSetting", "*", "Namevalue", "chashbackextend_agent", "select")['value'], true)[$Balance_id['agenr']];
-        }
-        $renewCashbackEligible = !is_callable([\Faoxima\Cashback\Eligibility::class, 'shopCashbackEligible'])
-            || \Faoxima\Cashback\Eligibility::shopCashbackEligible($pdo, "chashbackextend", $Balance_id['register'] ?? null, "getextenduser", $Balance_id['id'] ?? null, $Payment_report['id_order'] ?? null);
-        if ($renewCashbackEligible && intval($valurcashbackextend) != 0) {
-            $result = (int) floor(($prodcut['price_product'] * $valurcashbackextend) / 100);
-            if (\Faoxima\Cashback\Credits::creditOnce($pdo, $Payment_report['id_order'] ?? '', $Balance_id['id'], $result, 'chashbackextend', 'هدیه بازگشت وجه تمدید اشتراک') === 'credited') {
-                sendmessage($Balance_id['id'], \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_cashback_gift', ['amount' => \Faoxima\Core\Support\Formatting::rxFormatToman($result)]), null, 'HTML');
+        // Older checkouts quoted the full amount and credited the reward afterwards.
+        if (empty($service_other['renewal_bonus_applied']) && empty($reference['renewal_bonus_applied'])) {
+            $reward = \Faoxima\Cashback\RenewalReward::amount($pdo, $Balance_id, (float) $prodcut['price_product'], (int) $paidAmount, $order_id);
+            if ($reward > 0 && \Faoxima\Cashback\Credits::creditOnce($pdo, $order_id, $Balance_id['id'], $reward,
+                'chashbackextend', 'هدیه بازگشت وجه تمدید اشتراک') === 'credited') {
+                sendmessage($Balance_id['id'], \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_cashback_gift', [
+                    'amount' => \Faoxima\Core\Support\Formatting::rxFormatToman($reward),
+                ]), null, 'HTML');
             }
         }
         $priceproductformat = number_format($prodcut['price_product']);
         if (!empty($extend['queued'])) {
             $rxQueuedSuccessTpl = (string) ($extend['reservation']['confirmation'] ?? \Faoxima\Services\Renewal\RenewalText::rxRenewalText('reservation_confirmed'));
-            $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_queued_summary', ['service' => $usernamepanel, 'product' => $prodcut['name_product'], 'price' => $priceproductformat], ['confirmation' => $rxQueuedSuccessTpl]);
+            $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_queued_summary', ['service' => $usernamepanel, 'product' => \Faoxima\Services\Subscriptions\PlanLabel::display($prodcut) ?? $prodcut['name_product'], 'price' => $priceproductformat], ['confirmation' => $rxQueuedSuccessTpl]);
         } else {
-            $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_success', ['service' => $usernamepanel, 'product' => $prodcut['name_product'], 'price' => $priceproductformat]);
+            $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_success', ['service' => $usernamepanel, 'product' => \Faoxima\Services\Subscriptions\PlanLabel::display($prodcut) ?? $prodcut['name_product'], 'price' => $priceproductformat]);
             if (is_array($rxBeforeState ?? null) && is_array($rxAfterState ?? null)) {
                 $textextend .= "\n" . \Faoxima\Services\Renewal\RenewalText::rxRenewalResultText($rxBeforeState, $rxAfterState);
             } elseif (($rxOutcomeText = \Faoxima\Services\Renewal\RenewalText::rxRenewalOutcomeText($extend)) !== '') {

@@ -168,13 +168,28 @@ final class Checkout
             return 0;
         }
         try {
-            $stmt = $pdo->prepare(
-                "UPDATE checkout_order SET status = 'expired', updated_at = ? "
-                . "WHERE status IN ('awaiting_choice', 'confirmed') AND expires_at > 0 AND expires_at <= ? "
-                . "AND NOT EXISTS (SELECT 1 FROM Payment_report pr WHERE pr.id_user = checkout_order.id_user AND pr.id_invoice = checkout_order.op_key AND pr.payment_Status IN ('Unpaid','pending','waiting','AwaitingHash','processing','reconciling','manual_review'))"
-            );
-            $stmt->execute([$now, $now]);
-            return $stmt->rowCount();
+            $live = "'" . implode("','", array_merge(self::livePaymentStatuses(), ['paid'])) . "'";
+            $liveReport = "NOT EXISTS (SELECT 1 FROM Payment_report pr WHERE pr.id_user = checkout_order.id_user
+                AND pr.id_invoice = checkout_order.op_key AND pr.payment_Status IN ($live))";
+            $expired = "status IN ('awaiting_choice', 'confirmed', 'awaiting_payment') AND expires_at > 0 AND expires_at <= ?
+                AND COALESCE(settle_order_id, '') = '' AND $liveReport";
+            $count = 0;
+            $list = $pdo->prepare("SELECT checkout_id FROM checkout_order WHERE $expired ORDER BY expires_at LIMIT 50");
+            $list->execute([$now]);
+            foreach ($list->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                $count += (int) self::tx($pdo, static function (PDO $pdo) use ($id, $now, $expired): bool {
+                    $checkout = self::lock($pdo, (string) $id);
+                    $update = $pdo->prepare("UPDATE checkout_order SET status = 'expired', updated_at = ?
+                        WHERE checkout_id = ? AND $expired");
+                    $update->execute([$now, $id, $now]);
+                    if ($checkout === null || $update->rowCount() !== 1) {
+                        return false;
+                    }
+                    Settlement::releaseDiscount($pdo, $checkout);
+                    return true;
+                });
+            }
+            return $count;
         } catch (Throwable $e) {
             self::log('CHECKOUT_EXPIRE_FAILED', $e->getMessage());
             return 0;
@@ -193,13 +208,20 @@ final class Checkout
         } catch (Throwable $e) {
             return false;
         }
-        register_shutdown_function(static function () use ($pdo, $name): void {
-            try {
-                $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
-            } catch (Throwable $e) {
-            }
+        register_shutdown_function(static function () use ($pdo, $owner, $operation, $confirmation): void {
+            self::releaseConfirmation($pdo, $owner, $operation, $confirmation);
         });
         return true;
+    }
+
+    public static function releaseConfirmation(PDO $pdo, string $owner, string $operation, string $confirmation): void
+    {
+        $name = 'fx_confirm_' . substr(hash('sha256', "$owner|$operation|$confirmation"), 0, 48);
+        try {
+            $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
+        } catch (Throwable $error) {
+            self::log('CHECKOUT_LOCK_RELEASE_FAILED', $error->getMessage());
+        }
     }
 
     public static function forConfirmation(PDO $pdo, string $owner, string $operation, string $confirmation): ?array
@@ -423,7 +445,7 @@ final class Checkout
                     return ['ok' => false, 'code' => $status, 'checkout' => $ck];
                 }
                 if ($status === 'awaiting_payment') {
-                    $fulfilling = "'" . implode("','", self::fulfillingPaymentStatuses()) . "'";
+                    $fulfilling = "'" . implode("','", array_merge(self::fulfillingPaymentStatuses(), ['paid'])) . "'";
                     $busy = $pdo->prepare("SELECT COUNT(*) FROM Payment_report WHERE id_user = ? AND id_invoice = ? AND payment_Status IN ($fulfilling)");
                     $busy->execute([(string) $ck['id_user'], (string) $ck['op_key']]);
                     if ((int) $busy->fetchColumn() > 0 || (string) ($ck['settle_order_id'] ?? '') !== '') {
@@ -433,6 +455,12 @@ final class Checkout
                 $pdo->prepare(
                     "UPDATE checkout_order SET status = 'cancelled', fulfillment_state = ?, updated_at = ? WHERE checkout_id = ? AND status NOT IN ('completed', 'resolved_credit')"
                 )->execute([$reason, time(), $checkoutId]);
+                $live = "'" . implode("','", array_merge(self::livePaymentStatuses(), ['paid'])) . "'";
+                $active = $pdo->prepare("SELECT 1 FROM Payment_report WHERE id_user = ? AND id_invoice = ? AND payment_Status IN ($live) LIMIT 1");
+                $active->execute([$ck['id_user'], $ck['op_key']]);
+                if ($active->fetchColumn() === false) {
+                    Settlement::releaseDiscount($pdo, $ck);
+                }
                 $ck['status'] = 'cancelled';
                 return ['ok' => true, 'code' => 'cancelled', 'checkout' => $ck];
             });
@@ -473,6 +501,15 @@ final class Checkout
                         $ck = self::lock($pdo, $checkoutId, $userId);
                         return ['ok' => false, 'code' => 'refresh_required', 'checkout' => $ck, 'preview' => self::preview($runtimePdo, $ck)];
                     }
+                }
+                if ((int) $ck['expires_at'] > 0 && (int) $ck['expires_at'] <= $now) {
+                    Settlement::releaseDiscount($pdo, $ck);
+                    $pdo->prepare("UPDATE checkout_order SET status = 'expired', updated_at = ? WHERE checkout_id = ?")
+                        ->execute([$now, $checkoutId]);
+                    return ['ok' => false, 'code' => 'expired', 'checkout' => $ck];
+                }
+                if (!Settlement::reserveDiscount($pdo, $ck)) {
+                    return ['ok' => false, 'code' => 'discount_unavailable', 'checkout' => $ck];
                 }
                 $pdo->prepare("UPDATE checkout_order SET status = 'awaiting_payment', payment_order_id = NULL, payment_method = ?, updated_at = ?, expires_at = ? WHERE checkout_id = ?")
                     ->execute([$method, $now, $now + RX_CK_PAYMENT_TTL, $checkoutId]);

@@ -20,6 +20,7 @@ final class Statistics
             id_invoice VARCHAR(200) PRIMARY KEY,
             id_user VARCHAR(200) NULL,
             time_sell VARCHAR(200) NULL,
+            settled_at BIGINT UNSIGNED NULL,
             name_product VARCHAR(200) NULL,
             price_product VARCHAR(200) NULL,
             discount_amount VARCHAR(200) NULL,
@@ -43,35 +44,53 @@ final class Statistics
                     throw new RuntimeException('Cannot initialize invoice sales history');
                 }
             }
+            if (!self::hasSettlementTime($pdo)) {
+                if ($pdo->inTransaction()) {
+                    throw new RuntimeException('Cannot migrate invoice sales history inside a transaction');
+                }
+                try {
+                    $pdo->exec('ALTER TABLE invoice_sales_history ADD COLUMN settled_at BIGINT UNSIGNED NULL AFTER time_sell');
+                } catch (\PDOException $error) {
+                    // Two workers can start the upgrade at the same time.
+                    if (!self::hasSettlementTime($pdo)) {
+                        throw $error;
+                    }
+                }
+            }
             $ready->attach($pdo);
         }
     }
 
-    public static function snapshotStatement(string $invoiceId): array
+    private static function hasSettlementTime(PDO $pdo): bool
     {
-        return ["INSERT INTO invoice_sales_history
-            (id_invoice, id_user, time_sell, name_product, price_product, discount_amount, discount_code)
-            SELECT id_invoice, id_user, time_sell, name_product, price_product, discount_amount, discount_code
-            FROM invoice WHERE id_invoice = ? AND " . self::rx_stats_historical_sale_predicate() . "
-            ON DUPLICATE KEY UPDATE cleaned_up = invoice_sales_history.cleaned_up", [$invoiceId]];
+        return $pdo->query("SHOW COLUMNS FROM invoice_sales_history LIKE 'settled_at'")->fetchColumn() !== false;
     }
 
-    public static function snapshotPurchase(PDO $pdo, string $invoiceId): void
+    public static function snapshotStatement(string $invoiceId, ?int $settledAt = null): array
+    {
+        return ["INSERT INTO invoice_sales_history
+            (id_invoice, id_user, time_sell, settled_at, name_product, price_product, discount_amount, discount_code)
+            SELECT id_invoice, id_user, time_sell, ?, name_product, price_product, discount_amount, discount_code
+            FROM invoice WHERE id_invoice = ? AND " . self::rx_stats_historical_sale_predicate() . "
+            ON DUPLICATE KEY UPDATE settled_at = COALESCE(invoice_sales_history.settled_at, VALUES(settled_at))", [$settledAt, $invoiceId]];
+    }
+
+    public static function snapshotPurchase(PDO $pdo, string $invoiceId, ?int $settledAt = null): void
     {
         self::rx_stats_ensure_sales_history($pdo);
-        [$sql, $params] = self::snapshotStatement($invoiceId);
+        [$sql, $params] = self::snapshotStatement($invoiceId, $settledAt);
         $pdo->prepare($sql)->execute($params);
     }
 
     public static function rx_stats_sales_source(\PDO $pdo)
     {
         self::rx_stats_ensure_sales_history($pdo);
-        return "(SELECT i.id_invoice, i.id_user, i.time_sell, i.name_product, i.price_product,
+        return "(SELECT i.id_invoice, i.id_user, CONVERT(i.time_sell USING utf8mb4) COLLATE utf8mb4_unicode_ci AS time_sell, i.name_product, i.price_product,
                        i.discount_amount, i.discount_code, i.Status
                 FROM invoice i WHERE " . self::rx_stats_historical_sale_predicate('i') . "
                 AND NOT EXISTS (SELECT 1 FROM invoice_sales_history h WHERE h.id_invoice = i.id_invoice)
                 UNION ALL
-                SELECT h.id_invoice, h.id_user, h.time_sell, h.name_product, h.price_product,
+                SELECT h.id_invoice, h.id_user, CONVERT(COALESCE(h.settled_at, h.time_sell) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS time_sell, h.name_product, h.price_product,
                        h.discount_amount, h.discount_code, 'active' AS Status
                 FROM invoice_sales_history h)";
     }

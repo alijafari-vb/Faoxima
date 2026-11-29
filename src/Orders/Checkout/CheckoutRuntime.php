@@ -353,6 +353,11 @@ final class CheckoutRuntime
                 sendmessage($user['id'], 'برای این سفارش پرداخت ثبت شده است. کد پیگیری ' . $res['order_id'] . ' است.', null, 'HTML');
                 return false;
             }
+            if (($res['code'] ?? '') === 'discount_unavailable') {
+                sendmessage($user['id'], 'ظرفیت کد تخفیف تمام شده است. پیش‌فاکتور تازه بگیرید.', null, 'HTML');
+                \Faoxima\Telegram\Navigation\Steps::step('home', $user['id']);
+                return false;
+            }
             $fresh = self::rx_ck_fetch((string) $ck['checkout_id'], $user['id']);
             if ($fresh !== null && (string) $fresh['status'] === 'awaiting_choice') {
                 $preview = self::rx_ck_preview($fresh);

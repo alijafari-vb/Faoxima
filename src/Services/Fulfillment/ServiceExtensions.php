@@ -214,7 +214,7 @@ final class ServiceExtensions
             'source' => (string) ($rxCk['source'] ?? 'bot'),
         ]);
         \Faoxima\Orders\Checkout\Settlement::recordDiscount($pdo, (string) $Balance_id['id'], $order_id,
-            (string) ($reference['discount_code'] ?? ''));
+            (string) ($reference['discount_code'] ?? ''), $rxCk);
         $keyboardextrafnished = json_encode([
             'inline_keyboard' => [
                 [
@@ -401,7 +401,7 @@ final class ServiceExtensions
             'source' => (string) ($rxCk['source'] ?? 'bot'),
         ]);
         \Faoxima\Orders\Checkout\Settlement::recordDiscount($pdo, (string) $Balance_id['id'], $order_id,
-            (string) ($reference['discount_code'] ?? ''));
+            (string) ($reference['discount_code'] ?? ''), $rxCk);
         $keyboardextrafnished = json_encode([
             'inline_keyboard' => [
                 [

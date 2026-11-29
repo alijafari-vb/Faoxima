@@ -74,13 +74,21 @@ final class RotateSubscription
                 return;
             }
             $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $DataUserOut = $ManagePanel->Revoke_sub($nameloc['Service_location'], $nameloc['username']);
+            $pdo = $GLOBALS['pdo'] ?? null;
+            if (!$pdo instanceof \PDO || !is_array($marzban_list_get)) {
+                sendmessage($from_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_link_change_failed'), null, 'HTML');
+                return;
+            }
+            try {
+                $DataUserOut = \Faoxima\Services\Subscriptions\SubscriptionAccess::rotate($pdo, $ManagePanel, $nameloc, $marzban_list_get);
+            } catch (\Throwable $error) {
+                $DataUserOut = ['status' => 'Unsuccessful'];
+            }
             if ($DataUserOut['status'] == "Unsuccessful") {
                 sendmessage($from_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_link_change_failed'), null, 'HTML');
                 return;
             }
-            $pdo = $GLOBALS['pdo'] ?? null;
-            if ($pdo instanceof \PDO && is_array($DataUserOut)) {
+            if (is_array($DataUserOut)) {
                 \Faoxima\Services\Fulfillment\Purchase::persistProvisionedUserInfo(
                     $pdo, (string) $nameloc['id_invoice'], ['username' => $nameloc['username']] + $DataUserOut, true
                 );

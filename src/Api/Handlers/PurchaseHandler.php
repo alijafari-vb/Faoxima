@@ -861,7 +861,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
         $payload = array_merge($this->checkoutResponseFields($opened), [
             'success' => true,
             'status' => true,
-            'message' => 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.',
+            'message' => 'پیش‌فاکتور پرداخت آماده است. روش پرداخت و مبلغ را بررسی کنید.',
             'requires_payment' => true,
             'balance' => (float) ($this->user['Balance'] ?? 0),
             'available_balance' => $opened['preview']['available_balance'],

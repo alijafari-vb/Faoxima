@@ -1,8 +1,8 @@
-import { home } from './pages/home.js?v=0.0.103';
+import { home } from './pages/home.js?v=0.0.104';
 import { services as servicesPage } from './pages/services.js?v=0.0.57';
 
-import { buy as buyPage } from './pages/buy.js?v=0.0.72';
-import { account as accountPage } from './pages/account.js?v=0.0.57';
+import { buy as buyPage } from './pages/buy.js?v=0.0.73';
+import { account as accountPage } from './pages/account.js?v=0.0.58';
 import { settings as settingsPage } from './pages/settings.js?v=0.0.53';
 import { recharge as rechargePage } from './pages/recharge.js?v=0.0.73';
 import { icon } from './icons.js?v=0.0.52';
@@ -66,7 +66,10 @@ async function watchResumePage(view, encodedOrderId) {
             expiresAtSec = nowSec;
         }
     } catch (_) {  }
-    if (statusObj.read_only === true) {
+    const operation = String(statusObj.operation_status || '');
+    const trackingOnly = ['processing', 'manual_review'].includes(operation)
+        || ['processing', 'reconciling', 'manual_review'].includes(paymentStatus);
+    if (trackingOnly || statusObj.read_only === true) {
         const labels = {
             Unpaid: 'در انتظار پرداخت', AwaitingHash: 'در انتظار ثبت هش', pending: 'در انتظار نتیجه',
             waiting: 'در انتظار بررسی رسید', paid: 'پرداخت شده', reject: 'تأیید نشد',
@@ -76,11 +79,18 @@ async function watchResumePage(view, encodedOrderId) {
         view.innerHTML = `
             <div class="empty">
                 ${icon('hourglass', 'class="ico ico-xxl"')}
-                <h3>${escapeHtml(labels[paymentStatus] || 'وضعیت پرداخت')}</h3>
+                <h3>${escapeHtml(labels[trackingOnly && ['processing', 'manual_review'].includes(operation) ? operation : paymentStatus] || 'وضعیت پرداخت')}</h3>
                 <p class="muted">کد پیگیری <bdi>${escapeHtml(orderId)}</bdi></p>
-                <p>برای ادامهٔ این پرداخت، به بات تلگرام برگردید.</p>
-                <a href="#/" class="btn btn-primary mt-md">بازگشت به خانه</a>
+                <p>${trackingOnly ? (operation === 'manual_review' || paymentStatus === 'manual_review'
+                    ? 'در صورت نیاز، کد پیگیری را برای پشتیبانی بفرستید.'
+                    : 'نتیجهٔ پرداخت و اجرای سفارش در حال بررسی است.') : 'برای ادامهٔ این پرداخت، به بات تلگرام برگردید.'}</p>
+                <button type="button" data-refresh-payment class="btn btn-primary mt-md">بررسی دوباره</button>
+                <a href="#/account" class="btn btn-ghost mt-md">بازگشت به حساب</a>
             </div>`;
+        view.querySelector('[data-refresh-payment]').addEventListener('click', (event) => {
+            event.currentTarget.disabled = true;
+            watchResumePage(view, encodedOrderId);
+        });
         return;
     }
     if (statusObj.tonpay_custom) {
@@ -228,7 +238,7 @@ function loadServicePage() {
 
 
     const url = new URL('./pages/service.js', import.meta.url);
-    url.searchParams.set('v', `${ver}-0.0.82`);
+    url.searchParams.set('v', `${ver}-0.0.83`);
     _serviceModulePromise = import(url.href).catch((err) => {
 
 
@@ -248,7 +258,7 @@ async function serviceDetailPage(view, ...params) {
 let _usertestModulePromise = null;
 function loadUsertestPage() {
     if (_usertestModulePromise) return _usertestModulePromise;
-    _usertestModulePromise = import('./pages/usertest.js?v=0.0.72');
+    _usertestModulePromise = import('./pages/usertest.js?v=0.0.73');
     return _usertestModulePromise;
 }
 async function usertestPage(view) {

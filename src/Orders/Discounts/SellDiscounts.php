@@ -46,7 +46,7 @@ final class SellDiscounts
             $marked->execute([':id' => $rowId]);
             if ($marked->rowCount() < 1) return false;
 
-            $pdo->prepare("UPDATE DiscountSell SET usedDiscount = GREATEST(CAST(COALESCE(NULLIF(usedDiscount, ''), '0') AS SIGNED) - 1, 0) WHERE codeDiscount = :c")
+            $pdo->prepare("UPDATE DiscountSell SET usedDiscount = GREATEST(CAST(COALESCE(NULLIF(CAST(usedDiscount AS CHAR), ''), '0') AS SIGNED) - 1, 0) WHERE codeDiscount = :c")
                 ->execute([':c' => $code]);
             return true;
         } catch (Throwable $e) {
@@ -412,7 +412,7 @@ final class SellDiscounts
             $marked->execute([(string)$user['id'], $code, $operationId]);
             $count = $marked->rowCount();
             if ($count > 0) {
-                $pdo->prepare("UPDATE DiscountSell SET usedDiscount = GREATEST(CAST(COALESCE(NULLIF(usedDiscount, ''), '0') AS SIGNED) - ?, 0) WHERE codeDiscount = ?")
+                $pdo->prepare("UPDATE DiscountSell SET usedDiscount = GREATEST(CAST(COALESCE(NULLIF(CAST(usedDiscount AS CHAR), ''), '0') AS SIGNED) - ?, 0) WHERE codeDiscount = ?")
                     ->execute([$count, $code]);
             }
             if ($own) {

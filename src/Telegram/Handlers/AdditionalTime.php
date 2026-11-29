@@ -112,7 +112,7 @@ final class AdditionalTime
                 ];
             }
             $keyboardsetting = json_encode(['inline_keyboard' => $__timeRows]);
-            $priceextratime = number_format($priceextratime, 0);
+            $priceextratime = number_format(ExtraPurchase::finalPrice((float) $priceextratime, $marzban_list_get, 'time', (int) $user['pricediscount']));
             $textextra = \Faoxima\Telegram\Support\MessageTemplates::get('service_extra_time_invoice', ['price' => $extratimepricevalue, 'days' => $text, 'total' => $priceextratime]);
             sendmessage($from_id, $textextra, $keyboardsetting, 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);

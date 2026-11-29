@@ -137,7 +137,7 @@ final class Purchase
                 return false;
             }
             if ($status === 'active') {
-                Statistics::snapshotPurchase($pdo, $invoice);
+                Statistics::snapshotPurchase($pdo, $invoice, time());
             }
             return true;
         });
@@ -409,7 +409,7 @@ final class Purchase
             if (!$complete->execute([$name, $invoice, $user, $oldName, $panel]) || $complete->rowCount() !== 1) {
                 return false;
             }
-            Statistics::snapshotPurchase($pdo, $invoice);
+            Statistics::snapshotPurchase($pdo, $invoice, time());
             $exists = $pdo->prepare("SELECT 1 FROM service_other WHERE id_user = ? AND value = ? AND type = 'wallet_purchase_effect' LIMIT 1");
             $exists->execute([$user, $invoice]);
             if ($exists->fetchColumn() === false) {
@@ -762,7 +762,7 @@ final class Purchase
             : "UPDATE invoice SET Status = 'active' WHERE id_invoice = ?";
         Statistics::rx_stats_ensure_sales_history($pdo);
         $rxStatements[] = [$activateInvoice, [$get_invoice['id_invoice']]];
-        $rxStatements[] = Statistics::snapshotStatement((string) $get_invoice['id_invoice']);
+        $rxStatements[] = Statistics::snapshotStatement((string) $get_invoice['id_invoice'], time());
         $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete($pdo, $order_id, $rxToken, ['invoice_id' => (string) $get_invoice['id_invoice'], 'username' => (string) $dataoutput['username'], 'renamed_from' => $dataoutput['renamed_from'] ?? null], $rxStatements);
         if ($rxCompletion !== 'completed') {
             return \Faoxima\Payments\Fulfillment\Settlement::completionOutcome($pdo, $order_id, $rxToken, $rxCompletion);
@@ -811,7 +811,7 @@ final class Purchase
         }
         \Faoxima\Services\Delivery\ServiceDelivery::sendMessageService($deliveryPanel, $dataoutput['configs'], $output_config_link, $dataoutput['username'], $Shoppinginfo, $textcreatuser, $get_invoice['id_invoice'], $get_invoice['id_user'], $image);
         \Faoxima\Orders\Checkout\Settlement::recordDiscount($pdo, (string) $get_invoice['id_user'], $order_id,
-            (string) ($reference['discount_code'] ?? $get_invoice['discount_code'] ?? ''));
+            (string) ($reference['discount_code'] ?? $get_invoice['discount_code'] ?? ''), $rxCk);
         $affiliateCommissionPaid = \Faoxima\Cashback\AffiliateCommissions::payAffiliateCommissionForPurchase($pdo, $context['provider']['commission_settings'], $Balance_id['id'], $Balance_id['affiliates'] ?? null, (float) $Payment_report['price']);
         if ($affiliateCommissionPaid !== null) {
             $result = number_format($affiliateCommissionPaid);

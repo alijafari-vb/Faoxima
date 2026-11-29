@@ -34,16 +34,20 @@ final class DashboardReportViewData
         }
 
         try {
-            $st = $pdo->prepare("SELECT id_invoice, username, id_user, name_product, price_product, status, time_sell FROM invoice WHERE name_product != 'سرویس تست' AND time_sell >= :since AND status IN ('active','end_of_time','end_of_volume','sendedwarn','send_on_hold') ORDER BY (time_sell + 0) DESC LIMIT 200");
-            $st->bindValue(':since', (int)$dayAgoTs, PDO::PARAM_INT); $st->execute();
+            $sales = \Faoxima\Admin\Reporting\Statistics::rx_stats_sales_source($pdo);
+            $st = $pdo->prepare("SELECT s.id_invoice, i.username, s.id_user, s.name_product, s.price_product,
+                COALESCE(i.Status, s.Status) AS status, s.time_sell
+                FROM $sales s LEFT JOIN invoice i ON i.id_invoice = s.id_invoice
+                WHERE CAST(s.time_sell AS UNSIGNED) >= :since ORDER BY CAST(s.time_sell AS UNSIGNED) DESC LIMIT 200");
+            $st->bindValue(':since', (int) $dayAgoTs, PDO::PARAM_INT);
+            $st->execute();
             $latestOrders = $st->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) { error_log('[dashboard] latest: ' . $e->getMessage()); }
 
         try {
-            $st = $pdo->prepare("SELECT id_invoice, username, name_product, time_sell AS t FROM invoice WHERE name_product != 'سرویس تست' AND time_sell >= :since AND status IN ('active','end_of_time','end_of_volume','sendedwarn','send_on_hold') ORDER BY (time_sell + 0) DESC LIMIT 200");
-            $st->bindValue(':since', (int)$dayAgoTs, PDO::PARAM_INT); $st->execute();
-            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $activity[] = ['t' => (int)$r['t'], 'ico' => 'green', 'icon' => 'cart-shopping', 'title' => 'سفارش جدید', 'sub' => trim((string)$r['username'] . ' — ' . (string)$r['name_product'], ' —')];
+            foreach ($latestOrders as $r) {
+                $activity[] = ['t' => (int) $r['time_sell'], 'ico' => 'green', 'icon' => 'cart-shopping',
+                    'title' => 'خرید تکمیل‌شده', 'sub' => trim((string) ($r['username'] ?? '') . ' — ' . (string) $r['name_product'], ' —')];
             }
             $st = $pdo->prepare("SELECT id_user, price, Payment_Method, `time` AS t FROM Payment_report WHERE " . \Faoxima\Admin\Reporting\Statistics::rx_stats_real_payment_predicate() . " AND `time` >= :s ORDER BY `time` DESC LIMIT 200");
             $st->bindValue(':s', $since24Str, PDO::PARAM_STR); $st->execute();

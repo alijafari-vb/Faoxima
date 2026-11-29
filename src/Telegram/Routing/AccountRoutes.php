@@ -35,7 +35,7 @@ final class AccountRoutes
             (bool) (preg_match('/^remnasetsquad_(.+)_([0-9a-fA-F-]{36})$/', $datain, $rwm)) => 'remna_squad',
             (bool) (preg_match('/^remnapicker_(.+)$/', $datain, $rwm)) => 'remna_picker',
             (bool) (preg_match('/^changestatus_([A-Za-z0-9_-]+)$/D', $datain, $dataget)) => 'service_status',
-            (bool) (preg_match('/^confirmaccountdisable_([A-Za-z0-9_-]+)$/D', $datain, $dataget)) => 'disable_service',
+            (bool) (preg_match('/^confirmaccountdisable_([A-Za-z0-9_-]+)(?::(active|disabled))?$/D', $datain, $dataget)) => 'disable_service',
             default => null,
         };
     }

@@ -430,7 +430,7 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
             'extra_kind' => $kind,
             'extra_amount' => $amount,
             'pending_target' => $target,
-            'message' => 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.',
+            'message' => 'پیش‌فاکتور پرداخت آماده است. روش پرداخت و مبلغ را بررسی کنید.',
         ]));
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Faoxima\Services\Subscriptions;
 
 use Faoxima\Admin\Reporting\Statistics;
+use Faoxima\Core\Database\Db;
 use Faoxima\Core\Database\SelectCache;
 use Faoxima\Payments\Fulfillment\Store;
 use Faoxima\Services\Fulfillment\SubscriptionRefunds;
@@ -33,10 +34,20 @@ final class SubscriptionTransfer
         if (!in_array($remote['status'] ?? '', ['active', 'on_hold'], true)) {
             return 'وضعیت اشتراک روی پنل اجازهٔ انتقال نمی‌دهد.';
         }
+        $panelRow = Db::select('marzban_panel', '*', 'name_panel', $panel, 'select');
+        $rotateAccess = ($panelRow['type'] ?? '') === 'rebecca';
+        if ($rotateAccess) {
+            $liveId = ServiceSearch::livePanelUserId($pdo, $invoice, $remote['panel_user_id'] ?? null);
+            $expected = ServiceSearch::cachedPanelUserId($invoice);
+            if ($liveId === null || ($expected !== null && $expected !== $liveId)) {
+                return 'هویت اشتراک در ربکا تأیید نشد. از پشتیبانی پیگیری کنید.';
+            }
+            SubscriptionAccess::ensureTokenColumn($pdo);
+        }
         SubscriptionRefunds::ensureSchema($pdo);
         Statistics::rx_stats_ensure_sales_history($pdo);
 
-        $error = Store::tx($pdo, static function (PDO $pdo) use ($id, $owner, $target, $panel, $name): string {
+        $error = Store::tx($pdo, static function (PDO $pdo) use ($id, $owner, $target, $panel, $name, $provider, $rotateAccess): string {
             $current = SubscriptionRefunds::invoice($pdo, $id, $owner, true);
             if ($current === null || !SubscriptionRefunds::eligible($current)
                 || $current['Service_location'] !== $panel || $current['username'] !== $name) {
@@ -75,8 +86,22 @@ final class SubscriptionTransfer
             }
 
             Statistics::snapshotPurchase($pdo, $id);
-            $write = $pdo->prepare('UPDATE invoice SET id_user = ? WHERE id_invoice = ? AND id_user = ?');
-            $write->execute([$target, $id, $owner]);
+            if ($rotateAccess) {
+                $revoke = $provider->Revoke_sub($panel, $name);
+                if (($revoke['status'] ?? '') !== 'successful') {
+                    return 'تعویض لینک قبلی تأیید نشد. اشتراک هنوز در فهرست شماست.';
+                }
+                $proxyToken = SubscriptionAccess::newToken();
+                $write = $pdo->prepare('UPDATE invoice SET id_user = ?, subscription_token = ?, user_info = ?
+                    WHERE id_invoice = ? AND id_user = ?');
+                // Preserve the panel identity and quota while dropping the previous connection links.
+                $info = json_decode((string) ($current['user_info'] ?? ''), true);
+                $info = is_array($info) ? array_intersect_key($info, array_flip(['username', 'panel_user_id', 'expire', 'data_limit', 'used_traffic'])) : [];
+                $write->execute([$target, $proxyToken, json_encode($info, JSON_THROW_ON_ERROR), $id, $owner]);
+            } else {
+                $write = $pdo->prepare('UPDATE invoice SET id_user = ? WHERE id_invoice = ? AND id_user = ?');
+                $write->execute([$target, $id, $owner]);
+            }
             if ($write->rowCount() !== 1) {
                 return 'انتقال اشتراک انجام نشد. دوباره تلاش کنید.';
             }
@@ -88,6 +113,7 @@ final class SubscriptionTransfer
 
         if ($error === '') {
             SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $id);
+            SubscriptionStatus::invalidate($panel, $name, $id);
         }
         return $error;
     }

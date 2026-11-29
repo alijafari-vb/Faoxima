@@ -334,6 +334,9 @@ abstract class BaseHandler
                 'code' => $code, 'order_id' => $res['order_id'],
             ]);
         }
+        if ($code === 'discount_unavailable') {
+            \Faoxima\Api\Runtime\Response::fail(409, 'ظرفیت کد تخفیف تمام شده است. پیش‌فاکتور تازه بگیرید.', ['code' => 'checkout_closed']);
+        }
         if ($code === 'refresh_required' && is_array($res['checkout'] ?? null)) {
             \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_ck_refresh', '⚠️ موجودی کیف پول شما تغییر کرده است. لطفاً مبالغ را دوباره تایید کنید.'), ['code' => 'refresh_required', 'checkout' => $this->checkoutPayload($res['checkout'], $res['preview'] ?? null, true)]);
         }

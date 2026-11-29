@@ -574,7 +574,7 @@ trait PanelLifecycle
     }
 
 
-    function Change_status($username, $name_panel)
+    function Change_status($username, $name_panel, ?bool $enable = null)
     {
         $ManagePanel = new ManagePanel();
         $DataUserOut = $ManagePanel->DataUser($name_panel, $username);
@@ -582,7 +582,7 @@ trait PanelLifecycle
         if ($DataUserOut['status'] == "Unsuccessful") {
             $Output = array(
                 'status' => 'Unsuccessful',
-                'msg' => $DataUserOut['detail']
+                'msg' => $DataUserOut['detail'] ?? $DataUserOut['msg'] ?? 'User lookup failed in panel'
             );
             return;
         }
@@ -593,7 +593,11 @@ trait PanelLifecycle
             );
             return;
         }
-        if ($DataUserOut['status'] === 'active' && !$this->HasLiveConnectionHistory($Get_Data_Panel, $DataUserOut)) {
+        if ($enable !== null && $DataUserOut['status'] === ($enable ? 'active' : 'disabled')) {
+            return ['status' => 'successful', 'msg' => null];
+        }
+        $wantEnable = $enable ?? ($DataUserOut['status'] !== 'active');
+        if (!$wantEnable && $DataUserOut['status'] === 'active' && !$this->HasLiveConnectionHistory($Get_Data_Panel, $DataUserOut)) {
             return array(
                 'status' => 'Unsuccessful',
                 'code' => 'not_connected',
@@ -601,11 +605,7 @@ trait PanelLifecycle
             );
         }
         if ($Get_Data_Panel['type'] == "marzban") {
-            if ($DataUserOut['status'] == "active") {
-                $status = "disabled";
-            } else {
-                $status = "active";
-            }
+            $status = $wantEnable ? 'active' : 'disabled';
             $configs = array("status" => $status);
             $ManagePanel->Modifyuser($username, $name_panel, $configs);
             $Output = array(
@@ -613,11 +613,7 @@ trait PanelLifecycle
                 'msg' => null
             );
         } elseif ($Get_Data_Panel['type'] == "pasarguard") {
-            if ($DataUserOut['status'] == "active") {
-                $status = "disabled";
-            } else {
-                $status = "active";
-            }
+            $status = $wantEnable ? 'active' : 'disabled';
             $configs = array("status" => $status);
             $ManagePanel->Modifyuser($username, $name_panel, $configs);
             $Output = array(
@@ -625,11 +621,7 @@ trait PanelLifecycle
                 'msg' => null
             );
         } elseif ($Get_Data_Panel['type'] == "x-ui_single") {
-            if ($DataUserOut['status'] == "active") {
-                $status = false;
-            } else {
-                $status = true;
-            }
+            $status = $wantEnable;
             $configs = array(
                 'settings' => json_encode(array(
                     'clients' => array(
@@ -645,7 +637,7 @@ trait PanelLifecycle
                 'msg' => null
             );
         } elseif ($Get_Data_Panel['type'] == "guard") {
-            $action = $DataUserOut['status'] == "active" ? "disable" : "enable";
+            $action = $wantEnable ? "enable" : "disable";
             $toggle = \Faoxima\Services\Panels\Drivers\Guard::guardToggleSubscriptions($Get_Data_Panel['name_panel'], array($username), $action);
             if ($toggle['status'] === false) {
                 return array(
@@ -660,7 +652,7 @@ trait PanelLifecycle
         } elseif ($Get_Data_Panel['type'] == "remnawave") {
             $local = \Faoxima\Services\Panels\Drivers\Remnawave::remnawave_find_user($username);
             $isActive = is_array($local) ? ((string) ($local['status'] ?? 'active') === 'active') : true;
-            $res = \Faoxima\Services\Panels\Drivers\Remnawave::remnawave_change_status($Get_Data_Panel['name_panel'], $username, !$isActive);
+            $res = \Faoxima\Services\Panels\Drivers\Remnawave::remnawave_change_status($Get_Data_Panel['name_panel'], $username, $enable ?? !$isActive);
             if (($res['status'] ?? '') !== 'successful') {
                 return array(
                     'status' => 'Unsuccessful',
@@ -672,7 +664,6 @@ trait PanelLifecycle
                 'msg' => null
             );
         } elseif ($Get_Data_Panel['type'] == "rebecca") {
-            $wantEnable = $DataUserOut['status'] != "active";
             $toggle = \Faoxima\Services\Panels\Drivers\Rebecca::rebeccaChangeStatus($Get_Data_Panel['name_panel'], $username, $wantEnable);
             if ($toggle['status'] === false) {
                 return array(
@@ -685,10 +676,10 @@ trait PanelLifecycle
                 'msg' => null
             );
         } elseif ($Get_Data_Panel['type'] == "jovadpanel") {
-            return \Faoxima\Services\Panels\Drivers\JovadPanel::jovadpanelSetStatus($Get_Data_Panel, $username, $DataUserOut);
+            return \Faoxima\Services\Panels\Drivers\JovadPanel::jovadpanelSetStatus($Get_Data_Panel, $username, $DataUserOut, $enable);
         }
 
-        return $Output;
+        return $Output ?? ['status' => 'Unsuccessful', 'msg' => 'Status change unsupported'];
     }
 
 

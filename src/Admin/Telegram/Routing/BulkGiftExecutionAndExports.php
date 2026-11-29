@@ -75,7 +75,7 @@ final class BulkGiftExecutionAndExports
             $adminAction = 10;
         } elseif (preg_match('/changestatusadmin_(\w+)/', $datain, $dataget)) {
             $adminAction = 11;
-        } elseif (preg_match('/confirmaccountdisableadmin_(\w+)/', $datain, $dataget)) {
+        } elseif (preg_match('/^confirmaccountdisableadmin_([A-Za-z0-9_-]+)(?::(active|disabled))?$/D', $datain, $dataget)) {
             $adminAction = 12;
         } elseif (preg_match('/removefull-(.*)/', $datain, $dataget)) {
             $adminAction = 13;

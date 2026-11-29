@@ -60,13 +60,7 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     public static function invalidatePanelCache(string $panel, string $username, string $invoice): void
     {
-        $prefix = 'faoxima:panelcache:' . $panel . ':' . $username;
-        \Faoxima\Core\Cache\RedisCache::rx_redis_del($prefix);
-        $key = $prefix . ':order:' . $invoice;
-        \Faoxima\Core\Cache\RedisCache::rx_redis_del($key);
-        foreach (['xray', 'sing_box', 'clash_meta'] as $format) {
-            \Faoxima\Core\Cache\RedisCache::rx_redis_del($key . ':fmt:' . $format);
-        }
+        \Faoxima\Services\Subscriptions\SubscriptionStatus::invalidate($panel, $username, $invoice);
     }
 
     public static function normalizeClientType($clientType): string
@@ -128,7 +122,7 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
         if (($panel['national_net_status'] ?? '') === 'on_national_net') {
-            \Faoxima\Api\Runtime\Response::fail(200, '🌐 وضعیت نت ملی این پنل روشن است؛ این سرویس فعلاً نمایش داده نمی‌شود. وقتی نت ملی خاموش شود، سرویس‌های قبلی دوباره در دسترس قرار می‌گیرند.');
+            \Faoxima\Api\Runtime\Response::fail(200, '🌐 وضعیت نت ملی این پنل روشن است؛ این اشتراک فعلاً نمایش داده نمی‌شود. وقتی نت ملی خاموش شود، اشتراک‌های قبلی دوباره در دسترس قرار می‌گیرند.');
         }
 
         if (($panel['type'] ?? '') !== 'pasarguard') {
@@ -143,7 +137,9 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             $rxPanelCached = \Faoxima\Core\Cache\RedisCache::rx_redis_get($rxPanelCacheKey);
             if ($rxPanelCached !== null) {
                 $rxPanelDecoded = json_decode($rxPanelCached, true);
-                if (json_last_error() === JSON_ERROR_NONE) {
+                if (is_array($rxPanelDecoded)
+                    && ($rxPanelDecoded['_local_access_token'] ?? null) === ($invoice['subscription_token'] ?? null)) {
+                    unset($rxPanelDecoded['_local_access_token']);
                     $remote = $rxPanelDecoded;
                 }
             }
@@ -158,7 +154,7 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
 
             if (is_array($remote) && method_exists(\Faoxima\Core\Cache\RedisCache::class, 'rx_redis_is_active') && \Faoxima\Core\Cache\RedisCache::rx_redis_is_active()) {
-                $rxPanelEncoded = json_encode($remote, JSON_UNESCAPED_UNICODE);
+                $rxPanelEncoded = json_encode($remote + ['_local_access_token' => $invoice['subscription_token'] ?? null], JSON_UNESCAPED_UNICODE);
                 if ($rxPanelEncoded !== false) {
                     \Faoxima\Core\Cache\RedisCache::rx_redis_set($rxPanelCacheKey, $rxPanelEncoded, 20);
                 }
@@ -218,8 +214,9 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             $dbStatus = 'active';
         }
 
-        if ($dbStatus !== null && $dbStatus !== ($invoice['Status'] ?? '')) {
-            \Faoxima\Core\Database\Db::update('invoice', 'Status', $dbStatus, 'id_invoice', $invoice['id_invoice']);
+        if ($dbStatus !== null && \Faoxima\Services\Subscriptions\SubscriptionStatus::syncObserved(
+            \Faoxima\Api\Runtime\Db::pdo(), $invoice, $dbStatus
+        )) {
             $invoice['Status'] = $dbStatus;
         }
 
@@ -231,8 +228,14 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
         } else {
             try {
                 if ($savedLink === '' || !empty($remote['subscription_url'])) {
-                    $remote = \Faoxima\Services\Subscriptions\ServiceSearch::preservePanelUserId($invoice, $remote);
-                    \Faoxima\Core\Database\Db::update('invoice', 'user_info', json_encode($remote, JSON_UNESCAPED_UNICODE), 'id_invoice', $invoice['id_invoice']);
+                    if (($panel['type'] ?? '') === 'rebecca') {
+                        $remote['panel_user_id'] = \Faoxima\Services\Subscriptions\ServiceSearch::detailPanelUserId(
+                            \Faoxima\Api\Runtime\Db::pdo(), $invoice, $remote['panel_user_id'] ?? null
+                        );
+                    }
+                    \Faoxima\Services\Subscriptions\SubscriptionInvoice::savePanelSnapshot(
+                        \Faoxima\Api\Runtime\Db::pdo(), $invoice, $remote
+                    );
                 }
             } catch (Throwable $e) {
             }

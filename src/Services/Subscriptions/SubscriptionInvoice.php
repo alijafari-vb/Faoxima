@@ -13,6 +13,11 @@ final class SubscriptionInvoice
         return \Faoxima\Orders\Checkout\Checkout::holdConfirmation($pdo, 'subscription', 'change', $invoiceId);
     }
 
+    public static function releaseChange(PDO $pdo, string $invoiceId): void
+    {
+        \Faoxima\Orders\Checkout\Checkout::releaseConfirmation($pdo, 'subscription', 'change', $invoiceId);
+    }
+
     public static function canExtend(array $invoice): bool
     {
         return in_array($invoice['Status'] ?? '', [
@@ -82,6 +87,25 @@ final class SubscriptionInvoice
         }
         $parsed = $raw === '' ? false : strtotime(str_replace('/', '-', $raw));
         return $parsed === false ? null : $parsed;
+    }
+
+    public static function savePanelSnapshot(PDO $pdo, array $invoice, array $panelData): void
+    {
+        $json = json_encode($panelData, JSON_UNESCAPED_UNICODE);
+        if ($json === false || strlen($json) > 65535) {
+            return;
+        }
+        $params = [$json, $invoice['id_invoice'], $invoice['id_user'], $invoice['username'], $invoice['Service_location']];
+        $where = 'id_invoice = ? AND id_user = ? AND BINARY username = ? AND Service_location = ?';
+        if (array_key_exists('subscription_token', $invoice)) {
+            $where .= ' AND subscription_token <=> ?';
+            $params[] = $invoice['subscription_token'];
+        }
+        $stmt = $pdo->prepare("UPDATE invoice SET user_info = ? WHERE $where");
+        $stmt->execute($params);
+        if ($stmt->rowCount() > 0) {
+            \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
+        }
     }
 
     public static function paymentReference(array $invoice): array

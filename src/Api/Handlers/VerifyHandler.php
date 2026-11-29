@@ -113,8 +113,7 @@ final class VerifyHandler
         if (!$isAdmin) {
             $channelsId = \Faoxima\Core\Database\Db::select('channels', 'link', null, null, 'FETCH_COLUMN', ['cache' => false]);
             if (is_array($channelsId) && count($channelsId) > 0) {
-                $checkFailed = [];
-                $missing = \Faoxima\Admin\Telegram\ChannelNavigation::channelForUser($channelsId, $userId, $checkFailed);
+                [$missing, $checkFailed] = \Faoxima\Admin\Telegram\ChannelNavigation::checkMembership($channelsId, $userId, true);
                 if (is_array($missing) && count($missing) === 0 && !empty($checkFailed)) {
                     self::sendVerifyError(503, 'بررسی عضویت در کانال در حال حاضر با خطا مواجه شد؛ لطفاً چند لحظه دیگر دوباره تلاش کنید.');
                 }

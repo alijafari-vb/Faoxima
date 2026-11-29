@@ -105,7 +105,11 @@ final class SubscriptionRefunds
         if (self::isStock($pdo, $invoice)) {
             return ['status' => 'on_hold'];
         }
-        return $provider->DataUser($invoice['Service_location'], $invoice['username']);
+        $live = $provider->DataUser($invoice['Service_location'], $invoice['username'], 'links', (string) $invoice['id_invoice']);
+        if (!empty($live['status']) && $live['status'] !== 'Unsuccessful') {
+            $live['panel_user_id'] = ServiceSearch::livePanelUserId($pdo, $invoice, $live['panel_user_id'] ?? null);
+        }
+        return $live;
     }
 
     private static function isStock(PDO $pdo, array $invoice): bool
@@ -138,7 +142,12 @@ final class SubscriptionRefunds
         if (!in_array($live['status'] ?? '', ['active', 'on_hold'], true)) {
             return ['status' => ($live['status'] ?? '') === 'Unsuccessful' ? 'panel_unavailable' : 'unavailable'];
         }
-        $registered = self::register($pdo, $invoice['id_invoice'], $owner, $reason, ServiceSearch::numericId($live['panel_user_id'] ?? null));
+        $liveId = ServiceSearch::numericId($live['panel_user_id'] ?? null);
+        $savedId = ServiceSearch::cachedPanelUserId($invoice);
+        if ($savedId !== null && $liveId !== null && $liveId !== $savedId) {
+            return ['status' => 'review_required'];
+        }
+        $registered = self::register($pdo, $invoice['id_invoice'], $owner, $reason, $liveId);
         if ($registered['status'] !== 'notify') {
             return $registered;
         }
@@ -170,6 +179,7 @@ final class SubscriptionRefunds
             'delivery_failed' => 'درخواست ثبت شد؛ ارسال اعلان به مدیر انجام نشد. دوباره تلاش کنید.',
             'busy' => 'عملیات دیگری روی این اشتراک در حال انجام است. چند لحظه بعد دوباره بررسی کنید.',
             'queued_renewal' => 'ابتدا وضعیت تمدید رزرو‌شدهٔ این اشتراک را مشخص کنید.',
+            'manual_amount_required' => 'با توجه به روش تمدید یا اطلاعات موجود، مبلغ را پس از بررسی دستی تعیین کنید.',
             'review_required' => 'تطابق سفارش با اشتراک پنل نیاز به بررسی دارد. مبلغی به کیف پول اضافه نشد.',
             'processing' => 'انجام عملیات در پنل تأیید نشد. برای ادامه، همین درخواست را دوباره تأیید کنید.',
             'closed' => 'این درخواست قبلاً بررسی شده یا سفارش مرتبط در دسترس نیست.',
@@ -246,6 +256,16 @@ final class SubscriptionRefunds
         }
     }
 
+    public static function automaticQuote(PDO $pdo, array $invoice, array $live): ?int
+    {
+        $now = time();
+        if (($live['expire'] ?? 0) > 0 && (int) $live['expire'] <= $now) {
+            return 0;
+        }
+        // Avoid making a proposal obsolete every second while the administrator reads it.
+        return self::automaticAmount($pdo, $invoice, $live, intdiv($now, 60) * 60);
+    }
+
     public static function automaticAmount(PDO $pdo, array $invoice, array $live, int $now): ?int
     {
         if (!in_array($live['status'] ?? '', ['active', 'on_hold', 'expired', 'limited', 'disabled'], true)) {
@@ -274,6 +294,12 @@ final class SubscriptionRefunds
             if (!is_array($outcome) || empty($outcome['status']) || !empty($outcome['queued'])
                 || !empty($outcome['pending_verification']) || $settledAt === null
                 || !is_numeric($terms['Service_time'] ?? null) || !is_numeric($event['price'])) {
+                return null;
+            }
+            // The provider's remaining quota cannot be attributed to individual purchases
+            // after a renewal that kept, added to, or reserved any previous quota.
+            $policy = $outcome['renewal_plan']['policy'] ?? $outcome['plan']['policy'] ?? $terms['renewal_policy'] ?? null;
+            if ($policy !== 'reset_all') {
                 return null;
             }
             $price = max(0, (int) $event['price']);
@@ -312,7 +338,7 @@ final class SubscriptionRefunds
         return $stmt->rowCount() === 1;
     }
 
-    public static function approve(PDO $pdo, $provider, int $id, int $amount): array
+    public static function approve(PDO $pdo, $provider, int $id, int $amount, bool $automatic = false): array
     {
         \Faoxima\Admin\Reporting\Statistics::rx_stats_ensure_sales_history($pdo);
         $request = self::request($pdo, $id);
@@ -329,6 +355,39 @@ final class SubscriptionRefunds
             $queued->execute([$invoiceId]);
             if ($queued->fetchColumn() !== false) {
                 return ['status' => 'queued_renewal'];
+            }
+        }
+        if ($request['status'] === 'waiting') {
+            $invoice = self::invoice($pdo, $invoiceId, $request['id_user']);
+            if ($invoice === null || $invoice['username'] !== $request['username'] || !in_array($invoice['Status'], self::OPEN_STATUS, true)) {
+                return ['status' => 'closed'];
+            }
+            if (!self::isStock($pdo, $invoice)) {
+                $live = self::panelState($pdo, $provider, $invoice);
+                $liveId = ServiceSearch::numericId($live['panel_user_id'] ?? null);
+                $expected = ServiceSearch::numericId($request['panel_user_id'] ?? null) ?? ServiceSearch::cachedPanelUserId($invoice);
+                $panel = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'name_panel', $invoice['Service_location'], 'select');
+                if (($live['status'] ?? 'Unsuccessful') === 'Unsuccessful' || (($panel['type'] ?? '') === 'rebecca' && $liveId === null)) {
+                    return ['status' => 'panel_unavailable'];
+                }
+                if (($expected !== null && $liveId !== $expected) || SubscriptionInvoice::sharesPanelAccount($pdo, $invoice)) {
+                    return ['status' => 'review_required'];
+                }
+                if ($expected === null && $liveId !== null) {
+                    $pdo->prepare("UPDATE cancel_service SET panel_user_id = ? WHERE id = ? AND status = 'waiting'")
+                        ->execute([$liveId, $request['id']]);
+                }
+            } else {
+                $live = ['status' => 'on_hold'];
+            }
+            if ($automatic) {
+                $currentAmount = self::automaticQuote($pdo, $invoice, $live);
+                if ($currentAmount === null) {
+                    return ['status' => 'manual_amount_required'];
+                }
+                if ($amount !== $currentAmount) {
+                    return ['status' => 'quote_changed', 'amount' => $currentAmount];
+                }
             }
         }
         $claim = $pdo->prepare("UPDATE cancel_service SET status = 'processing', refund_amount = ?
@@ -356,8 +415,8 @@ final class SubscriptionRefunds
                     $pdo->rollBack();
                     return ['status' => 'review_required'];
                 }
-                $live = $provider->DataUser($panel, $name);
-                $expected = $request['panel_user_id'] ?? null;
+                $live = self::panelState($pdo, $provider, $invoice);
+                $expected = ServiceSearch::numericId($request['panel_user_id'] ?? null) ?? ServiceSearch::cachedPanelUserId($invoice);
                 $actual = ServiceSearch::numericId($live['panel_user_id'] ?? null);
                 $missing = ($live['status'] ?? '') === 'Unsuccessful' && ((int) ($live['http_code'] ?? 0) === 404 || strcasecmp((string) ($live['msg'] ?? ''), 'User not found') === 0);
                 if (!$missing && $expected !== null && $actual !== $expected) {

@@ -231,25 +231,19 @@ final class ServiceDetail
                     $DataUserOut['panel_user_id'] = $panelUserId;
                 }
                 try {
-                    \Faoxima\Core\Database\Db::update("invoice", "user_info", json_encode($DataUserOut, JSON_UNESCAPED_UNICODE), "id_invoice", $nameloc['id_invoice']);
+                    \Faoxima\Services\Subscriptions\SubscriptionInvoice::savePanelSnapshot($pdo, $nameloc, $DataUserOut);
                 } catch (Throwable $e) {
                 }
-                $bSt = strtolower((string)$DataUserOut['status']);
-                if ($bSt === 'expired' && $nameloc['Status'] !== 'end_of_time') {
-                    \Faoxima\Core\Database\Db::update("invoice", "Status", "end_of_time", "id_invoice", $nameloc['id_invoice']);
-                    $nameloc['Status'] = 'end_of_time';
-                } elseif ($bSt === 'limited' && $nameloc['Status'] !== 'end_of_volume') {
-                    \Faoxima\Core\Database\Db::update("invoice", "Status", "end_of_volume", "id_invoice", $nameloc['id_invoice']);
-                    $nameloc['Status'] = 'end_of_volume';
-                } elseif ($bSt === 'on_hold' && $nameloc['Status'] !== 'send_on_hold') {
-                    \Faoxima\Core\Database\Db::update("invoice", "Status", "send_on_hold", "id_invoice", $nameloc['id_invoice']);
-                    $nameloc['Status'] = 'send_on_hold';
-                } elseif ($bSt === 'disabled' && !in_array($nameloc['Status'], ['disabled', 'disablebyadmin'], true)) {
-                    \Faoxima\Core\Database\Db::update("invoice", "Status", "disabled", "id_invoice", $nameloc['id_invoice']);
-                    $nameloc['Status'] = 'disabled';
-                } elseif ($bSt === 'active' && !in_array($nameloc['Status'], ['active', 'sendedwarn'], true)) {
-                    \Faoxima\Core\Database\Db::update("invoice", "Status", "active", "id_invoice", $nameloc['id_invoice']);
-                    $nameloc['Status'] = 'active';
+                $observed = match (strtolower((string) $DataUserOut['status'])) {
+                    'expired' => 'end_of_time',
+                    'limited' => 'end_of_volume',
+                    'on_hold' => 'send_on_hold',
+                    'disabled' => 'disabled',
+                    'active' => $nameloc['Status'] === 'sendedwarn' ? 'sendedwarn' : 'active',
+                    default => null,
+                };
+                if ($observed !== null && \Faoxima\Services\Subscriptions\SubscriptionStatus::syncObserved($pdo, $nameloc, $observed)) {
+                    $nameloc['Status'] = $observed;
                 }
             }
             if (isset($DataUserOut['msg']) && $DataUserOut['msg'] == "User not found") {
@@ -327,7 +321,7 @@ final class ServiceDetail
 
             $LastTraffic = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['data_limit']) : $textbotlang['users']['stateus']['Unlimited'];
 
-            $output = $DataUserOut['data_limit'] - $DataUserOut['used_traffic'];
+            $output = max(0, (float) ($DataUserOut['data_limit'] ?? 0) - (float) ($DataUserOut['used_traffic'] ?? 0));
             $RemainingVolume = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($output) : "نامحدود";
 
             $usedTrafficGb = $DataUserOut['used_traffic'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['used_traffic']) : $textbotlang['users']['stateus']['Notconsumed'];
@@ -368,13 +362,11 @@ final class ServiceDetail
                 $lastupdate = jdate('Y/m/d H:i:s', $dateTime->getTimestamp());
             }
 
-            if ($DataUserOut['data_limit'] != null && $DataUserOut['used_traffic'] != null) {
-                $Percent = ($DataUserOut['data_limit'] - $DataUserOut['used_traffic']) * 100 / $DataUserOut['data_limit'];
+            if (($DataUserOut['data_limit'] ?? 0) > 0 && is_numeric($DataUserOut['used_traffic'] ?? null)) {
+                $Percent = min(100, $output * 100 / $DataUserOut['data_limit']);
             } else {
                 $Percent = "100";
             }
-            if ($Percent < 0)
-                $Percent = -($Percent);
             $Percent = round($Percent, 2);
             $keyboardsetting = json_encode([
                 'inline_keyboard' => [

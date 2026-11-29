@@ -208,23 +208,9 @@ final class UserOnboarding
         if (!$isAdmin) {
             $channels_id = \Faoxima\Core\Database\Db::select("channels", "link", null, null, "FETCH_COLUMN", ['cache' => false]);
             if (!empty($channels_id) && is_array($channels_id)) {
-                $channels = null;
-                $rxChannelCacheApcu = function_exists('apcu_fetch') && function_exists('apcu_store') && filter_var((string) ini_get('apc.enabled'), FILTER_VALIDATE_BOOLEAN);
-                $rxChannelCacheKey = 'faoxima:joinchannel:' . $from_id . ':' . md5(implode(',', $channels_id));
-                if (!$isConfirmChannel && !$isStartRequest && $rxChannelCacheApcu) {
-                    $rxChannelCacheHit = false;
-                    $rxChannelCached = apcu_fetch($rxChannelCacheKey, $rxChannelCacheHit);
-                    if ($rxChannelCacheHit && is_array($rxChannelCached)) {
-                        $channels = $rxChannelCached;
-                    }
-                }
-                $rxChannelCheckFailed = [];
-                if ($channels === null) {
-                    $channels = \Faoxima\Admin\Telegram\ChannelNavigation::channelForUser($channels_id, $from_id, $rxChannelCheckFailed);
-                    if ($rxChannelCacheApcu && empty($rxChannelCheckFailed)) {
-                        @apcu_store($rxChannelCacheKey, $channels, 30);
-                    }
-                }
+                [$channels, $rxChannelCheckFailed] = \Faoxima\Admin\Telegram\ChannelNavigation::checkMembership(
+                    $channels_id, $from_id, $isConfirmChannel || $isStartRequest
+                );
                 $rxChannelCheckFailedText = \Faoxima\Telegram\Support\MessageTemplates::plain('onboarding_channel_check_failed_alert');
                 if ($isConfirmChannel && count($channels) == 0 && !empty($rxChannelCheckFailed)) {
                     telegram('answerCallbackQuery', [

@@ -164,7 +164,9 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
             if (!method_exists($managePanel, 'Revoke_sub')) {
                 \Faoxima\Api\Runtime\Response::fail(503, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changelink_unavailable', '❌ امکان تغییر لینک روی این سرور فعال نیست.'));
             }
-            $result = $managePanel->Revoke_sub($panelName, $svcUsername);
+            $result = \Faoxima\Services\Subscriptions\SubscriptionAccess::rotate(
+                \Faoxima\Api\Runtime\Db::pdo(), $managePanel, $invoice, $panel
+            );
         } catch (Throwable $e) {
             \Faoxima\Api\Runtime\Logger::exception($e, 'changelink Revoke_sub threw', [
                 'user'    => $this->user['id'],

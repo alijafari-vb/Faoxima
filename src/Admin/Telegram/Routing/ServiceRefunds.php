@@ -43,7 +43,7 @@ final class ServiceRefunds
         }
         $data = (string) $datain;
         $step = (string) ($user['step'] ?? '');
-        if (preg_match('/^subrf:(auto|manual|reject|confirm|show):([1-9][0-9]{0,9})(?::([0-9]{1,10}))?$/D', $data, $dataget)
+        if (preg_match('/^subrf:(auto|manual|reject|confirm|confirm_auto|confirm_manual|show):([1-9][0-9]{0,9})(?::([0-9]{1,10}))?$/D', $data, $dataget)
             || preg_match('/^(mafurefauto|mafurefmanu|remoceserviceadmin|remoceserviceadminmanual|rejectremoceserviceadmin)-([A-Za-z0-9_-]+)$/D', $data, $dataget)
             || ($data === '' && in_array($step, ['subrf_amount', 'subrf_reject', 'mafurefamount'], true))) {
             $adminRouteMatched = true;

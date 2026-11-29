@@ -29,7 +29,7 @@ final class InvoiceManagement
                 self::invoiceAdd($pdo, $method, $data, $ManagePanel, $setting, $errorreport);
                 return;
             case 'change_status_config':
-                self::changeStatusConfig($method, $data, $ManagePanel);
+                self::changeStatusConfig($pdo, $method, $data, $ManagePanel);
                 return;
             case 'extend_service_admin':
                 self::extendServiceAdmin($pdo, $method, $data, $ManagePanel, $setting, $errorreport);
@@ -314,7 +314,7 @@ final class InvoiceManagement
         EndpointSupport::sendJsonResponse(true, "Successful");
     }
 
-    private static function changeStatusConfig(string $method, array $data, ManagePanel $ManagePanel): void
+    private static function changeStatusConfig(PDO $pdo, string $method, array $data, ManagePanel $ManagePanel): void
     {
         if ($method !== 'POST') {
             EndpointSupport::sendJsonResponse(false, "method invalid; must be POST");
@@ -329,22 +329,9 @@ final class InvoiceManagement
         $invoice = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $data['id_invoice'], "select");
         if (!$invoice)
             EndpointSupport::sendJsonResponse(false, "invoice  not found", [], 200);
-        $DataUserOut = $ManagePanel->DataUser($invoice['Service_location'], $invoice['username']);
-        if ($DataUserOut['status'] == "on_hold" || $DataUserOut['status'] == "Unsuccessful") {
-            EndpointSupport::sendJsonResponse(false, "Status config not allowed for change status config", [], 200);
-            return;
-        }
-        $dataoutput = $ManagePanel->Change_status($invoice['username'], $invoice['Service_location']);
-        if ($dataoutput['status'] == "Unsuccessful") {
-            EndpointSupport::sendJsonResponse(false, "unsuccessful change status", [], 200);
-            return;
-        }
-        if ($invoice['Status'] == "disablebyadmin") {
-            \Faoxima\Core\Database\Db::update("invoice", "Status", "active", "id_invoice", $invoice['id_invoice']);
-        } else {
-            \Faoxima\Core\Database\Db::update("invoice", "Status", "disablebyadmin", "id_invoice", $invoice['id_invoice']);
-        }
-        EndpointSupport::sendJsonResponse(true, "Successful");
+        $desired = (string) ($data['desired_status'] ?? '');
+        $result = \Faoxima\Services\Subscriptions\SubscriptionStatus::change($pdo, $ManagePanel, $invoice, $desired, asAdmin: true);
+        EndpointSupport::sendJsonResponse($result['code'] === 200, $result['message'], [], $result['code']);
     }
 
     private static function extendServiceAdmin(PDO $pdo, string $method, array $data, ManagePanel $ManagePanel, array $setting, mixed $errorreport): void

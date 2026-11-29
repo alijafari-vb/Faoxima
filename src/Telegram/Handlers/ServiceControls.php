@@ -129,7 +129,7 @@ final class ServiceControls
                 $confirmdisableaccount = json_encode([
                     'inline_keyboard' => [
                         [
-                            ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('service_btn_confirm_disable'), 'callback_data' => "confirmaccountdisable_" . $id_invoice],
+                            ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('service_btn_confirm_disable'), 'callback_data' => "confirmaccountdisable_" . $id_invoice . ":disabled"],
                         ],
                         [
                             ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "product_" . $nameloc['id_invoice']],
@@ -141,7 +141,7 @@ final class ServiceControls
                 $confirmdisableaccount = json_encode([
                     'inline_keyboard' => [
                         [
-                            ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('service_btn_confirm_enable'), 'callback_data' => "confirmaccountdisable_" . $id_invoice],
+                            ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('service_btn_confirm_enable'), 'callback_data' => "confirmaccountdisable_" . $id_invoice . ":active"],
                         ],
                         [
                             ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "product_" . $nameloc['id_invoice']],
@@ -163,36 +163,16 @@ final class ServiceControls
                 }
                 return;
             }
-            $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $bakinfos = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "product_" . $nameloc['id_invoice']],
-                    ]
-                ]
-            ]);
-            $currentStatusData = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
-            if (is_array($currentStatusData) && $currentStatusData['status'] === 'active' && !$ManagePanel->HasLiveConnectionHistory(is_array($marzban_list_get) ? $marzban_list_get : null, $currentStatusData)) {
-                Editmessagetext($from_id, $message_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_connect_first'), $bakinfos);
+            $back = json_encode(['inline_keyboard' => [[
+                ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "product_" . $id_invoice],
+            ]]]);
+            $desired = $dataget[2] ?? '';
+            if ($desired === '') {
+                Editmessagetext($from_id, $message_id, 'جزئیات اشتراک را دوباره باز و وضعیت موردنظر را تأیید کنید.', $back);
                 return;
             }
-            $dataoutput = $ManagePanel->Change_status($nameloc['username'], $nameloc['Service_location']);
-            if ($dataoutput['status'] == "Unsuccessful") {
-                if (($dataoutput['code'] ?? '') === 'not_connected') {
-                    Editmessagetext($from_id, $message_id, $dataoutput['msg'], $bakinfos);
-                    return;
-                }
-                Editmessagetext($from_id, $message_id, $textbotlang['users']['stateus']['notchanged'], $bakinfos);
-                return;
-            }
-            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
-            if ($DataUserOut['status'] == "active") {
-                \Faoxima\Core\Database\Db::update("invoice", "Status", "active", "id_invoice", $nameloc['id_invoice']);
-                Editmessagetext($from_id, $message_id, $textbotlang['users']['stateus']['activedconfig'], $bakinfos);
-            } else {
-                \Faoxima\Core\Database\Db::update("invoice", "Status", "disabled", "id_invoice", $nameloc['id_invoice']);
-                Editmessagetext($from_id, $message_id, $textbotlang['users']['stateus']['disabledconfig'], $bakinfos);
-            }
+            $result = \Faoxima\Services\Subscriptions\SubscriptionStatus::change($pdo, $ManagePanel, $nameloc, $desired);
+            Editmessagetext($from_id, $message_id, $result['message'], $back);
             break;
         }
 

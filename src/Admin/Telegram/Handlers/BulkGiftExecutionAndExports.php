@@ -180,6 +180,9 @@ final class BulkGiftExecutionAndExports
         case 11:
             $id_invoice = $dataget[1];
             $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
+            if (!is_array($nameloc)) {
+                return;
+            }
             $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
             if ($DataUserOut['status'] == "on_hold") {
                 \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ هنوز به کانفیگ متصل نشده است کانفیگ و امکان تغییر وضعیت اشتراک وجود ندارد. بعد از متصل شدن به کانفیگ می توانید از این قابلیت استفاده نمایید.", null, 'html');
@@ -193,54 +196,44 @@ final class BulkGiftExecutionAndExports
                 $confirmdisableaccount = json_encode([
                     'inline_keyboard' => [
                         [
-                            ['text' => '✅ تایید و غیرفعال کانفیگ', 'callback_data' => "confirmaccountdisableadmin_" . $id_invoice],
+                            ['text' => '✅ تأیید و غیرفعال کردن اشتراک', 'callback_data' => "confirmaccountdisableadmin_" . $id_invoice . ":disabled"],
                         ],
                         [
                             ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "manageinvoice_" . $nameloc['id_invoice']],
                         ]
                     ]
                 ]);
-                Editmessagetext($from_id, $message_id, "📌 با تایید گزینه زیر کانفیگ شما خاموش و دیگر امکان اتصال به کانفیگ وجود ندارد.
-⚠️ در صورتی که میخواهید مجدد کانفیگ فعال شود باید از بخش مدیریت اشتراک دکمه <u>💡 روشن کردن اکانت</u> را کلیک کنید", $confirmdisableaccount);
+                Editmessagetext($from_id, $message_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_disable_confirm'), $confirmdisableaccount);
             } else {
                 $confirmdisableaccount = json_encode([
                     'inline_keyboard' => [
                         [
-                            ['text' => '✅ تایید و فعال کانفیگ', 'callback_data' => "confirmaccountdisableadmin_" . $id_invoice],
+                            ['text' => '✅ تأیید و فعال کردن اشتراک', 'callback_data' => "confirmaccountdisableadmin_" . $id_invoice . ":active"],
                         ],
                         [
                             ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "manageinvoice_" . $nameloc['id_invoice']],
                         ]
                     ]
                 ]);
-                Editmessagetext($from_id, $message_id, "📌 با تایید گزینه زیر کانفیگ شما روشن خواهد شد. و می توانید به کانفیگ خود متصل شوید
-⚠️ در صورتی که میخواهید مجدد کانفیگ غیرفعال شود باید از بخش مدیریت اشتراک دکمه <u>❌ خاموش کردن اکانت</u>را کلیک کنید", $confirmdisableaccount);
+                Editmessagetext($from_id, $message_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_enable_confirm'), $confirmdisableaccount);
             }
             break;
         case 12:
             $id_invoice = $dataget[1];
             $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-            $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $bakinfos = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "manageinvoice_" . $nameloc['id_invoice']],
-                    ]
-                ]
-            ]);
-            $dataoutput = $ManagePanel->Change_status($nameloc['username'], $nameloc['Service_location']);
-            if ($dataoutput['status'] == "Unsuccessful") {
-                Editmessagetext($from_id, $message_id, $textbotlang['users']['stateus']['notchanged'], $bakinfos);
+            if (!is_array($nameloc)) {
                 return;
             }
-            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
-            if ($DataUserOut['status'] == "active") {
-                \Faoxima\Core\Database\Db::update("invoice", "Status", "active", "id_invoice", $nameloc['id_invoice']);
-                Editmessagetext($from_id, $message_id, $textbotlang['users']['stateus']['activedconfig'], $bakinfos);
-            } else {
-                \Faoxima\Core\Database\Db::update("invoice", "Status", "disablebyadmin", "id_invoice", $nameloc['id_invoice']);
-                Editmessagetext($from_id, $message_id, $textbotlang['users']['stateus']['disabledconfig'], $bakinfos);
+            $back = json_encode(['inline_keyboard' => [[
+                ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "manageinvoice_" . $id_invoice],
+            ]]]);
+            $desired = $dataget[2] ?? '';
+            if ($desired === '') {
+                Editmessagetext($from_id, $message_id, 'جزئیات اشتراک را دوباره باز و تغییر وضعیت را تأیید کنید.', $back);
+                return;
             }
+            $result = \Faoxima\Services\Subscriptions\SubscriptionStatus::change($pdo, $ManagePanel, $nameloc, $desired, asAdmin: true);
+            Editmessagetext($from_id, $message_id, $result['message'], $back);
             break;
         case 13:
             $id_invoice = $dataget[1];

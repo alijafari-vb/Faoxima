@@ -22,10 +22,10 @@ const ALL_ACTIONS = [
     { id: 'note',            label: 'تغییر یادداشت',           ico: 'note',       cls: '', inline: true  },
     { id: 'update_info',     label: 'بروزرسانی اطلاعات',       ico: 'refresh',    cls: '', inline: true  },
     { id: 'subscription',    label: 'لینک اشتراک',             ico: 'book',       cls: '', inline: true  },
-    { id: 'toggle_status',   label: 'خاموش / روشن کردن اکانت', ico: 'power',      cls: 'is-danger sd-action-toggle', inline: true  },
+    { id: 'toggle_status',   label: 'تغییر وضعیت اشتراک', ico: 'power',      cls: 'is-danger sd-action-toggle', inline: true  },
 ];
 const ACTION_HINTS = {
-    renew: 'انتخاب پلن و ادامهٔ اشتراک', extra_time: 'روزهای بیشتری به سرویس اضافه کن',
+    renew: 'انتخاب پلن و ادامهٔ اشتراک', extra_time: 'افزایش مدت اشتراک',
     extra_volume: 'افزایش حجم قابل استفاده', changelink: 'ساخت لینک اشتراک جدید',
     refund: 'ثبت درخواست بازگشت وجه', toggle_status: 'مدیریت وضعیت اتصال',
     transfer: 'واگذاری اشتراک به کاربر دیگر', change_location: 'انتخاب موقعیت اتصال',
@@ -916,7 +916,7 @@ function renderBody($body, info, username, reload) {
         ${info.has_queued_renewal ? `
         <div class="queued-renewal-notice">
             <span class="dot"></span>
-            <span style="white-space:pre-line">${escapeHtml(info.queued_renewal && info.queued_renewal.text ? info.queued_renewal.text : 'شما یک سرویس رزرو دارید که پس از پایان سرویس فعلی شما فعال می‌گردد.')}</span>
+            <span style="white-space:pre-line">${escapeHtml(info.queued_renewal && info.queued_renewal.text ? info.queued_renewal.text : 'تمدید رزرو شده پس از پایان اعتبار اشتراک اعمال می‌شود.')}</span>
         </div>
         ` : ''}
 
@@ -1413,7 +1413,7 @@ function renderNotePanel($panel, info, username, reload) {
 function renderToggleStatusPanel($panel, info, username, reload) {
     const isActive = String(info.status || '').toLowerCase() === 'active';
     const willBecome = isActive ? 'غیرفعال' : 'فعال';
-    const cta = isActive ? 'تایید و خاموش کردن' : 'تایید و روشن کردن';
+    const cta = isActive ? 'تأیید و غیرفعال کردن' : 'تأیید و فعال کردن';
     const ico = isActive ? 'power' : 'online';
 
     $panel.innerHTML = `
@@ -1441,7 +1441,7 @@ function renderToggleStatusPanel($panel, info, username, reload) {
         try {
             const res = await call('service_simple_action', {
                 method: 'POST',
-                body: { action: 'toggle_status', username, order_id: info.order_id },
+                body: { action: 'toggle_status', username, order_id: info.order_id, desired_status: isActive ? 'disabled' : 'active' },
             });
             const obj = res?.obj || {};
             toast(obj.message || 'انجام شد', 'success', 2500);
@@ -1464,7 +1464,7 @@ function renderReportProblemPanel($panel, info, username) {
             <p class="muted" style="font-size:13px">یک پیام کوتاه (اختیاری) برای ادمین بنویسید. ادمین پس از بررسی با شما در تماس خواهد بود.</p>
             <div class="form-row mt-sm">
                 <textarea id="report-text" rows="3" maxlength="500"
-                          placeholder="مثلاً: سرعت سرویس از ساعت ۲۰ پایین آمده."></textarea>
+                          placeholder="مثلاً: سرعت اشتراک از ساعت ۲۰ افت کرده است."></textarea>
             </div>
             <button id="report-submit" type="button" class="btn btn-primary btn-block mt-md">
                 ${icon('send', 'class="ico ico-leading"')}
@@ -1717,7 +1717,7 @@ function renderRenewCustomForm($panel, opts, username, orderId, reload) {
             fx_quote: monetary.fx_quote,
             price_per_gb: monetary.price_per_gb,
             duration_pricing: c.duration_pricing,
-            name: '⚙️ سرویس دلخواه',
+            name: '⚙️ پلن دلخواه',
             price,
             volume_gb: v,
             time_days: d,
@@ -1774,6 +1774,7 @@ function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
 
     let appliedDiscount = '';
     let basePrice = Number(choice.price || 0);
+    let payable = basePrice;
     if (choice.fx_quote === undefined) {
         choice.fx_quote = (choice.code === '__custom__' ? opts?.fx_quote?.custom : opts?.fx_quote?.product) || '';
     }
@@ -1788,25 +1789,16 @@ function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
             if (!code) { toast('کد تخفیف را وارد کنید', 'warn'); return; }
             $discApply.disabled = true;
             try {
-                const r = choice.code === '__custom__'
-                    ? await call('service_renew_preview', { method: 'POST', body: { username, order_id: orderId, custom: choice.custom, discount_code: code } })
-                    : await call('discount_validate', { method: 'POST', body: { code, context: 'extend', username, order_id: orderId, product_code: choice.code, base_price: basePrice } });
-                const obj = choice.code === '__custom__' ? { final_price: r?.obj?.pricing?.price, message: 'کد تخفیف اعمال شد' } : (r?.obj || {});
-                if (choice.code === '__custom__') {
-                    choice.fx_quote = r?.obj?.pricing?.fx_quote || '';
-                    choice.price = Number(r?.obj?.pricing?.price || 0);
-                }
                 appliedDiscount = code;
-                if (obj.final_price != null && $amount) $amount.textContent = `${fmtNum(obj.final_price)} تومان`;
+                await loadPreview();
                 $discMsg.style.display = 'block';
-                $discMsg.textContent = obj.message || 'کد تخفیف اعمال شد';
+                $discMsg.textContent = 'کد تخفیف اعمال شد';
                 hapticNotify('success');
             } catch (err) {
                 appliedDiscount = '';
-                if (choice.code === '__custom__') loadPreview();
+                await loadPreview(false);
                 $discMsg.style.display = 'block';
                 $discMsg.textContent = err.message || 'کد تخفیف نامعتبر است';
-                if ($amount) $amount.textContent = `${fmtNum(basePrice)} تومان`;
                 hapticNotify('error');
             } finally {
                 $discApply.disabled = false;
@@ -1818,7 +1810,7 @@ function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
     const $label = $btn.querySelector('.rc-label');
     const $preview = $host.querySelector('#rc-preview');
     let previewSeq = 0;
-    const loadPreview = async () => {
+    const loadPreview = async (throwOnError = true) => {
         const seq = ++previewSeq;
         $btn.disabled = true;
         try {
@@ -1838,17 +1830,22 @@ function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
                 choice.fx_quote = pobj.pricing.fx_quote || '';
                 choice.price_per_gb = pobj.pricing.price_per_gb;
                 choice.duration_pricing = pobj.pricing.mode === 'duration';
-                if (!appliedDiscount && $amount) $amount.textContent = `${fmtNum(choice.price)} تومان`;
-                if (choice.duration_pricing && $preview) $preview.textContent += `\n${choice.time_days} روز · ${choice.volume_gb} GB · ${fmtNum(choice.price_per_gb)} تومان/GB`;
+                if (choice.duration_pricing && $preview) $preview.textContent += `\n${choice.time_days} روز · ${choice.volume_gb} گیگ · ${fmtNum(choice.price_per_gb)} تومان به ازای هر گیگ`;
+            }
+            payable = Number(pobj.payable ?? (pobj.pricing?.price ?? basePrice));
+            if ($amount) $amount.textContent = `${fmtNum(payable)} تومان`;
+            if (pobj.renewal_reward > 0 && $preview) {
+                $preview.textContent += `\n${fmtNum(pobj.renewal_reward)} تومان هدیهٔ تمدید از مبلغ کم شد.`;
             }
             $btn.disabled = !!pobj.blocked;
         } catch (err) {
             if (seq !== previewSeq) return;
-            if ($preview) $preview.textContent = 'پیش‌نمایش تمدید موقتاً دریافت نشد؛ هنگام تأیید، وضعیت اشتراک دوباره از پنل بررسی می‌شود.';
-            $btn.disabled = choice.code === '__custom__';
+            if ($preview) $preview.textContent = err.message || 'دریافت مبلغ تمدید ممکن نشد. دوباره تلاش کنید.';
+            $btn.disabled = true;
+            if (throwOnError) throw err;
         }
     };
-    loadPreview();
+    loadPreview(false);
     const renewalOperationId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 
     $btn.addEventListener('click', async () => {
@@ -1859,7 +1856,7 @@ function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
         $btn.disabled = true;
         $label.textContent = 'در حال انجام…';
         try {
-            const body = { username, order_id: orderId, operation_id: renewalOperationId };
+            const body = { username, order_id: orderId, operation_id: renewalOperationId, expected_price: payable };
             if (choice.code === '__custom__') {
                 body.custom = choice.custom;
             } else {
@@ -1875,14 +1872,14 @@ function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
             const obj = res?.obj || {};
             if (obj.kind === 'done') {
                 hapticNotify('success');
-                const doneTitle = obj.state === 'pending_verification' ? 'در انتظار تأیید نهایی' : (obj.state === 'reserved' ? 'رزرو ثبت شد' : 'سرویس تمدید شد');
+                const doneTitle = obj.state === 'pending_verification' ? 'در انتظار تأیید نهایی' : (obj.state === 'reserved' ? 'رزرو ثبت شد' : 'اشتراک تمدید شد');
                 $host.innerHTML = `
                     <div class="card-section mt-md">
                         <div class="empty">
                             ${icon('checkCircle', 'class="ico ico-xxl ico-success"')}
                             <h3>${escapeHtml(doneTitle)}</h3>
                             <p class="muted" style="white-space:pre-line">${escapeHtml(obj.message || '')}</p>
-                            ${obj.cashback ? `<p class="muted mt-sm">🎉 ${fmtNum(obj.cashback)} تومان کش‌بک به حساب شما اضافه شد.</p>` : ''}
+                            ${obj.cashback ? `<p class="muted mt-sm">🎉 ${fmtNum(obj.cashback)} تومان هدیهٔ تمدید از مبلغ پرداخت کم شد.</p>` : ''}
                             <p class="muted mono mt-sm" style="font-size:12px">موجودی جدید: ${fmtNum(obj.balance_after)} تومان</p>
                             <button type="button" class="btn btn-primary btn-block mt-md" data-renew-continue>ادامه</button>
                         </div>
@@ -1918,6 +1915,12 @@ function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
                 choice.fx_quote = fxObj.fx_quote || '';
                 toast(`${err.message || ''} مبلغ جدید: ${fmtNum(choice.price)} تومان`, 'warn', 7000);
                 renderRenewConfirm($panel, opts, choice, username, orderId, reload);
+                return;
+            }
+            if (fxObj?.code === 'renewal_price_changed') {
+                toast(err.message, 'warn', 5000);
+                $label.textContent = old;
+                await loadPreview(false);
                 return;
             }
             if (fxObj?.code === 'checkout_closed') {
@@ -2456,12 +2459,12 @@ function requestAdminAction($panel, actionId, username, orderId) {
 const ACTION_REQUEST_META = {
     transfer: {
         title:   'انتقال اشتراک به کاربر دیگر',
-        intro:   'شناسهٔ تلگرام کاربر مقصد را وارد کنید. با تأیید نهایی، اشتراک به او منتقل می‌شود.',
+        intro:   'شناسهٔ تلگرام کاربر مقصد را وارد کنید. با تأیید نهایی، مالکیت در فاکسیما منتقل می‌شود. در ربکا، پس از انتقال باید لینک تازه را از اشتراک دریافت کرد.',
         ico:     'transfer',
         immediate: true,
         submitLabel: 'انتقال اشتراک',
         fields: [
-            { id: 'target_user_id', label: 'شناسهٔ عددی کاربر مقصد', type: 'tel', placeholder: 'مثلاً 123456789', required: true,
+            { id: 'target_user_id', label: 'شناسهٔ تلگرام کاربر مقصد', type: 'tel', placeholder: 'مثلاً 123456789', required: true,
               help: 'شناسهٔ عددی تلگرام کاربر مقصد را وارد کنید؛ یوزرنیم و شماره تلفن قابل استفاده نیست.' },
         ],
     },

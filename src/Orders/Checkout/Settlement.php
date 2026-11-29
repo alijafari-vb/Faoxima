@@ -49,15 +49,16 @@ final class Settlement
         return $row === false ? null : $row;
     }
 
-    public static function resolveWalletShortfall(PDO $pdo, array $ck, string $orderId, string $userId, int $paid, int $now): array
+    public static function resolveWalletShortfall(PDO $pdo, array $ck, string $orderId, string $userId, int $paid, int $now, string $reason = 'wallet_insufficient'): array
     {
+        self::releaseDiscount($pdo, $ck);
         \Faoxima\Wallet\Balance\Balances::incrementLocked($pdo, $userId, $paid);
         $after = $pdo->prepare("SELECT Balance FROM user WHERE id = ?");
         $after->execute([$userId]);
         $balanceAfter = (int) $after->fetchColumn();
         $pdo->prepare(
             "INSERT INTO wallet_ledger (id_user, direction, amount, balance_after, category, description, id_order, ref_table, ref_id, fulfillment_key) VALUES (?, 'credit', ?, ?, 'checkout_credit', ?, ?, 'checkout_order', ?, ?)"
-        )->execute([$userId, $paid, $balanceAfter, 'اعتبار پرداخت تأییدشده - موجودی کیف پول برای تکمیل خرید کافی نبود', $orderId, (string) $ck['checkout_id'], 'ckcredit:' . $orderId]);
+        )->execute([$userId, $paid, $balanceAfter, ($reason === 'discount_unavailable' ? 'اعتبار پرداخت تأییدشده - کد تخفیف دیگر قابل استفاده نیست' : 'اعتبار پرداخت تأییدشده - موجودی کیف پول برای تکمیل خرید کافی نبود'), $orderId, (string) $ck['checkout_id'], 'ckcredit:' . $orderId]);
         $pdo->prepare(
             "UPDATE checkout_order SET status = 'resolved_credit', resolution = 'wallet_credit', wallet_state = 'none', settle_order_id = ?, payment_order_id = ?, fulfillment_state = 'credited', updated_at = ? WHERE checkout_id = ?"
         )->execute([$orderId, $orderId, $now, $ck['checkout_id']]);
@@ -70,7 +71,7 @@ final class Settlement
             throw new RuntimeException('checkout_credit_finalize_failed');
         }
         $ck['status'] = 'resolved_credit';
-        return ['action' => 'resolved_credit', 'checkout' => $ck, 'code' => 'wallet_insufficient', 'credited' => $paid];
+        return ['action' => 'resolved_credit', 'checkout' => $ck, 'code' => $reason, 'credited' => $paid];
     }
 
     public static function gateFulfillment($runtimePdo, array $report, string $token): array
@@ -133,6 +134,12 @@ final class Settlement
                 if ($paid + 1 < (int) $ck['external_amount']) {
                     return $deny('amount_mismatch');
                 }
+                if (!self::reserveDiscount($pdo, $ck)) {
+                    if ($paid <= 0) {
+                        return $deny('discount_unavailable');
+                    }
+                    return self::resolveWalletShortfall($pdo, $ck, $orderId, $userId, $paid, $now, 'discount_unavailable');
+                }
                 if ($wallet > 0) {
                     $lockStmt = $pdo->prepare("SELECT Balance FROM user WHERE id = ? FOR UPDATE");
                     $lockStmt->execute([$userId]);
@@ -186,9 +193,47 @@ final class Settlement
         ]];
     }
 
-    public static function recordDiscount(PDO $pdo, string $owner, string $orderId, string $code): void
+    public static function reserveDiscount(PDO $pdo, array $checkout): bool
+    {
+        $code = trim((string) (Checkout::meta($checkout)['discount_code'] ?? ''));
+        if ($code === '') {
+            return true;
+        }
+        $result = \Faoxima\Orders\Discounts\SellDiscounts::discountMarkUsedAtomic(
+            $pdo, $code, (string) $checkout['id_user'], 'sell', 'checkout:' . $checkout['checkout_id']
+        );
+        if (in_array($result['reason'] ?? '', ['db_error', 'db_unavailable'], true)) {
+            throw new RuntimeException('discount_reservation_unavailable');
+        }
+        return !empty($result['ok']);
+    }
+
+    public static function releaseDiscount(PDO $pdo, array $checkout): void
+    {
+        $code = trim((string) (Checkout::meta($checkout)['discount_code'] ?? ''));
+        if ($code !== '' && !\Faoxima\Orders\Discounts\SellDiscounts::releaseWalletDiscount(
+            $pdo, $code, ['id' => $checkout['id_user']], 'checkout:' . $checkout['checkout_id']
+        )) {
+            throw new RuntimeException('discount_release_unavailable');
+        }
+    }
+
+    public static function recordDiscount(PDO $pdo, string $owner, string $orderId, string $code, ?array $checkout = null): void
     {
         if ($code === '') {
+            return;
+        }
+        try {
+            if (!empty(Checkout::meta($checkout)['discount_code'])) {
+                $reserved = $pdo->prepare("SELECT 1 FROM Giftcodeconsumed WHERE id_user = ? AND code = ?
+                    AND kind = 'sell' AND related_order = ? AND released = 0 LIMIT 1");
+                $reserved->execute([$owner, $code, 'checkout:' . $checkout['checkout_id']]);
+                if ($reserved->fetchColumn() !== false) {
+                    return;
+                }
+            }
+        } catch (Throwable $error) {
+            Checkout::log('CHECKOUT_DISCOUNT_READ_FAILED', $error->getMessage(), ['id_order' => $orderId]);
             return;
         }
         $result = \Faoxima\Orders\Discounts\SellDiscounts::discountMarkUsedAtomic($pdo, $code, $owner, 'sell', $orderId);
@@ -210,7 +255,7 @@ final class Settlement
         try {
             return \Faoxima\Orders\Checkout\Checkout::tx($runtimePdo, function (PDO $pdo) use ($ck, $report, $newStatus, $reason) {
                 $ck = \Faoxima\Orders\Checkout\Checkout::lock($pdo, (string) $ck['checkout_id'], null);
-                if ($ck === null || in_array((string) $ck['status'], ['completed', 'cancelled', 'expired', 'failed', 'resolved_credit'], true) || (string) ($ck['settle_order_id'] ?? '') !== '') {
+                if ($ck === null || in_array((string) $ck['status'], ['completed', 'resolved_credit'], true) || (string) ($ck['settle_order_id'] ?? '') !== '') {
                     return 'noop';
                 }
                 $orderId = (string) ($report['id_order'] ?? '');
@@ -225,8 +270,11 @@ final class Settlement
                 if (in_array((string) $own->fetchColumn(), array_merge(\Faoxima\Orders\Checkout\Checkout::fulfillingPaymentStatuses(), ['paid']), true)) {
                     return 'in_fulfillment';
                 }
-                $pdo->prepare("UPDATE checkout_order SET status = ?, fulfillment_state = ?, updated_at = ? WHERE checkout_id = ?")
-                    ->execute([$newStatus, $reason, time(), $ck['checkout_id']]);
+                self::releaseDiscount($pdo, $ck);
+                if (!in_array((string) $ck['status'], ['cancelled', 'expired', 'failed'], true)) {
+                    $pdo->prepare("UPDATE checkout_order SET status = ?, fulfillment_state = ?, updated_at = ? WHERE checkout_id = ?")
+                        ->execute([$newStatus, $reason, time(), $ck['checkout_id']]);
+                }
                 return 'released';
             });
         } catch (Throwable $e) {
@@ -278,6 +326,7 @@ final class Settlement
                     )->execute([$userId, $wallet, (int) $after->fetchColumn(), 'بازگشت سهم کیف پول - خرید تکمیل نشد', $orderId, (string) $ck['checkout_id'], 'ckwalletrefund:' . (string) $ck['checkout_id']]);
                     $restored = true;
                 }
+                self::releaseDiscount($pdo, $ck);
                 $pdo->prepare("UPDATE checkout_order SET status = 'failed', wallet_state = ?, fulfillment_state = ?, updated_at = ? WHERE checkout_id = ?")
                     ->execute([$restored ? 'refunded' : (string) $ck['wallet_state'], substr($reason, 0, 20), time(), $ck['checkout_id']]);
                 return $restored ? 'wallet_restored' : 'failed';

@@ -146,7 +146,7 @@ final class ServiceDispute
 
             $LastTraffic = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['data_limit']) : $textbotlang['users']['stateus']['Unlimited'];
 
-            $output = $DataUserOut['data_limit'] - $DataUserOut['used_traffic'];
+            $output = max(0, (float) ($DataUserOut['data_limit'] ?? 0) - (float) ($DataUserOut['used_traffic'] ?? 0));
             $RemainingVolume = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($output) : "نامحدود";
 
             $usedTrafficGb = $DataUserOut['used_traffic'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['used_traffic']) : $textbotlang['users']['stateus']['Notconsumed'];
@@ -160,13 +160,11 @@ final class ServiceDispute
                 $dateTime->setTimezone(new DateTimeZone('Asia/Tehran'));
                 $lastupdate = jdate('Y/m/d H:i:s', $dateTime->getTimestamp());
             }
-            if ($DataUserOut['data_limit'] != null && $DataUserOut['used_traffic'] != null) {
-                $Percent = ($DataUserOut['data_limit'] - $DataUserOut['used_traffic']) * 100 / $DataUserOut['data_limit'];
+            if (($DataUserOut['data_limit'] ?? 0) > 0 && is_numeric($DataUserOut['used_traffic'] ?? null)) {
+                $Percent = min(100, $output * 100 / $DataUserOut['data_limit']);
             } else {
                 $Percent = "100";
             }
-            if ($Percent < 0)
-                $Percent = -($Percent);
             $Percent = round($Percent, 2);
             $textdisorder .= "
 
@@ -184,14 +182,14 @@ final class ServiceDispute
 📶 اخرین زمان اتصال  : $lastonline
 🔄 اخرین زمان آپدیت لینک اشتراک  : $lastupdate
 #️⃣ کلاینت متصل شده :<code>{$DataUserOut['sub_last_user_agent']}</code>";
-            $delivered = false;
-            foreach ($admin_ids as $admin) {
-                $adminrulecheck = \Faoxima\Core\Database\Db::select("admin", "*", "id_admin", $admin, "select");
-                if ($adminrulecheck['rule'] == "Seller")
-                    continue;
-                $sent = sendmessage($admin, $textdisorder, $Response, 'html');
-                $delivered = $delivered || !empty($sent['ok']);
-            }
+            $summary = "⚠️ گزارش اختلال اشتراک\nنام اشتراک: <code>"
+                . htmlspecialchars((string) $nameloc['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                . "</code>\nشماره سفارش: <code>" . htmlspecialchars((string) $id_invoice, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                . "</code>\nشناسهٔ تلگرام کاربر: <code>" . htmlspecialchars((string) $from_id, ENT_QUOTES, 'UTF-8') . '</code>';
+            $reportSettings = \Faoxima\Core\Database\Db::select('setting', '*');
+            $delivered = \Faoxima\Telegram\Support\DisputeReports::deliver(
+                is_array($reportSettings) ? $reportSettings : [], $summary, $textdisorder, $Response
+            );
             $bakinfos = json_encode([
                 'inline_keyboard' => [
                     [

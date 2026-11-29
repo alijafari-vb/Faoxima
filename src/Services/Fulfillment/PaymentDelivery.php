@@ -64,7 +64,11 @@ final class PaymentDelivery
             return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'checkout_gate_error:' . $rxGateCode, true);
         }
         if ($rxGateAction === 'resolved_credit') {
-            sendmessage($Balance_id['id'], \Faoxima\Telegram\Support\MessageTemplates::get('payment_wallet_insufficient_credited', ['amount' => \Faoxima\Core\Support\Formatting::rxFormatToman($rxGate['credited'])]), $keyboard, 'HTML');
+            $amount = \Faoxima\Core\Support\Formatting::rxFormatToman($rxGate['credited']);
+            $text = $rxGateCode === 'discount_unavailable'
+                ? "ظرفیت کد تخفیف تمام شده بود. مبلغ $amount تومان به کیف پول شما اضافه شد."
+                : \Faoxima\Telegram\Support\MessageTemplates::get('payment_wallet_insufficient_credited', ['amount' => $amount]);
+            sendmessage($Balance_id['id'], $text, $keyboard, 'HTML');
             return \Faoxima\Payments\Fulfillment\Claims::result('completed', 'wallet_credit', ['resolved' => 'wallet_credit']);
         }
         if ($rxGateAction === 'deny') {

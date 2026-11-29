@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Faoxima\Api\Handlers;
 
 use ManagePanel;
-use Throwable;
 
 final class ServiceSimpleActionHandler extends \Faoxima\Api\Handlers\BaseHandler
 {
@@ -32,7 +31,7 @@ final class ServiceSimpleActionHandler extends \Faoxima\Api\Handlers\BaseHandler
                 $this->handleNote($invoice);
                 return;
             case 'toggle_status':
-                $this->handleToggleStatus($invoice, $panel);
+                $this->handleToggleStatus($invoice);
                 return;
             case 'report_problem':
                 $this->handleReportProblem($invoice, $panel);
@@ -74,59 +73,22 @@ final class ServiceSimpleActionHandler extends \Faoxima\Api\Handlers\BaseHandler
     }
 
 
-    private function handleToggleStatus(array $invoice, array $panel): void
+    private function handleToggleStatus(array $invoice): void
     {
-        if (!\Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($panel, 'changeservice')) {
-            \Faoxima\Api\Runtime\Response::fail(409, '❌ این قابلیت درحال حاضر در دسترس نیست');
+        $desired = \Faoxima\Api\Runtime\Input::string($this->data, 'desired_status');
+        if (!in_array($desired, ['active', 'disabled'], true)) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'جزئیات اشتراک را دوباره باز و وضعیت موردنظر را تأیید کنید.');
         }
-        if (($invoice['Status'] ?? '') === 'disablebyadmin') {
-            \Faoxima\Api\Runtime\Response::fail(409, '❌ این قابلیت درحال حاضر در دسترس نیست');
+        $result = \Faoxima\Services\Subscriptions\SubscriptionStatus::change(
+            \Faoxima\Api\Runtime\Db::pdo(), new ManagePanel(), $invoice, $desired
+        );
+        if ($result['code'] !== 200) {
+            \Faoxima\Api\Runtime\Response::fail($result['code'], $result['message']);
         }
-
-        $managePanel = new ManagePanel();
-
-
-        $remote = $managePanel->DataUser($invoice['Service_location'], $invoice['username'], 'links', (string) $invoice['id_invoice']);
-        if (!is_array($remote)) {
-            \Faoxima\Api\Runtime\Response::fail(502, '❌ ارتباط با پنل برقرار نشد');
-        }
-        $remoteStatus = (string)($remote['status'] ?? '');
-        if ($remoteStatus === 'active' && !$managePanel->HasLiveConnectionHistory($panel, $remote)) {
-            \Faoxima\Api\Runtime\Response::fail(409, 'ابتدا به کانفیگ متصل شوید و سپس مجدداً تلاش کنید.');
-        }
-        if ($remoteStatus === 'on_hold') {
-            \Faoxima\Api\Runtime\Response::fail(409, 'ابتدا به کانفیگ متصل شوید و سپس مجدداً تلاش کنید.');
-        }
-        if ($remoteStatus === 'Unsuccessful') {
-            \Faoxima\Api\Runtime\Response::fail(502, '❌ خطایی در دریافت وضعیت اشتراک از پنل رخ داده است');
-        }
-
-        $output = $managePanel->Change_status((string)$invoice['username'], (string)$invoice['Service_location']);
-        if (!is_array($output) || (string)($output['status'] ?? '') === 'Unsuccessful') {
-            if (($output['code'] ?? '') === 'not_connected') {
-                \Faoxima\Api\Runtime\Response::fail(409, (string)$output['msg']);
-            }
-            \Faoxima\Api\Runtime\Response::fail(502, '❌ تغییر وضعیت اشتراک انجام نشد. لطفاً دوباره تلاش کنید.');
-        }
-
-
-        $remoteAfter = $managePanel->DataUser($invoice['Service_location'], $invoice['username'], 'links', (string) $invoice['id_invoice']);
-        $newStatus = is_array($remoteAfter) ? (string)($remoteAfter['status'] ?? '') : '';
-
-        ServiceHandler::invalidatePanelCache($invoice['Service_location'], $invoice['username'], $invoice['id_invoice']);
-        if (!in_array($newStatus, ['active', 'disabled'], true) || $newStatus === $remoteStatus) {
-            \Faoxima\Api\Runtime\Response::fail(502, 'وضعیت جدید اشتراک تأیید نشد. پیش از اقدام دوباره، اطلاعات اشتراک را به‌روز کنید.');
-        }
-        \Faoxima\Core\Database\Db::update('invoice', 'Status', $newStatus, 'id_invoice', $invoice['id_invoice']);
-
-        $msg = $newStatus === 'active'
-            ? '✅ اشتراک فعال شد'
-            : '✅ اشتراک غیرفعال شد';
-
         \Faoxima\Api\Runtime\Response::ok([
-            'kind'    => 'done',
-            'message' => $msg,
-            'status'  => $newStatus,
+            'kind' => 'done',
+            'message' => $result['message'],
+            'status' => $desired,
         ]);
     }
 
@@ -144,33 +106,16 @@ final class ServiceSimpleActionHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $userId = (string)$this->user['id'];
         $userName = (string)($this->user['username'] ?? '');
-        $channel = (string)($this->setting['Channel_Report'] ?? '');
-        $topicRow = \Faoxima\Core\Database\Db::select('topicid', 'idreport', 'report', 'otherservice', 'select');
-        $topic = is_array($topicRow) ? (string)($topicRow['idreport'] ?? '') : '';
-
         $report =
             "⚠️ گزارش اختلال اشتراک (از مینی‌اپ)\n\n" .
-            "<blockquote>👤 کاربر: <code>{$userId}</code>" . ($userName !== '' ? ' (@' . htmlspecialchars($userName, ENT_QUOTES) . ')' : '') . "</blockquote>\n" .
+            "<blockquote>شناسهٔ تلگرام کاربر: <code>{$userId}</code>" . ($userName !== '' ? ' (@' . htmlspecialchars($userName, ENT_QUOTES) . ')' : '') . "</blockquote>\n" .
             "<blockquote>🌍 پنل: " . htmlspecialchars((string)$invoice['Service_location'], ENT_QUOTES) . "</blockquote>\n" .
-            "<blockquote>🛍 محصول: " . htmlspecialchars((string)$invoice['name_product'], ENT_QUOTES) . "</blockquote>\n" .
+            "<blockquote>🛍 نام پلن: " . htmlspecialchars((string)$invoice['name_product'], ENT_QUOTES) . "</blockquote>\n" .
             "<blockquote>👤 نام اشتراک: <code>" . htmlspecialchars((string)$invoice['username'], ENT_QUOTES) . "</code></blockquote>\n" .
+            "<blockquote>شماره سفارش: <code>" . htmlspecialchars((string) $invoice['id_invoice'], ENT_QUOTES) . "</code></blockquote>\n" .
             ($userText !== '' ? "\n<blockquote>📝 توضیحات کاربر:\n" . htmlspecialchars($userText, ENT_QUOTES) . "</blockquote>\n" : '');
 
-        if ($channel === '') {
-            \Faoxima\Api\Runtime\Response::fail(503, 'ارسال گزارش اختلال در حال حاضر در دسترس نیست. از بخش پشتیبانی استفاده کنید.');
-        }
-        try {
-            $sent = telegram('sendmessage', [
-                'chat_id'           => $channel,
-                'message_thread_id' => $topic,
-                'text'              => $report,
-                'parse_mode'        => 'HTML',
-            ]);
-        } catch (Throwable $e) {
-            \Faoxima\Api\Runtime\Logger::warn('Disorder report send failed', ['err' => $e->getMessage()]);
-            $sent = null;
-        }
-        if (empty(is_object($sent) ? $sent->ok : $sent['ok'])) {
+        if (!\Faoxima\Telegram\Support\DisputeReports::deliver($this->setting, $report)) {
             \Faoxima\Api\Runtime\Response::fail(502, 'ارسال گزارش اختلال تأیید نشد. دوباره تلاش کنید یا از بخش پشتیبانی پیام دهید.');
         }
 

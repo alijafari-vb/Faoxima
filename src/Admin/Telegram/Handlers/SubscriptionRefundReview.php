@@ -90,40 +90,52 @@ final class SubscriptionRefundReview
             Replies::nm_adminInstantReply($admin, 'درخواست رد شد.', $back, 'HTML');
             return;
         }
+        // Existing confirmation buttons predate the distinction between manual and automatic amounts.
+        if ($action === 'confirm' && $request['status'] === 'waiting') {
+            Replies::nm_adminInstantReply($admin, 'مبلغ را دوباره از منوی درخواست تعیین و تأیید کنید.', SubscriptionRefunds::keyboard($id), 'HTML');
+            return;
+        }
+        $automatic = in_array($action, ['auto', 'confirm_auto'], true);
+        $confirming = in_array($action, ['confirm_auto', 'confirm_manual'], true);
         $amount = (int) ($request['refund_amount'] ?? 0);
         if ($request['status'] === 'waiting') {
             if ($action === 'auto') {
                 $live = SubscriptionRefunds::panelState($pdo, $provider, $invoice);
-                $amount = SubscriptionRefunds::automaticAmount($pdo, $invoice, $live, time());
+                $amount = SubscriptionRefunds::automaticQuote($pdo, $invoice, $live);
                 if ($amount === null) {
                     Replies::nm_adminInstantReply($admin, 'محاسبهٔ مبلغ از وضعیت فعلی اشتراک ممکن نیست. در صورت بررسی، مبلغ را دستی تعیین کنید.',
                         SubscriptionRefunds::keyboard($id), 'HTML');
                     return;
                 }
             } else {
-                $raw = ServiceSearch::asciiDigits(trim($action === 'confirm' ? ($parts[3] ?? '') : $text));
+                $raw = ServiceSearch::asciiDigits(trim($confirming ? ($parts[3] ?? '') : $text));
                 if (!preg_match('/^[0-9]{1,10}$/D', $raw) || (float) $raw > 2147483647) {
                     Replies::nm_adminInstantReply($admin, 'مبلغ معتبر را به تومان بفرستید.', $back, 'HTML');
                     return;
                 }
                 $amount = (int) $raw;
             }
-            if ($action !== 'confirm') {
-                $confirm = json_encode(['inline_keyboard' => [[
-                    ['text' => 'تأیید حذف و بازگشت وجه', 'callback_data' => "subrf:confirm:$id:$amount"],
-                    ['text' => 'بازگشت به درخواست', 'callback_data' => "subrf:show:$id"],
-                ]]]);
-                Steps::step('home', $admin);
-                Replies::nm_adminInstantReply($admin, SubscriptionRefunds::summary($request, $invoice)
-                    . "\n\nمبلغ بازگشت به کیف پول: <b>" . Formatting::rxFormatToman($amount) . ' تومان</b>', $confirm, 'HTML');
-                return;
-            }
+        }
+        $result = $confirming || $request['status'] === 'processing'
+            ? SubscriptionRefunds::approve($pdo, $provider, $id, $amount, $automatic)
+            : ['status' => 'quote'];
+        if (in_array($result['status'], ['quote', 'quote_changed'], true)) {
+            $amount = $result['amount'] ?? $amount;
+            $mode = $automatic ? 'confirm_auto' : 'confirm_manual';
+            $confirm = json_encode(['inline_keyboard' => [[
+                ['text' => 'تأیید حذف و بازگشت وجه', 'callback_data' => "subrf:$mode:$id:$amount"],
+                ['text' => 'بازگشت به درخواست', 'callback_data' => "subrf:show:$id"],
+            ]]]);
+            Steps::step('home', $admin);
+            $notice = $result['status'] === 'quote_changed' ? "\n\nمبلغ از آخرین بررسی تغییر کرده است." : '';
+            Replies::nm_adminInstantReply($admin, SubscriptionRefunds::summary($request, $invoice) . $notice
+                . "\n\nمبلغ بازگشت به کیف پول: <b>" . Formatting::rxFormatToman($amount) . ' تومان</b>', $confirm, 'HTML');
+            return;
         }
 
-        $result = SubscriptionRefunds::approve($pdo, $provider, $id, $amount);
         if ($result['status'] !== 'refunded') {
             Replies::nm_adminInstantReply($admin, SubscriptionRefunds::message($result['status']),
-                (in_array($result['status'], ['processing', 'review_required', 'busy', 'queued_renewal'], true)
+                (in_array($result['status'], ['processing', 'review_required', 'busy', 'queued_renewal', 'manual_amount_required', 'panel_unavailable'], true)
                     ? SubscriptionRefunds::keyboard($id, $request['status'] === 'processing' || $result['status'] === 'processing') : $back), 'HTML');
             return;
         }

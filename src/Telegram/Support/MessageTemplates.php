@@ -223,7 +223,7 @@ final class MessageTemplates
         $d['service_usage_30d_report'] = self::def('msg_service_manage', 'گزارش مصرف ۳۰ روز اخیر', "📊 مصرف ۳۰ روز اخیر به‌تفکیک سرور:\n\n{usage}", ['usage' => 'جدول مصرف به‌تفکیک سرور (متن آمادهٔ برنامه)']);
         $d['service_server_change_success'] = self::def('msg_service_manage', 'تغییر سرور موفق', "✅ سرور با موفقیت تغییر کرد.");
         $d['service_server_change_failed'] = self::def('msg_service_manage', 'تغییر سرور ناموفق', "❌ تغییر سرور ناموفق بود.");
-        $d['service_connect_first'] = self::def('msg_service_manage', 'ابتدا به کانفیگ متصل شوید', "ابتدا به کانفیگ متصل شوید و سپس مجدداً تلاش کنید.");
+        $d['service_connect_first'] = self::def('msg_service_manage', 'اتصال اولیهٔ اشتراک', "ابتدا یک‌بار به اشتراک متصل شوید و سپس دوباره تلاش کنید.");
         $d['service_config_file_prepare_failed'] = self::def('msg_service_manage', 'خطا در آماده‌سازی فایل کانفیگ', "❌ خطا در آماده‌سازی فایل کانفیگ.");
         $d['service_config_file_panel_failed'] = self::def('msg_service_manage', 'خطا در دریافت فایل کانفیگ از پنل', "❌ خطا در دریافت فایل کانفیگ از پنل.");
         $d['service_link_change_failed'] = self::def('msg_service_manage', 'خطا در تغییر لینک', "❌ خطایی در تغییر لینک رخ داده است.");
@@ -390,13 +390,13 @@ final class MessageTemplates
 
         $d['service_btn_renew'] = self::def('msg_btn_service', 'دکمه: تمدید اشتراک', "♻️ تمدید اشتراک");
         $d['service_btn_buy_new'] = self::def('msg_btn_service', 'دکمه: خرید اشتراک جدید', "🛒 خرید اشتراک جدید");
-        $d['service_btn_confirm_disable'] = self::def('msg_btn_service', 'دکمه: تایید و غیرفعال‌کردن کانفیگ', "✅ تایید و غیرفعال کانفیگ");
-        $d['service_btn_confirm_enable'] = self::def('msg_btn_service', 'دکمه: تایید و فعال‌کردن کانفیگ', "✅ تایید و فعال کانفیگ");
+        $d['service_btn_confirm_disable'] = self::def('msg_btn_service', 'دکمهٔ تأیید غیرفعال‌سازی', "✅ تأیید و غیرفعال کردن");
+        $d['service_btn_confirm_enable'] = self::def('msg_btn_service', 'دکمهٔ تأیید فعال‌سازی', "✅ تأیید و فعال کردن");
         $d['service_btn_copy_config'] = self::def('msg_btn_service', 'دکمه: کپی کانفیگ', "📋 کپی کانفیگ");
         $d['service_btn_config_info'] = self::def('msg_btn_service', 'دکمه: اطلاعات کانفیگ', "⚙️ اطلاعات کانفیگ");
         $d['service_select_squad'] = self::def('msg_service_manage', 'انتخاب سرور (Squad)', "🌍 یک سرور (Squad) انتخاب کنید:");
-        $d['service_disable_confirm'] = self::def('msg_service_manage', 'تأیید خاموش‌کردن کانفیگ', "📌 با تایید گزینه زیر کانفیگ شما خاموش و دیگر امکان اتصال به کانفیگ وجود ندارد.\n⚠️ در صورتی که میخواهید مجدد کانفیگ فعال شود باید از بخش مدیریت اشتراک دکمه <u>💡 روشن کردن اکانت</u> را کلیک کنید");
-        $d['service_enable_confirm'] = self::def('msg_service_manage', 'تأیید روشن‌کردن کانفیگ', "📌 با تایید گزینه زیر کانفیگ شما روشن خواهد شد. و می توانید به کانفیگ خود متصل شوید\n⚠️ در صورتی که میخواهید مجدد کانفیگ غیرفعال شود باید از بخش مدیریت اشتراک دکمه <u>❌ خاموش کردن اکانت</u>را کلیک کنید");
+        $d['service_disable_confirm'] = self::def('msg_service_manage', 'تأیید غیرفعال کردن اشتراک', "با غیرفعال کردن اشتراک، اتصال متوقف می‌شود. برای استفادهٔ دوباره، اشتراک را از همین بخش فعال کنید.");
+        $d['service_enable_confirm'] = self::def('msg_service_manage', 'تأیید فعال کردن اشتراک', "با فعال کردن اشتراک، اتصال دوباره برقرار می‌شود.");
         $d['service_select_config_from_list'] = self::def('msg_service_manage', 'انتخاب کانفیگ از لیست', "📌 از لیست زیر یک کانفیگ را انتخاب استفاده نمایید.");
         $d['service_config_file_fetch_failed_default'] = self::def('msg_service_manage', 'خطای پیش‌فرض دریافت فایل کانفیگ', "خطا در دریافت فایل کانفیگ؛ دوباره تلاش کنید.");
 
@@ -478,8 +478,8 @@ final class MessageTemplates
         $d['service_info_changelink_hint'] = self::def('msg_service_info', 'راهنمای تغییر لینک', "💡 برای قطع دسترسی دیگران کافیست روی گزینه \"تغییر لینک\" کلیک کنید.");
         $d['service_not_found_alert'] = self::def('msg_service_info', 'هشدار: سرویس پیدا نشد', "❌ سرویس پیدا نشد");
         $d['service_info_refreshed_alert'] = self::def('msg_service_info', 'هشدار: اطلاعات بروز شد', "♻️ اطلاعات بروز شد");
-        $d['service_btn_account_off'] = self::def('msg_btn_service', 'دکمه: خاموش کردن اکانت', "❌ خاموش کردن اکانت");
-        $d['service_btn_account_on'] = self::def('msg_btn_service', 'دکمه: روشن کردن اکانت', "💡 روشن کردن اکانت");
+        $d['service_btn_account_off'] = self::def('msg_btn_service', 'دکمهٔ غیرفعال کردن اشتراک', "❌ غیرفعال کردن اشتراک");
+        $d['service_btn_account_on'] = self::def('msg_btn_service', 'دکمهٔ فعال کردن اشتراک', "💡 فعال کردن اشتراک");
 
         $cryptoInvoiceVars = ['order_id' => 'کد فاکتور', 'currency' => 'ارز', 'network' => 'شبکه', 'amount_irt' => 'مبلغ قابل پرداخت به تومان', 'amount' => 'مقدار دقیق ارز', 'wallet' => 'آدرس کیف پول مقصد', 'memo_block' => 'بلوک ممو (در صورت نیاز)', 'expire_min' => 'مدت اعتبار به دقیقه', 'explorer_hint' => 'راهنمای لینک اکسپلورر'];
         $d['payment_crypto_invoice_manual'] = self::def('msg_pay_crypto', 'فاکتور کریپتو: بررسی دستی', "🛠 <b>فاکتور پرداخت کریپتو (بررسی دستی)</b>\n\n🛒 کد فاکتور: <code>{order_id}</code>\n💎 ارز: <b>{currency}</b>  •  🌐 شبکه: <b>{network}</b>\n💸 مبلغ قابل پرداخت: {amount_irt} تومان\n\n🪙 <b>مبلغ دقیقی که باید ارسال کنید:</b>\n<code>{amount}</code>\n(معادل {amount_irt} تومان)\n\n📥 <b>آدرس کیف پول مقصد:</b>\n<blockquote>{wallet}</blockquote>\n\n{memo_block}❗️ <b>دقیقاً همین مقدار</b> را ارسال کنید. تفاوت در ارقام باعث می‌شود ربات تراکنش شما را شناسایی نکند.\n⏰ مدت اعتبار: حدود {expire_min} دقیقه.\n\n⚠️ <b>این شبکه به‌صورت خودکار بررسی نمی‌شود.</b> بعد از پرداخت، روی دکمه «✅ پرداخت کردم» بزنید، هش/لینک تراکنش را ارسال کنید و سپس <b>عکس رسید تراکنش را نیز ارسال کنید</b> — بدون عکس رسید، درخواست شما برای ادمین ثبت نمی‌شود.\n{explorer_hint}", $cryptoInvoiceVars);
@@ -601,8 +601,8 @@ final class MessageTemplates
         $d['service_renewal_invoice_preview'] = self::def('msg_service_renew', 'پیش‌فاکتور تمدید (انتخاب محصول)', "📜 فاکتور تمدید شما برای اشتراک {username} ایجاد شد.\n\n🛍 نام پلن: {product}\n💸 مبلغ تمدید : {price} تومان\n⏱ مدت زمان تمدید :{days} روز\n🔋 حجم تمدید :{volume}\n✍️ توضیحات : {note}\n💸 موجودی کیف پول : {balance}", $renewVars);
         $d['service_renewal_invoice_preview_alt'] = self::def('msg_service_renew', 'پیش‌فاکتور تمدید (تکرار سفارش)', "📜 فاکتور تمدید شما برای اشتراک {username} ایجاد شد.\n\n🛍 نام پلن: {product}\n💸 مبلغ تمدید :{price}\n⏱ مدت زمان تمدید :{days} روز\n🔋 حجم تمدید :{volume} گیگ\n✍️ توضیحات : {note}\n💸 موجودی کیف پول : {balance}", $renewVars);
         $d['service_renewal_confirm_hint'] = self::def('msg_service_renew', 'راهنمای تأیید تمدید', "✅ برای تایید و تمدید اشتراک روی دکمه زیر کلیک کنید");
-        $d['service_bulk_invoice_preview'] = self::def('msg_service_buy', 'پیش‌فاکتور خرید انبوه', "\n📇 پیش فاکتور شما:\n👤 نام کاربری: <code>{username}</code>\n🔐 نام سرویس: {product}\n📆 مدت اعتبار: {days} روز\n💶 قیمت: {price}  تومان\n👥 حجم اکانت: {volume} گیگ\n💵 موجودی کیف پول شما : {balance}\n⭕️تعداد کانفیگ : {count}\n\n💰 سفارش شما آماده پرداخت است.  ", ['username' => 'نام کاربری', 'product' => 'نام سرویس', 'days' => 'مدت اعتبار', 'price' => 'قیمت', 'volume' => 'حجم', 'balance' => 'موجودی کیف پول', 'count' => 'تعداد کانفیگ']);
-        $d['service_discount_invoice_preview'] = self::def('msg_service_buy', 'پیش‌فاکتور با کد تخفیف', "\n📇 پیش فاکتور شما:\n👤 نام کاربری: <code>{username}</code>\n🔐 نام سرویس: {product}\n📆 مدت اعتبار: {days} روز\n💶 قیمت اصلی : <del>{price_main} تومان</del>\n💶 قیمت با تخفیف: {price_discounted}  تومان\n👥 حجم اکانت: {volume} گیگ\n💵 موجودی کیف پول شما : {balance}\n\n        💰 سفارش شما آماده پرداخت است.  ", ['username' => 'نام کاربری', 'product' => 'نام سرویس', 'days' => 'مدت اعتبار', 'price_main' => 'قیمت اصلی', 'price_discounted' => 'قیمت با تخفیف', 'volume' => 'حجم', 'balance' => 'موجودی کیف پول']);
+        $d['service_bulk_invoice_preview'] = self::def('msg_service_buy', 'پیش‌فاکتور خرید انبوه', "\n📇 پیش فاکتور شما:\n👤 نام کاربری: <code>{username}</code>\n🔐 نام سرویس: {product}\n📆 مدت اعتبار: {days} روز\n💶 قیمت: {price}  تومان\n👥 حجم اشتراک: {volume} گیگ\n💵 موجودی کیف پول شما : {balance}\n⭕️تعداد کانفیگ : {count}\n\n💰 سفارش شما آماده پرداخت است.  ", ['username' => 'نام کاربری', 'product' => 'نام سرویس', 'days' => 'مدت اعتبار', 'price' => 'قیمت', 'volume' => 'حجم', 'balance' => 'موجودی کیف پول', 'count' => 'تعداد کانفیگ']);
+        $d['service_discount_invoice_preview'] = self::def('msg_service_buy', 'پیش‌فاکتور با کد تخفیف', "\n📇 پیش فاکتور شما:\n👤 نام کاربری: <code>{username}</code>\n🔐 نام سرویس: {product}\n📆 مدت اعتبار: {days} روز\n💶 قیمت اصلی : <del>{price_main} تومان</del>\n💶 قیمت با تخفیف: {price_discounted}  تومان\n👥 حجم اشتراک: {volume} گیگ\n💵 موجودی کیف پول شما : {balance}\n\n        💰 سفارش شما آماده پرداخت است.  ", ['username' => 'نام کاربری', 'product' => 'نام سرویس', 'days' => 'مدت اعتبار', 'price_main' => 'قیمت اصلی', 'price_discounted' => 'قیمت با تخفیف', 'volume' => 'حجم', 'balance' => 'موجودی کیف پول']);
         $d['service_preview_line_user_count'] = self::def('msg_service_buy', 'پیش‌فاکتور: سطر تعداد کاربر', "👥 تعداد کاربر: {count}", ['count' => 'تعداد کاربر']);
         $d['service_preview_line_device_limit'] = self::def('msg_service_buy', 'پیش‌فاکتور: سطر محدودیت دستگاه', "🔒 محدودیت دستگاه: {count} دستگاه", ['count' => 'تعداد دستگاه']);
 

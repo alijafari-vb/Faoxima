@@ -118,7 +118,7 @@ final class AdditionalTraffic
                 ];
             }
             $keyboardsetting = json_encode(['inline_keyboard' => $__volumeRows]);
-            $priceextra = number_format($priceextra, 0);
+            $priceextra = number_format(ExtraPurchase::finalPrice((float) $priceextra, $marzban_list_get, 'volume', (int) $user['pricediscount']));
             $extrapricevalues = number_format($extrapricevalue, 0);
             $textextra = \Faoxima\Telegram\Support\MessageTemplates::get('service_extra_traffic_invoice', ['price' => $extrapricevalues, 'amount' => $text, 'total' => $priceextra]);
             sendmessage($from_id, $textextra, $keyboardsetting, 'HTML');

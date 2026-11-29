@@ -97,6 +97,33 @@ final class ChannelNavigation
         return func_num_args() < 2 ? array_merge($missing, $check_failed) : $missing;
     }
 
+    public static function checkMembership(array $channels, $userId, bool $fresh = false): array
+    {
+        $cacheKey = 'faoxima:joinchannel:' . $userId . ':' . hash('sha256', implode(',', $channels));
+        $cacheEnabled = function_exists('apcu_enabled') && apcu_enabled();
+        $redis = \Faoxima\Core\Cache\RedisCache::class;
+        if (!$fresh) {
+            $cached = $cacheEnabled ? apcu_fetch($cacheKey) : json_decode((string) $redis::rx_redis_get($cacheKey), true);
+            if (is_array($cached)) {
+                return [$cached, []];
+            }
+        }
+        $failed = [];
+        $missing = self::channelForUser($channels, $userId, $failed);
+        if ($cacheEnabled) {
+            if ($failed === []) {
+                apcu_store($cacheKey, $missing, 30);
+            } else {
+                apcu_delete($cacheKey);
+            }
+        } elseif ($failed === []) {
+            $redis::rx_redis_set($cacheKey, json_encode($missing), 30);
+        } else {
+            $redis::rx_redis_del($cacheKey);
+        }
+        return [$missing, $failed];
+    }
+
     public static function channelForUser(array $channels, $fromId, &$checkFailed): array
     {
         $channel_link = [];

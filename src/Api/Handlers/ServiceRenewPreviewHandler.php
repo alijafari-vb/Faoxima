@@ -28,10 +28,11 @@ final class ServiceRenewPreviewHandler extends \Faoxima\Api\Handlers\BaseHandler
         $panel['_custom_quote_user'] = [(string)$this->user['id'], (string)($this->user['agent'] ?? 'f'), (int)($this->user['pricediscount'] ?? 0)];
         $custom = \Faoxima\Api\Runtime\Input::array($this->data, 'custom');
         $monetary = null;
+        $agent = (string) ($this->user['agent'] ?? 'f');
+        $discountCode = \Faoxima\Api\Runtime\Input::string($this->data, 'discount_code');
         if (!empty($custom)) {
             $volume = max(0, (int)($custom['volume_gb'] ?? 0));
             $days = max(0, (int)($custom['time_days'] ?? 0));
-            $agent = (string)($this->user['agent'] ?? 'f');
             $pricingPanel = \Faoxima\Orders\Pricing\CustomDuration::fx_custom_renew_panel($panel, $agent);
             if ($volume < (\Faoxima\Orders\Pricing\ExchangePricing::fxPanelRawUnitPrice($pricingPanel, 'mainvolume', $agent) ?? 0)
                 || $volume > (\Faoxima\Orders\Pricing\ExchangePricing::fxPanelRawUnitPrice($pricingPanel, 'maxvolume', $agent) ?? 0)
@@ -52,7 +53,9 @@ final class ServiceRenewPreviewHandler extends \Faoxima\Api\Handlers\BaseHandler
             } catch (InvalidArgumentException $e) {
                 \Faoxima\Api\Runtime\Response::badRequest($e->getMessage());
             }
-            $monetary['price'] = $panel['_custom_quote_total'];
+            $priceBeforeReward = (int) $panel['_custom_quote_total'];
+            $rewardBase = (float) $panel['_custom_reward_base'];
+            $monetary['price'] = $priceBeforeReward;
             $monetary['fx_quote'] = \Faoxima\Orders\Pricing\ExchangePricing::fxQuoteToken($panel, $kinds);
         } else {
             $code = \Faoxima\Api\Runtime\Input::string($this->data, 'product_code');
@@ -60,17 +63,36 @@ final class ServiceRenewPreviewHandler extends \Faoxima\Api\Handlers\BaseHandler
                 \Faoxima\Api\Runtime\Response::badRequest('product_code or custom is required');
             }
             $product = \Faoxima\Api\Runtime\Db::fetchOne(
-                "SELECT Volume_constraint, Service_time FROM product
+                "SELECT * FROM product
                   WHERE (FIND_IN_SET(:loc, Location) > 0 OR Location = '/all') AND code_product = :code
+                    AND (FIND_IN_SET(:agent, REPLACE(agent, ' ', '')) > 0 OR agent IN ('all', 'allusers'))
                   LIMIT 1",
-                [':loc' => $invoice['Service_location'], ':code' => $code]
+                [':loc' => $invoice['Service_location'], ':code' => $code, ':agent' => $agent]
             );
-            if (!is_array($product)) {
+            if (!is_array($product) || !$this->productIsAllowedForAgent($product, $agent)) {
                 \Faoxima\Api\Runtime\Response::notFound('Product not found');
             }
             $volume = $product['Volume_constraint'];
             $days = $product['Service_time'];
+            $product = \Faoxima\Orders\Pricing\ExchangePricing::fxApplyToProduct($product, $panel, $agent);
+            $rewardBase = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($product['price_product'], $panel, 'product');
+            if ($discountCode !== '') {
+                $discount = \Faoxima\Orders\Discounts\DiscountRules::validateSellForCategories(
+                    \Faoxima\Api\Runtime\Db::pdo(), $discountCode, 'extend', (string) $product['code_product'],
+                    (string) ($panel['code_panel'] ?? ''), \Faoxima\Orders\Catalog\NameCascades::nmProductCategoryList($product), $this->user
+                );
+                if (empty($discount['ok'])) {
+                    \Faoxima\Api\Runtime\Response::fail(422, (string) ($discount['reason'] ?? 'کد تخفیف نامعتبر است.'));
+                }
+                $rewardBase = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount(
+                    \Faoxima\Orders\Discounts\DiscountRules::applyToPrice($discount['row'], $rewardBase), $panel, 'product'
+                );
+            }
+            $priceBeforeReward = (int) \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount((int) round(
+                \Faoxima\Orders\Pricing\ExchangePricing::fxApplyUserDiscount($rewardBase, (int) ($this->user['pricediscount'] ?? 0))
+            ), $panel, 'product');
         }
+        $reward = \Faoxima\Cashback\RenewalReward::amount(\Faoxima\Api\Runtime\Db::pdo(), $this->user, $rewardBase, $priceBeforeReward);
 
         $managePanel = new ManagePanel();
         $reservationUi = \Faoxima\Services\Renewal\Reservations::rxReservationUiEnabled($panel);
@@ -103,6 +125,8 @@ final class ServiceRenewPreviewHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         \Faoxima\Api\Runtime\Response::ok([
             'pricing'     => $monetary,
+            'payable'     => $priceBeforeReward - $reward,
+            'renewal_reward' => $reward,
             'available'   => !empty($preview['ok']) && ($plan !== null || ($preview['mode'] ?? '') !== 'immediate'),
             'blocked'     => !empty($preview['blocked']) || ($reservation !== null && empty($reservation['valid'])),
             'mode'        => (string)($preview['mode'] ?? 'immediate'),

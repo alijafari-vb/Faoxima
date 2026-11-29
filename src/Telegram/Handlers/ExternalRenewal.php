@@ -388,9 +388,9 @@ final class ExternalRenewal
             $balanceformatsell = number_format(\Faoxima\Core\Database\Db::select("user", "Balance", "id", $from_id, "select")['Balance'], 0);
             if (!empty($extend['queued'])) {
                 $rxQueuedSuccessTpl = (string) ($extend['reservation']['confirmation'] ?? \Faoxima\Services\Renewal\RenewalText::rxRenewalText('reservation_confirmed'));
-                $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_queued_summary', ['service' => $usernamePanelExtends, 'product' => $prodcut['name_product'], 'price' => $prodcut['price_product']], ['confirmation' => $rxQueuedSuccessTpl]);
+                $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_queued_summary', ['service' => $usernamePanelExtends, 'product' => \Faoxima\Services\Subscriptions\PlanLabel::display($prodcut) ?? $prodcut['name_product'], 'price' => $prodcut['price_product']], ['confirmation' => $rxQueuedSuccessTpl]);
             } else {
-                $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_success', ['service' => $usernamePanelExtends, 'product' => $prodcut['name_product'], 'price' => $prodcut['price_product']]);
+                $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_success', ['service' => $usernamePanelExtends, 'product' => \Faoxima\Services\Subscriptions\PlanLabel::display($prodcut) ?? $prodcut['name_product'], 'price' => $prodcut['price_product']]);
                 $textextend = \Faoxima\Services\Renewal\RenewalText::rxRenewalDecorateSuccess($textextend, $extend, (string) $usernamePanelExtends, (string) ($marzban_list_get['name_panel'] ?? ''));
             }
             sendmessage($from_id, $textextend, $keyboard, 'HTML');

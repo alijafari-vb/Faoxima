@@ -5,23 +5,21 @@ import { icon } from '../icons.js?v=0.0.52';
 import { getInitDataUnsafe } from '../telegram.js?v=0.0.52';
 
 function renderPendingBanner(pendingList) {
-    const gateways = (pendingList || []).filter(p =>
-        p.method !== 'cart to cart' && p.method !== 'carttocart_pv'
-    );
-    if (!gateways.length) return '';
-    return gateways.map(p => `
-        <div class="account-pending" role="status">
+    const labels = {
+        Unpaid: 'در انتظار پرداخت', waiting: 'در انتظار بررسی رسید', AwaitingHash: 'در انتظار ثبت هش',
+        pending: 'در انتظار نتیجه', expire: 'منقضی شده', processing: 'در حال بررسی',
+        manual_review: 'نیازمند بررسی پشتیبانی',
+    };
+    return (pendingList || []).map(p => `
+        <a href="#/watch/${encodeURIComponent(p.order_id)}" class="account-pending">
             ${icon('clock')}
             <div>
-                <b>پرداخت در انتظار تأیید</b>
-                <p>
-                    کد پیگیری: <bdi>${escapeHtml(p.order_id)}</bdi>
-                </p>
-                <p>
-                    ${escapeHtml(fmtPrice(p.amount))} · در انتظار بررسی ادمین
-                </p>
+                <b>${escapeHtml(labels[p.status] || 'پیگیری پرداخت')}</b>
+                <p>کد پیگیری <bdi>${escapeHtml(p.order_id)}</bdi></p>
+                <p>${escapeHtml(fmtPrice(p.amount))} · ${escapeHtml(p.method_label || '')}</p>
             </div>
-        </div>
+            ${icon('arrowLeft')}
+        </a>
     `).join('');
 }
 

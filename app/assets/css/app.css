@@ -3702,6 +3702,7 @@ div.card-body.info-card > div.info-card-body:nth-of-type(2) > div.info-stats:nth
 .account-shortcut-arrow{ width:16px; height:16px; flex:none; color:var(--text-muted); }
 .account-pending{ display:flex; align-items:flex-start; gap:10px; padding:16px; border:1px solid color-mix(in srgb, #f59e0b 40%, var(--surface)); border-radius:18px; background:color-mix(in srgb, #f59e0b 8%, var(--surface)); font-size:12px; }
 .account-pending > .ico{ flex:none; width:20px; height:20px; color:#f59e0b; }
+.account-pending > .ico:last-child{ margin-inline-start:auto; align-self:center; }
 .account-pending > div{ min-width:0; overflow-wrap:anywhere; }
 .account-pending b{ color:#f59e0b; }
 .account-pending p{ margin:5px 0 0; color:var(--text-muted); font-size:11px; }

@@ -347,6 +347,8 @@ same("\n🪪 شناسهٔ اشتراک: در دسترس نیست",
 same('12', ServiceSearch::detailPanelUserId($pdo, $invoice, 12), 'panel responses that include an ID take precedence');
 $invoice['user_info'] = '{"username":"same-name","panel_user_id":91}';
 same('91', ServiceSearch::detailPanelUserId($pdo, $invoice), 'details reuse an existing ID from invoice data');
+$invoice['user_info'] = '{"username":"same-name","panel_user_id":11}';
+same('91', ServiceSearch::detailPanelUserId($pdo, $invoice), 'a live account value replaces a stale ID');
 $legacy = $panel->DataUser('east', 'same-name');
 same('https://shop.example.test/sub/later-order', $legacy['subscription_url'] ?? null, 'legacy callers resolve the latest order in their panel');
 $pdo->exec("UPDATE invoice SET Status = 'active' WHERE id_invoice = 'w123'");

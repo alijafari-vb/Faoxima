@@ -6,7 +6,7 @@ import { renderServiceOutputs } from './service.js?v=0.0.81';
 import { downloadBlob, base64ToBlob } from '../download.js?v=0.0.52';
 
 export async function usertest(view) {
-    view.innerHTML = `<a href="#/" class="page-back">${icon('chevronRight')} بازگشت به خانه</a><article class="ut-page"><header class="ut-hero"><div><span class="ut-eyebrow">قبل از خرید، امتحان کن</span><h1>اکانت تست تو.</h1><p>موقعیت دلخواهت را انتخاب کن و سرویس تستت را بگیر.</p></div><span class="ut-hero-visual">${icon('gift')}<i>${icon('check')}</i></span></header><div id="ut-host">${skeletonList(3)}</div></article>`;
+    view.innerHTML = `<a href="#/" class="page-back">${icon('chevronRight')} بازگشت به خانه</a><article class="ut-page"><header class="ut-hero"><div><span class="ut-eyebrow">قبل از خرید، امتحان کن</span><h1>اشتراک آزمایشی تو.</h1><p>موقعیت دلخواهت را انتخاب کن و اشتراک آزمایشیت را بگیر.</p></div><span class="ut-hero-visual">${icon('gift')}<i>${icon('check')}</i></span></header><div id="ut-host">${skeletonList(3)}</div></article>`;
 
     const $host = view.querySelector('#ut-host');
 
@@ -21,7 +21,7 @@ export async function usertest(view) {
     }
 
     if (!info.available) {
-        $host.innerHTML = `<div class="ut-unavailable">${emptyState(info.reason === 'limit_reached' ? 'سهمیهٔ تستت تمام شده' : 'اکانت تست فعلاً در دسترس نیست', info.reason_message ? String(info.reason_message) : unavailableText(info.reason))}<a href="#/buy" class="btn btn-primary btn-block">${icon('box')} مشاهدهٔ سرویس‌ها</a></div>`;
+        $host.innerHTML = `<div class="ut-unavailable">${emptyState(info.reason === 'limit_reached' ? 'سهمیهٔ اشتراک آزمایشی تمام شده است' : 'اشتراک آزمایشی فعلاً در دسترس نیست', info.reason_message ? String(info.reason_message) : unavailableText(info.reason))}<a href="#/buy" class="btn btn-primary btn-block">${icon('box')} مشاهدهٔ پلن‌های خرید</a></div>`;
         return;
     }
 
@@ -41,11 +41,11 @@ export async function usertest(view) {
 }
 
 function unavailableText(reason) {
-    if (reason === 'verify_phone') return 'برای دریافت اکانت تست ابتدا شماره موبایل خود را در ربات تأیید کنید.';
+    if (reason === 'verify_phone') return 'برای دریافت اشتراک آزمایشی ابتدا شماره موبایل خود را در ربات تأیید کنید.';
     if (reason === 'verify_verify') return 'حساب شما هنوز احراز هویت نشده است.';
-    if (reason === 'audience_restricted') return 'دریافت اکانت تست فقط برای کاربرانی فعال است که در ۲۴ ساعت گذشته عضو شده‌اند.';
-    if (reason === 'limit_reached') return 'سهمیه دریافت اکانت تست شما به پایان رسیده.';
-    return 'سرویس تست در حال حاضر غیرفعال است یا سهمیه شما به پایان رسیده.';
+    if (reason === 'audience_restricted') return 'دریافت اشتراک آزمایشی فقط برای کاربرانی فعال است که در ۲۴ ساعت گذشته عضو شده‌اند.';
+    if (reason === 'limit_reached') return 'سهمیه دریافت اشتراک آزمایشی شما به پایان رسیده.';
+    return 'اشتراک آزمایشی در حال حاضر غیرفعال است یا سهمیه شما به پایان رسیده.';
 }
 
 function quotaLeft(panel, info) {
@@ -68,7 +68,7 @@ function renderPanelList($host, panels, info) {
 
 function renderCreateForm($host, panel, info) {
     const panels = (Array.isArray(info.panels) ? info.panels : []).filter(p => p && p.available !== false);
-    $host.innerHTML = `<section class="ut-create"><div class="ut-selected"><span>${icon('pin')}</span><div><small>موقعیت انتخابی</small><b>${escapeHtml(panel?.name || 'سرویس تست')}</b></div>${panels.length > 1 ? '<button type="button" class="ut-change" id="ut-change-location">تغییر</button>' : ''}</div><div class="ut-quota">${icon('gift')} سهمیهٔ باقی‌مانده <strong>${escapeHtml(quotaLeft(panel, info))}</strong></div><div class="form-row" id="ut-username-row" hidden><label for="ut-username">نام اشتراک</label><input id="ut-username" type="text" maxlength="32" placeholder="مثلاً myuser" dir="ltr" autocomplete="off" /></div><button id="ut-submit" type="button" class="btn btn-primary btn-block">${icon('gift')}<span class="ut-label">ساخت اشتراک تست</span>${icon('arrowLeft')}</button><div id="ut-error-host" aria-live="polite"></div></section>`;
+    $host.innerHTML = `<section class="ut-create"><div class="ut-selected"><span>${icon('pin')}</span><div><small>موقعیت انتخابی</small><b>${escapeHtml(panel?.name || 'اشتراک آزمایشی')}</b></div>${panels.length > 1 ? '<button type="button" class="ut-change" id="ut-change-location">تغییر</button>' : ''}</div><div class="ut-quota">${icon('gift')} سهمیهٔ باقی‌مانده <strong>${escapeHtml(quotaLeft(panel, info))}</strong></div><div class="form-row" id="ut-username-row" hidden><label for="ut-username">نام اشتراک</label><input id="ut-username" type="text" maxlength="32" placeholder="مثلاً myuser" dir="ltr" autocomplete="off" /></div><button id="ut-submit" type="button" class="btn btn-primary btn-block">${icon('gift')}<span class="ut-label">ساخت اشتراک آزمایشی</span>${icon('arrowLeft')}</button><div id="ut-error-host" aria-live="polite"></div></section>`;
     $host.querySelector('#ut-change-location')?.addEventListener('click', () => renderPanelList($host, panels, info));
     const $submit = $host.querySelector('#ut-submit');
     const $label = $submit.querySelector('.ut-label');
@@ -102,7 +102,7 @@ function renderCreateForm($host, panel, info) {
             $submit.disabled = false;
             $label.textContent = old;
             if (change) change.disabled = false;
-            $host.querySelector('#ut-error-host').innerHTML = `<div class="ut-error" role="alert">${icon('alert')}<p>${escapeHtml(err.message || 'اکانت تست ساخته نشد؛ دوباره تلاش کن.')}</p></div>`;
+            $host.querySelector('#ut-error-host').innerHTML = `<div class="ut-error" role="alert">${icon('alert')}<p>${escapeHtml(err.message || 'اشتراک آزمایشی ساخته نشد؛ دوباره تلاش کن.')}</p></div>`;
         }
     });
 }
@@ -125,8 +125,8 @@ function renderSuccess($host, obj) {
     const showNativeDownload = canDownload && !outputsHaveFile;
 
     $host.innerHTML = `
-        <div class="ut-success-heading" role="status"><span>${icon('check')}</span><div><small>تست شروع شد</small><h2>اکانت تست تو آماده‌ست!</h2><p>${obj.delivery_failed ? escapeHtml(obj.delivery_message || 'ارسال تلگرام انجام نشد؛ اطلاعات اتصال همین‌جا در دسترس است.') : 'اطلاعات اتصال در تلگرام هم برایت ارسال شد.'}</p></div></div>
-        <div class="ut-service-name">${icon('user')} نام کاربری <strong dir="ltr">${escapeHtml(svc.username || '—')}</strong></div>
+        <div class="ut-success-heading" role="status"><span>${icon('check')}</span><div><small>تست شروع شد</small><h2>اشتراک آزمایشی آماده است</h2><p>${obj.delivery_failed ? escapeHtml(obj.delivery_message || 'ارسال تلگرام انجام نشد؛ اطلاعات اتصال همین‌جا در دسترس است.') : 'اطلاعات اتصال در تلگرام هم برایت ارسال شد.'}</p></div></div>
+        <div class="ut-service-name">${icon('user')} نام اشتراک <strong dir="ltr">${escapeHtml(svc.username || '—')}</strong></div>
         ${showNativeDownload ? `
             <button id="ut-download" type="button" class="btn btn-primary btn-block mt-md">
                 ${icon('download', 'class="ico ico-leading"')}

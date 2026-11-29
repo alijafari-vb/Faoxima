@@ -32,6 +32,7 @@ export function renderServiceSuccess(view, res, opts = {}) {
     const outputs = Array.isArray(service.service_output) ? service.service_output : [];
     const primaryLink = outputs.find(o => String(o?.type || '').toLowerCase() === 'link' && String(o.value || '').trim());
     const connectionData = outputs.length ? String(primaryLink?.value || '').trim() : getConnectionData(service);
+    const connectionLabel = /^https?:\/\//i.test(connectionData) ? 'لینک اشتراک' : 'لینک اتصال';
     const remainingOutputs = outputs.filter(o => o !== primaryLink);
     const qrAllowed = connectionData && !isManual && (window.__APP_CONFIG__ || {}).qrEnabled !== false && new TextEncoder().encode(connectionData).length <= 2048;
     const headerTag = (window.__APP_CONFIG__ || {}).botUsername || '';
@@ -40,15 +41,15 @@ export function renderServiceSuccess(view, res, opts = {}) {
         <article class="ss-page" aria-label="خرید موفق">
             <header class="ss-hero" role="status">
                 <span class="ss-success-icon" aria-hidden="true">${icon('check')}</span>
-                <div><span class="ss-eyebrow">خرید تکمیل شد</span><h1>اشتراک تو آماده‌ست!</h1><p>از بخش اتصال، اطلاعات اشتراک را دریافت کن.</p></div>
+                <div><span class="ss-eyebrow">خرید تکمیل شد</span><h1>اشتراک آماده است</h1><p>از بخش اتصال، اطلاعات اشتراک را دریافت کنید.</p></div>
                 <span class="ss-hero-spark" aria-hidden="true">${icon('checkCircle')}</span>
             </header>
 
             ${connectionData ? `
                 <section class="ss-connect" aria-labelledby="ss-connect-title">
-                    <div class="ss-section-heading"><span class="ss-section-icon">${icon('link')}</span><div><h2 id="ss-connect-title">${primaryLink || service.subscription_url ? 'لینک اشتراک تو' : 'لینک اتصال تو'}</h2><p>لینک را کپی کن و در برنامهٔ اتصال وارد کن.</p></div><span class="ss-ready">آمادهٔ اتصال</span></div>
-                    <label class="ss-sr-only" for="ss-connection">لینک اتصال</label><textarea id="ss-connection" rows="2" readonly dir="ltr" spellcheck="false">${escapeHtml(connectionData)}</textarea>
-                    <div class="ss-connect-actions"><button type="button" class="btn btn-primary" data-success-copy="${escapeHtml(connectionData)}">${icon('copy')} کپی لینک اتصال</button>${qrAllowed ? `<button type="button" class="btn btn-ghost" id="qr-toggle-btn" aria-expanded="false" aria-controls="qr-host">${icon('qrCode')} <span>نمایش QR</span></button>` : ''}</div>
+                    <div class="ss-section-heading"><span class="ss-section-icon">${icon('link')}</span><div><h2 id="ss-connect-title">${connectionLabel}</h2><p>لینک را کپی و در برنامهٔ اتصال وارد کنید.</p></div><span class="ss-ready">آمادهٔ اتصال</span></div>
+                    <label class="ss-sr-only" for="ss-connection">${connectionLabel}</label><textarea id="ss-connection" rows="2" readonly dir="ltr" spellcheck="false">${escapeHtml(connectionData)}</textarea>
+                    <div class="ss-connect-actions"><button type="button" class="btn btn-primary" data-success-copy="${escapeHtml(connectionData)}">${icon('copy')} کپی ${connectionLabel}</button>${qrAllowed ? `<button type="button" class="btn btn-ghost" id="qr-toggle-btn" aria-expanded="false" aria-controls="qr-host">${icon('qrCode')} <span>نمایش QR</span></button>` : ''}</div>
                     <div id="qr-host" aria-live="polite"></div>
                 </section>
             ` : ''}

@@ -212,7 +212,7 @@ unset($adminWebPage);
                 <div class="panel observe-in revenue-panel">
                     <div class="panel__head">
                         <div>
-                            <div class="panel__title">روند درآمد</div>
+                            <div class="panel__title">روند فروش اشتراک</div>
                             <div class="panel__sub" id="revenueSub">۷ روز اخیر</div>
                         </div>
                         <div class="chart-toolbar" role="group" aria-label="بازه زمانی">
@@ -227,14 +227,14 @@ unset($adminWebPage);
                         </div>
                     </div>
                     <div class="revenue-summary">
-                        <div class="revenue-summary__total"><span>درآمد این بازه</span><strong id="revenueTotal">—</strong><small>تومان</small></div>
+                        <div class="revenue-summary__total"><span>فروش این بازه</span><strong id="revenueTotal">—</strong><small>تومان</small></div>
                         <div class="revenue-summary__details">
                             <div><span>میانگین هر بازه</span><b id="revenueAverage">—</b></div>
-                            <div><span>بیشترین درآمد</span><b id="revenuePeak">—</b></div>
+                            <div><span>بیشترین فروش</span><b id="revenuePeak">—</b></div>
                         </div>
                     </div>
-                    <div class="chart-box revenue-chart"><canvas id="revenueChart" role="img" aria-label="نمودار روند درآمد در بازه انتخاب‌شده"></canvas></div>
-                    <div class="revenue-caption"><span><i></i>درآمد ثبت‌شده</span><span>برای مشاهده جزئیات، یک نقطه را انتخاب کنید</span></div>
+                    <div class="chart-box revenue-chart"><canvas id="revenueChart" role="img" aria-label="نمودار روند فروش اشتراک در بازه انتخاب‌شده"></canvas></div>
+                    <div class="revenue-caption"><span><i></i>فروش ثبت‌شده</span><span>برای مشاهده جزئیات، یک نقطه را انتخاب کنید</span></div>
                 </div>
 
                 <div class="panel observe-in category-panel">
@@ -302,7 +302,7 @@ unset($adminWebPage);
                 <div class="panel__head">
                     <div class="orders-heading">
                         <span class="orders-heading__icon" aria-hidden="true"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('cart-check-round', 'svg-icon'); ?></span>
-                        <div><div class="panel__title">آخرین سفارش‌های خرید</div><div class="panel__sub">سفارش‌های ثبت‌شده در ۲۴ ساعت اخیر</div></div>
+                        <div><div class="panel__title">آخرین سفارش‌های خرید</div><div class="panel__sub">خریدهای تکمیل‌شده در ۲۴ ساعت اخیر</div></div>
                     </div>
                     <a href="invoice.php" class="btn btn-sm orders-all"><span>همهٔ سفارش‌ها</span><?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-left', 'svg-icon svg-sm'); ?></a>
                 </div>
@@ -336,7 +336,7 @@ unset($adminWebPage);
                 </div>
                 <div class="mdt-foot"><span class="mdt-info"></span><div class="mdt-pager" data-pager-rows="dashOrders" data-page-size="3"></div></div>
                 <?php else: ?>
-                    <div class="mdt-empty">سفارشی در ۲۴ ساعت گذشته ثبت نشده است</div>
+                    <div class="mdt-empty">خریدی در ۲۴ ساعت گذشته تکمیل نشده است</div>
                 <?php endif; ?>
             </div>
 
@@ -392,7 +392,7 @@ unset($adminWebPage);
         updateRevenueSummary();
         revenue = new Chart(el, {
             type:'line',
-            data:{ labels: revLabels, datasets:[{ label:'درآمد', data: revData, borderColor: ac,
+            data:{ labels: revLabels, datasets:[{ label:'فروش اشتراک', data: revData, borderColor: ac,
                 backgroundColor:function(context){ var chart=context.chart, area=chart.chartArea; if(!area) return 'transparent'; var dark=document.documentElement.getAttribute('data-theme') !== 'light'; var gradient=chart.ctx.createLinearGradient(0,area.top,0,area.bottom); gradient.addColorStop(0,hexA(ac,dark ? 0.25 : 0.12)); gradient.addColorStop(0.65,hexA(ac,dark ? 0.07 : 0.025)); gradient.addColorStop(1,hexA(ac,0)); return gradient; },
                 fill:true, cubicInterpolationMode:'monotone', borderWidth:3, borderCapStyle:'round', pointRadius:function(context){ return context.dataset.data.length === 1 ? 4 : 0; }, pointHitRadius:20, pointHoverRadius:6, pointBackgroundColor:ac, pointHoverBackgroundColor:ac, pointHoverBorderColor:c.tipBg, pointHoverBorderWidth:3 }]},
             plugins:[{ id:'revenueGuide', beforeDatasetsDraw:function(chart){ var active=chart.tooltip && chart.tooltip.getActiveElements(); if(!active || !active.length) return; var x=active[0].element.x, ctx=chart.ctx, area=chart.chartArea; ctx.save(); ctx.beginPath(); ctx.setLineDash([4,5]); ctx.strokeStyle=hexA(ac,0.4); ctx.lineWidth=1; ctx.moveTo(x,area.top); ctx.lineTo(x,area.bottom); ctx.stroke(); ctx.restore(); } }],

@@ -153,6 +153,8 @@ final class ConfirmRenewal
                 sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
             }
             $pricelastextend = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($pricelastextend, $marzban_list_get, $fxRenewKinds);
+            $rxCashbackDiscount = \Faoxima\Cashback\RenewalReward::amount($pdo, $user, (float) $prodcut['price_product'], (int) round($pricelastextend));
+            $pricelastextend = (int) round($pricelastextend) - $rxCashbackDiscount;
             $fxRenewBasePrice = $fxRenewCustom ? \Faoxima\Orders\Pricing\ExchangePricing::fxCustomBasePrice($marzban_list_get, $user['agent'], $userdata['data_limit'] ?? 0, $userdata['time'] ?? 0) : ($prodcut['fx_base_price'] ?? $prodcut['price_product']);
             $fxRenewSnapshot = \Faoxima\Orders\Pricing\ExchangePricing::fxPricingSnapshot($marzban_list_get, $fxRenewKinds, $fxRenewBasePrice, $pricelastextend, (float) $prodcut['price_product'] - (float) $pricelastextend, ['product' => (string) ($prodcut['code_product'] ?? '')]);
             if ($fxRenewCustom) {
@@ -206,6 +208,7 @@ final class ConfirmRenewal
                         'code_product' => \Faoxima\Services\Renewal\Plans::renewalNormalizeProductCode($prodcut['code_product']),
                         'id_order' => $randomString,
                         'invoice_id' => $nameloc['id_invoice'],
+                        'renewal_bonus_applied' => true,
                         'name_product' => $prodcut['name_product'],
                         'reservation' => $rxReservationSelection
                     ));
@@ -227,7 +230,7 @@ final class ConfirmRenewal
                         'op_key' => "getextenduser|{$nameloc['username']}%$randomString",
                         'target' => (string) $nameloc['username'],
                         'meta' => \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($nameloc) + ['confirmation_id' => $walletRef,
-                            'discount_code' => $fxRenewDiscounted ? ($partsdic[1] ?? '') : ''],
+                            'discount_code' => $fxRenewDiscounted ? ($partsdic[1] ?? '') : '', 'renewal_bonus_applied' => true],
                         'final_price' => $pricelastextend,
                         'message_id' => $message_id,
                         'one' => "{$nameloc['username']}%$randomString",
@@ -244,21 +247,6 @@ final class ConfirmRenewal
                     \Faoxima\Core\Database\Db::update('invoice', 'discount_code', $partsdic[1], 'id_invoice', $nameloc['id_invoice']);
                     \Faoxima\Core\Database\Db::update('invoice', 'discount_amount', (string)((float)($prodcut['price_product'] ?? 0) - (float)$pricelastextend), 'id_invoice', $nameloc['id_invoice']);
                     \Faoxima\Core\Database\Db::update('invoice', 'price_before_discount', (string)($prodcut['price_product'] ?? 0), 'id_invoice', $nameloc['id_invoice']);
-                }
-            }
-            if ($user['agent'] == "f") {
-                $valurcashbackextend = \Faoxima\Core\Database\Db::select("shopSetting", "*", "Namevalue", "chashbackextend", "select")['value'];
-            } else {
-                $valurcashbackextend = json_decode(\Faoxima\Core\Database\Db::select("shopSetting", "*", "Namevalue", "chashbackextend_agent", "select")['value'], true)[$user['agent']];
-            }
-            $renewCashbackEligible = !is_callable([\Faoxima\Cashback\Eligibility::class, 'shopCashbackEligible'])
-                || \Faoxima\Cashback\Eligibility::shopCashbackEligible($pdo, "chashbackextend", $user['register'] ?? null, "getextenduser");
-            $rxCashbackDiscount = 0;
-            if ($renewCashbackEligible && intval($valurcashbackextend) != 0 and intval($pricelastextend) != 0) {
-                $rxCashbackDiscount = ($prodcut['price_product'] * $valurcashbackextend) / 100;
-                $pricelastextend = $pricelastextend - $rxCashbackDiscount;
-                if ($pricelastextend < 0) {
-                    $pricelastextend = 0;
                 }
             }
             if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
@@ -346,8 +334,7 @@ final class ConfirmRenewal
                 return;
             }
             if ($rxCashbackDiscount > 0) {
-                $rxCashbackGiftTpl = $datatextbot['dyn_rewards_cashback_gift'] ?? "تبریک 🎉\n📌 به عنوان هدیه تمدید مبلغ %s تومان حساب شما شارژ گردید";
-                sendmessage($from_id, sprintf($rxCashbackGiftTpl, $rxCashbackDiscount), null, 'HTML');
+                sendmessage($from_id, 'هدیهٔ تمدید از مبلغ پرداخت کم شد. ' . number_format($rxCashbackDiscount) . ' تومان', null, 'HTML');
             }
             if (!$rxExtendPending && empty($extend['queued'])) {
                 if ($nameloc['name_product'] == "سرویس تست") {
@@ -388,9 +375,9 @@ final class ConfirmRenewal
             $rxFmtProdcutPriceExtend = \Faoxima\Core\Support\Formatting::rxFormatToman($prodcut['price_product']);
             if (!empty($extend['queued'])) {
                 $rxQueuedSuccessTpl = (string) ($extend['reservation']['confirmation'] ?? \Faoxima\Services\Renewal\RenewalText::rxRenewalText('reservation_confirmed'));
-                $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_queued_summary', ['service' => $nameloc['username'], 'product' => $prodcut['name_product'], 'price' => $priceproductformat], ['confirmation' => $rxQueuedSuccessTpl]);
+                $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_queued_summary', ['service' => $nameloc['username'], 'product' => \Faoxima\Services\Subscriptions\PlanLabel::display($prodcut) ?? $prodcut['name_product'], 'price' => $priceproductformat], ['confirmation' => $rxQueuedSuccessTpl]);
             } else {
-                $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_success', ['service' => $nameloc['username'], 'product' => $prodcut['name_product'], 'price' => $priceproductformat]);
+                $textextend = \Faoxima\Telegram\Support\MessageTemplates::get('service_renewal_success', ['service' => $nameloc['username'], 'product' => \Faoxima\Services\Subscriptions\PlanLabel::display($prodcut) ?? $prodcut['name_product'], 'price' => $priceproductformat]);
                 $textextend = \Faoxima\Services\Renewal\RenewalText::rxRenewalDecorateSuccess($textextend, $extend, (string) $nameloc['username'], (string) ($marzban_list_get['name_panel'] ?? ''));
             }
             if ($fxRenewCustom) {

@@ -36,6 +36,12 @@ const server = createServer(async (request, response) => {
             payload = { ...subscription, display_username: name, status: 'active', product_name: 'Stored plan',
                 panel_type: 'rebecca', total_traffic_gb: 1, remaining_traffic_gb: 0.5, order_id: 'my-order',
                 ambiguous_username: true };
+        } else if (action === 'service_simple_action' && data.action === 'toggle_status') {
+            payload = { kind: 'done', message: 'اشتراک غیرفعال شد', status: data.desired_status };
+        } else if (action === 'pending_payments') {
+            payload = { pending: [{ order_id: 'tracking-order', status: 'manual_review', amount: 10000, method_label: 'درگاه آزمایشی' }] };
+        } else if (action === 'payment_status') {
+            payload = { payment_status: 'manual_review', operation_status: 'manual_review', order_id: data.order_id, method: 'plisio' };
         } else if (action === 'countries') {
             payload = [{ id: 'rb', name: 'ربکا', is_username: true, is_username_required: true }];
         } else if (action === 'categories' || action === 'time_ranges') {
@@ -140,6 +146,25 @@ const server = createServer(async (request, response) => {
         assert.deepEqual(refundCalls.map(call => call.data.order_id), ['my-order', 'my-order']);
         assert.equal(refundCalls[1].data.payload.reason, 'توضیح آزمایشی');
 
+        await page.locator('.sd-action-toggle').click();
+        await page.locator('#toggle-confirm').click();
+        await page.getByText('اشتراک غیرفعال شد').waitFor();
+        const toggle = calls.find(call => call.action === 'service_simple_action' && call.data.action === 'toggle_status');
+        assert.equal(toggle.data.order_id, 'my-order');
+        assert.equal(toggle.data.desired_status, 'disabled');
+
+        await page.goto(`${origin}/#/account`);
+        const paymentLink = page.getByRole('link', { name: /نیازمند بررسی پشتیبانی/ });
+        await paymentLink.click();
+        await page.getByRole('heading', { name: 'نیازمند بررسی' }).waitFor();
+        assert.match(await page.locator('#view').innerText(), /tracking-order/);
+        await Promise.all([
+            page.waitForResponse(response => new URL(response.url()).searchParams.get('actions') === 'payment_status'),
+            page.getByRole('button', { name: 'بررسی دوباره' }).click(),
+        ]);
+        await page.getByRole('heading', { name: 'نیازمند بررسی' }).waitFor();
+        assert.equal(calls.filter(call => call.action === 'payment_status' && call.data.order_id === 'tracking-order').length, 2);
+
         await page.goto(`${origin}/?admin=1#/services`);
         await page.getByRole('checkbox', { name: 'جستجو در همهٔ اشتراک‌ها' }).check();
         await page.getByRole('searchbox').fill('11');
@@ -170,7 +195,7 @@ const server = createServer(async (request, response) => {
         assert.equal(await page.locator('#ss-connection').inputValue(), secret);
         assert.ok(calls.some(call => call.action === 'purchase' && call.data.custom_username === 'new-fixture-user'));
         assert.deepEqual(errors, []);
-        console.log('Mobile cards (320–430px), exact-order details and notes, private POST, admin scope, exact-order refund retry, single-panel checkout and delivery labels passed.');
+        console.log('Mobile cards (320–430px), exact-order details and notes, private POST, admin scope, exact-order refund retry, exact status intent, payment recovery, single-panel checkout and delivery labels passed.');
     } finally {
         await browser.close();
         await new Promise(resolve => server.close(resolve));

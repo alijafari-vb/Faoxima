@@ -85,7 +85,7 @@ trait PanelInspection
         }
         $inoice = false;
         if (($Get_Data_Panel['subvip'] ?? '') === 'onsubvip') {
-            $sql = 'SELECT id_invoice FROM invoice WHERE BINARY username = :name AND Service_location = :panel';
+            $sql = 'SELECT * FROM invoice WHERE BINARY username = :name AND Service_location = :panel';
             $params = [':name' => $username, ':panel' => $Get_Data_Panel['name_panel']];
             if ($invoiceId !== null) {
                 $sql .= ' AND BINARY id_invoice = :invoice';
@@ -712,7 +712,7 @@ trait PanelInspection
                 $links = !empty($subscriptionUrl) ? [$subscriptionUrl] : [];
             }
             if ($inoice != false) {
-                $subscriptionUrl = "https://$domainhosts/sub/" . $inoice['id_invoice'];
+                $subscriptionUrl = "https://$domainhosts/sub/" . ($inoice['subscription_token'] ?? $inoice['id_invoice']);
             }
             $Output = array(
                 'status' => $rebeccaStatus,

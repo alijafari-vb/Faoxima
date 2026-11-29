@@ -1956,7 +1956,7 @@ final class JovadPanel
     return ['status' => false, 'msg' => 'unsupported modification for JovadPanel'];
 }
 
-    public static function jovadpanelSetStatus(array $panel, $username, array $dataUser)
+    public static function jovadpanelSetStatus(array $panel, $username, array $dataUser, ?bool $enable = null)
 {
     $resolved = self::jovadpanelResolve($panel, $username);
     if (empty($resolved['ok'])) {
@@ -1966,6 +1966,9 @@ final class JovadPanel
     $proto = (string) ($resolved['row']['proto'] ?? '');
     $accountStatus = strtolower((string) ($dataUser['account_status'] ?? ''));
     $pausedBy = strtolower((string) ($dataUser['paused_by'] ?? ''));
+    if ($enable !== null && $accountStatus === ($enable ? 'active' : 'paused')) {
+        return ['status' => 'successful', 'msg' => null];
+    }
     if ($accountStatus === 'active') {
         $result = self::jovadpanelPauseRemote($panel, $remoteId, $proto);
         return $result['status']

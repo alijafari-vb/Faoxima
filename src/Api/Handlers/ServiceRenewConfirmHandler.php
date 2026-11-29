@@ -183,6 +183,16 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
         $finalPrice = (int) round($finalPrice);
         $finalPrice = (int) \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($finalPrice, $panel, $fxKinds);
+        $cashback = \Faoxima\Cashback\RenewalReward::amount(
+            \Faoxima\Api\Runtime\Db::pdo(), $this->user, (float) $product['price_product'], $finalPrice
+        );
+        $finalPrice -= $cashback;
+        $expectedPrice = $this->data['expected_price'] ?? null;
+        if ($expectedPrice !== null && (!is_numeric($expectedPrice) || (float) $expectedPrice !== (float) $finalPrice)) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'مبلغ تمدید تغییر کرده است. دوباره بررسی و تأیید کنید.', [
+                'code' => 'renewal_price_changed', 'price' => $finalPrice,
+            ]);
+        }
         $fxSnapshot = \Faoxima\Orders\Pricing\ExchangePricing::fxPricingSnapshot($panel, $fxKinds, $fxBasePrice, $finalPrice, $fxListPrice - $finalPrice, ['product' => (string)($product['code_product'] ?? ''), 'source_channel' => 'miniapp']);
 
 
@@ -233,6 +243,7 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'invoice_id'   => $invoice['id_invoice'],
                 'intent'        => $renewalIntent,
                 'discount_code' => $discountCode,
+                'renewal_bonus_applied' => true,
                 'name_product' => (string) $product['name_product'],
                 'reservation'  => $reservation,
             ], JSON_UNESCAPED_UNICODE);
@@ -273,33 +284,9 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
 
             $opened = $this->openCheckout('getextenduser', 'getextenduser|' . $invoice['username'] . '%' . $idOrder, $invoice['username'],
-                (int) $finalPrice, $paymentMeta + ['discount_code' => $discountCode]);
+                (int) $finalPrice, $paymentMeta + ['discount_code' => $discountCode, 'renewal_bonus_applied' => true]);
             $this->sendRenewalCheckout($opened, $idOrder);
             return;
-        }
-
-
-        $cashback = 0;
-        if ($finalPrice > 0) {
-            $cashbackKey = $agent === 'f' ? 'chashbackextend' : 'chashbackextend_agent';
-            $row = \Faoxima\Core\Database\Db::select('shopSetting', '*', 'Namevalue', $cashbackKey, 'select');
-            $rawCashback = is_array($row) ? (string)($row['value'] ?? '') : '';
-            $rate = 0;
-            if ($agent === 'f') {
-                $rate = (int)$rawCashback;
-            } else {
-                $decoded = json_decode($rawCashback, true);
-                if (is_array($decoded)) {
-                    $rate = (int)($decoded[$agent] ?? 0);
-                }
-            }
-            $renewCashbackEligible = !is_callable([\Faoxima\Cashback\Eligibility::class, 'shopCashbackEligible'])
-                || \Faoxima\Cashback\Eligibility::shopCashbackEligible(\Faoxima\Api\Runtime\Db::pdo(), 'chashbackextend', $this->user['register'] ?? null, 'getextenduser');
-            if ($renewCashbackEligible && $rate > 0) {
-                $cashback = (int) round(($product['price_product'] * $rate) / 100);
-                $finalPrice = $finalPrice - $cashback;
-                if ($finalPrice < 0) $finalPrice = 0;
-            }
         }
 
 
@@ -614,7 +601,7 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
             'price' => (int) $checkout['final_price'],
             'username' => $checkout['target'],
             'order_id' => $order,
-            'message' => 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.',
+            'message' => 'پیش‌فاکتور پرداخت آماده است. روش پرداخت و مبلغ را بررسی کنید.',
         ]));
     }
 

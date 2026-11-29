@@ -105,11 +105,8 @@ final class ServiceSearch
             }
             $localId = self::localSubscriptionId($query);
             if ($localId !== null) {
-                $known = $pdo->prepare("SELECT 1 FROM invoice WHERE ($scope) AND BINARY id_invoice = :svc_order LIMIT 1");
-                $known->execute($scopeParams + [':svc_order' => $localId]);
-                if ($known->fetchColumn() !== false) {
-                    return ['BINARY id_invoice = :svc_order', [':svc_order' => $localId]];
-                }
+                $invoice = SubscriptionAccess::lookup($pdo, $localId, $scope, $scopeParams);
+                return $invoice === null ? ['0 = 1', []] : ['BINARY id_invoice = :svc_order', [':svc_order' => $invoice['id_invoice']]];
             }
             $exact[] = '(BINARY user_info = :svc_raw_url OR BINARY JSON_UNQUOTE(JSON_EXTRACT('
                 . "IF(JSON_VALID(user_info), user_info, NULL), '$.subscription_url')) = :svc_cached_url)";
@@ -129,16 +126,6 @@ final class ServiceSearch
             $matches = array_column(iterator_to_array(self::rebeccaMatchingUsers($panel, $query, $url, $number, $uuid), false), 'username');
             if ($number !== null && $matches === []) {
                 $matches = self::rebeccaIdFromScopedNames($pdo, $panel, $number, $scope, $scopeParams);
-            }
-            if ($number !== null && $matches === []) {
-                $index = count($exact);
-                $json = "IF(JSON_VALID(user_info), user_info, NULL)";
-                $exact[] = "(Service_location = :svc_cache_panel_$index
-                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT($json, '$.panel_user_id')) = :svc_cache_id_$index
-                    AND (JSON_EXTRACT($json, '$.username') IS NULL
-                        OR BINARY JSON_UNQUOTE(JSON_EXTRACT($json, '$.username')) = BINARY username))";
-                $exactParams[":svc_cache_panel_$index"] = $panel;
-                $exactParams[":svc_cache_id_$index"] = $number;
             }
             foreach (array_unique($matches) as $username) {
                 $index = count($exact);
@@ -182,7 +169,15 @@ final class ServiceSearch
             AND username <> '' LIMIT 51");
         $stmt->execute($params + [':svc_fallback_panel' => $panel]);
         $names = $stmt->fetchAll(PDO::FETCH_COLUMN);
-        if (count($names) <= 50) {
+        if (count($names) > 50) {
+            // A stored ID narrows the request. Only the live ID can confirm the match.
+            $idField = "JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(user_info), user_info, NULL), '$.panel_user_id'))";
+            $stmt = $pdo->prepare("SELECT DISTINCT username FROM invoice WHERE ($scope) AND Service_location = :svc_fallback_panel
+                AND BINARY $idField = :svc_fallback_id AND username <> '' LIMIT 50");
+            $stmt->execute($params + [':svc_fallback_panel' => $panel, ':svc_fallback_id' => $number]);
+            $names = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        }
+        if ($names !== []) {
             foreach (array_chunk($names, 25) as $batch) {
                 foreach (Rebecca::rebeccaListUsers($panel, usernames: $batch) as $user) {
                     $username = $user['username'] ?? null;
@@ -566,18 +561,23 @@ final class ServiceSearch
 
     public static function detailPanelUserId(PDO $pdo, array $invoice, mixed $liveId = null): ?string
     {
-        $known = self::numericId($liveId) ?? self::cachedPanelUserId($invoice);
-        if ($known !== null) {
-            return $known;
+        return self::livePanelUserId($pdo, $invoice, $liveId) ?? self::cachedPanelUserId($invoice);
+    }
+
+    public static function livePanelUserId(PDO $pdo, array $invoice, mixed $liveId = null): ?string
+    {
+        $id = self::numericId($liveId);
+        if ($id !== null) {
+            return $id;
         }
 
-        // Rebecca's individual user response omits its internal numeric ID.
-        [$enriched] = self::addPanelIds($pdo, [$invoice]);
+        // Rebecca may omit the numeric ID in an individual response.
+        [$enriched] = self::addPanelIds($pdo, [$invoice], useCachedId: false);
         return $enriched['panel_user_id'] ?? null;
     }
 
     /** Load numeric IDs by exact username in batches grouped by panel. */
-    public static function addPanelIds(PDO $pdo, array $rows, bool $includeUsage = false): array
+    public static function addPanelIds(PDO $pdo, array $rows, bool $includeUsage = false, bool $useCachedId = true): array
     {
         $byPanel = [];
         foreach ($rows as $row) {
@@ -607,7 +607,7 @@ final class ServiceSearch
         foreach ($rows as &$row) {
             $account = $accounts[$row['Service_location'] ?? ''][$row['username'] ?? ''] ?? [];
             if (!isset($account['panel_user_id'])) {
-                $account['panel_user_id'] = self::cachedPanelUserId($row);
+                $account['panel_user_id'] = $useCachedId ? self::cachedPanelUserId($row) : null;
             }
             $row = array_replace($row, $account);
         }

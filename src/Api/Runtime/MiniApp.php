@@ -168,10 +168,19 @@ final class MiniApp
         }
 
         $isAdmin = \Faoxima\Api\Runtime\Auth::isMiniAppAdministrator((int)$user['id']);
-        if (!$isAdmin && ($user['joinchannel'] ?? '') !== 'active') {
+        if (!$isAdmin) {
             $channelsId = \Faoxima\Core\Database\Db::select('channels', 'link', null, null, 'FETCH_COLUMN', ['cache' => false]);
             if (!empty($channelsId) && is_array($channelsId)) {
-                \Faoxima\Api\Runtime\Response::fail(403, 'join channel required');
+                [$missing, $failed] = \Faoxima\Admin\Telegram\ChannelNavigation::checkMembership($channelsId, $user['id']);
+                if ($missing !== []) {
+                    if (($user['joinchannel'] ?? '') === 'active') {
+                        \Faoxima\Core\Database\Db::update('user', 'joinchannel', '0', 'id', $user['id']);
+                    }
+                    \Faoxima\Api\Runtime\Response::fail(403, 'برای ادامه در کانال‌های الزامی عضو شوید.');
+                }
+                if ($failed !== []) {
+                    \Faoxima\Api\Runtime\Response::fail(503, 'بررسی عضویت کانال ممکن نشد. چند لحظه بعد دوباره تلاش کنید.');
+                }
             }
         }
         $settings = \Faoxima\Core\Database\Db::select('setting', '*');

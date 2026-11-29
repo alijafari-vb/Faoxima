@@ -121,7 +121,7 @@ final class CustomDuration
         $context = $context ?? ['code_panel' => (string) ($panel['code_panel'] ?? ''), 'current_rate' => 0,
             'base_rate' => 0, 'markup_percent' => 0, 'round_step' => 1, 'fetched_at' => 0];
         $values = [];
-        foreach (['custom_duration_pricing', 'pricecustomvolume', 'pricecustomtime', 'mainvolume', 'maxvolume', 'maintime', 'maxtime', '_custom_quote_user', '_custom_quote_total', '_custom_quote_selection'] as $key) {
+        foreach (['custom_duration_pricing', 'pricecustomvolume', 'pricecustomtime', 'mainvolume', 'maxvolume', 'maintime', 'maxtime', '_custom_quote_user', '_custom_quote_total', '_custom_quote_selection', '_custom_reward_base'] as $key) {
             $values[$key] = $panel[$key] ?? null;
         }
         $context['custom_fingerprint'] = hash('sha256', json_encode($values));
@@ -145,6 +145,7 @@ final class CustomDuration
             $price = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount(\Faoxima\Orders\Discounts\DiscountRules::applyToPrice($validation['row'], (float)$price), $panel, $kinds);
         }
         if ($flow !== 'buy') {
+            $panel['_custom_reward_base'] = $price;
             $price = (int)round(\Faoxima\Orders\Pricing\ExchangePricing::fxApplyUserDiscount($price, $discount));
         }
         $panel['_custom_quote_user'] = [(string)$user['id'], (string)($user['agent'] ?? 'f'), $discount];
