@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Faoxima\Api\Handlers;
 
 use ManagePanel;
+use PDOException;
 use Throwable;
 
 final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
@@ -73,11 +74,18 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
         if ($rows !== []) {
             $ids = array_column($rows, 'id_invoice');
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
-            $queuedRows = \Faoxima\Api\Runtime\Db::fetchAll(
-                "SELECT invoice_id FROM queued_renewal WHERE status IN (" . \Faoxima\Services\Renewal\ReservationStore::unresolvedSql() . ") AND invoice_id IN ($placeholders)",
-                $ids
-            );
-            $queuedOrders = array_fill_keys(array_column($queuedRows, 'invoice_id'), true);
+            try {
+                $queuedRows = \Faoxima\Api\Runtime\Db::fetchAll(
+                    "SELECT DISTINCT id_invoice FROM queued_renewal WHERE status IN (" . \Faoxima\Services\Renewal\ReservationStore::unresolvedSql() . ") AND id_invoice IN ($placeholders)",
+                    $ids
+                );
+                $queuedOrders = array_fill_keys(array_column($queuedRows, 'id_invoice'), true);
+            } catch (PDOException $error) {
+                if (!in_array($error->getCode(), ['42S02', '42S22'], true)) {
+                    throw $error;
+                }
+                // Reservation badges are optional when the schema has not been initialized.
+            }
         }
 
         foreach ($rows as &$row) {
