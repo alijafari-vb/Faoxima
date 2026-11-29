@@ -108,6 +108,9 @@ final class AdministrativePlans
             return ['ok' => false, 'reason' => 'unlimited_time', 'text' => 'زمان این اشتراک از قبل نامحدود است.'];
         }
         $logCtx = ['stage' => 'admin_preview', 'invoice_id' => (string) $d['inv'], 'ref' => \Faoxima\Services\Renewal\AdminRenewalFlow::rxArRef($d)];
+        if (!empty($d['web'])) {
+            $logCtx['expected_invoice'] = (string) $d['inv'];
+        }
         $base = ['q' => $q, 'policy' => $policy, 'method_label' => $label, 'snapshot' => $snapshot, 'now' => $now];
         $plan = \Faoxima\Services\Renewal\ProviderRenewal::renewalPlanForSnapshot($runtimePdo, $snapshot, $panel, $username, $policy, false, $q['gb'], $q['days'], $label, $now, $logCtx);
         if (empty($plan['ok'])) {

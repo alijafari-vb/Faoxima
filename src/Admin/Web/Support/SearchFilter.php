@@ -22,7 +22,7 @@ final class SearchFilter
             if ($v === null || $v === '') continue;
             $html .= '<input type="hidden" name="' . htmlspecialchars((string)$k, ENT_QUOTES, 'UTF-8') . '" value="' . htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8') . '">';
         }
-        $html .= '<input type="search" autocomplete="off" spellcheck="false" name="' . htmlspecialchars($param, ENT_QUOTES, 'UTF-8') . '" class="fx-search-filter__input" placeholder="' . htmlspecialchars($placeholder, ENT_QUOTES, 'UTF-8') . '" value="' . htmlspecialchars($current, ENT_QUOTES, 'UTF-8') . '">';
+        $html .= '<input type="search" autocomplete="off" spellcheck="false" name="' . htmlspecialchars($param, ENT_QUOTES, 'UTF-8') . '" class="fx-search-filter__input" aria-label="عبارت جست‌وجو" placeholder="' . htmlspecialchars($placeholder, ENT_QUOTES, 'UTF-8') . '" value="' . htmlspecialchars($current, ENT_QUOTES, 'UTF-8') . '">';
         $html .= '<button type="submit" class="btn btn-primary fx-search-filter__btn">جستجو</button>';
         if ($current !== '' || $hasLookup) {
             $qs = \Faoxima\Admin\Web\Support\Pagination::fx_qs($keepParams, [$param => null]);

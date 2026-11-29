@@ -24,11 +24,13 @@ final class ServiceRequest
         &$svcTypeOptions
     ) {
         \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
+        $deletable = "(type IS NULL OR type <> 'admin_subscription_status')";
 
         if (!empty($_POST['action']) && $_POST['action'] === 'bulk_delete') {
             \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
             $requestedIds = $_POST['ids'] ?? [];
-            $deletedCount = \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_ids($pdo, 'service_other', 'id', $requestedIds);
+            $requestedIds = is_array($requestedIds) ? $requestedIds : [];
+            $deletedCount = \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_ids($pdo, 'service_other', 'id', $requestedIds, scope: $deletable);
             \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_redirect('service.php', count($requestedIds), $deletedCount);
         }
 
@@ -39,13 +41,14 @@ final class ServiceRequest
         $svcQ = trim((string)($_GET['q'] ?? ''));
         $df = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
         $svcTypeOptions = [
-            'extend_user'          => 'تمدید سرویس',
+            'extend_user'          => 'تمدید اشتراک',
             'extend_user_by_admin' => 'تمدید توسط ادمین',
             'extra_user'           => 'حجم اضافه',
             'extra_time_user'      => 'زمان اضافه',
-            'transfertouser'       => 'انتقال سرویس',
+            'transfertouser'       => 'انتقال اشتراک',
             'extends_not_user'     => 'تمدید (خارج از لیست)',
-            'change_location'      => 'تغییر لوکیشن',
+            'change_location'      => 'تغییر موقعیت',
+            'admin_subscription_status' => 'تغییر وضعیت توسط مدیر',
         ];
         $svcStatus = \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_current();
 
@@ -58,7 +61,7 @@ final class ServiceRequest
         $svcFilterCriteria = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_criteria($svcStatusActive ? $svcTypeOptions[$svcStatus] : '', $df, $svcQ, 'نوع خدمت');
         if (\Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_requested()) {
             [$fdMatched, $fdDeleted, $fdFailed] = $svcFilterActive
-                ? array_pad(\Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_where($pdo, 'service_other', $whereSql, $whereParams), 3, false)
+                ? array_pad(\Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_where($pdo, 'service_other', "($whereSql) AND $deletable", $whereParams), 3, false)
                 : [0, 0, false];
             \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_redirect('service.php', $svcFilterParams, $fdMatched, $fdDeleted, '', $fdFailed);
         }

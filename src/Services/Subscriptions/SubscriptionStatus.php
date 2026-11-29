@@ -35,6 +35,9 @@ final class SubscriptionStatus
         $location = (string) $invoice['Service_location'];
         $name = (string) $invoice['username'];
         $live = $provider->DataUser($location, $name, 'links', $id);
+        if (($live['username'] ?? $name) !== $name) {
+            return ['code' => 502, 'message' => 'هویت اشتراک در پاسخ پنل تأیید نشد.'];
+        }
         $current = $live['status'] ?? '';
         if ($current === 'on_hold' || (!$asAdmin && $desired === 'disabled' && $current === 'active'
             && !$provider->HasLiveConnectionHistory($panel, $live))) {
@@ -44,10 +47,13 @@ final class SubscriptionStatus
             return ['code' => 502, 'message' => 'دریافت وضعیت اشتراک از پنل ممکن نشد.'];
         }
         if ($current !== $desired) {
-            $provider->Change_status($name, $location, $desired === 'active');
+            $change = $provider->Change_status($name, $location, $desired === 'active');
+            if (($change['code'] ?? '') === 'not_connected') {
+                return ['code' => 409, 'message' => 'ابتدا یک‌بار به اشتراک متصل شوید و سپس دوباره تلاش کنید.'];
+            }
             self::invalidate($location, $name, $id);
             $after = $provider->DataUser($location, $name, 'links', $id);
-            if (($after['status'] ?? '') !== $desired) {
+            if (($after['status'] ?? '') !== $desired || ($after['username'] ?? $name) !== $name) {
                 return ['code' => 502, 'message' => 'وضعیت جدید اشتراک تأیید نشد. جزئیات اشتراک را دوباره باز کنید.'];
             }
         }

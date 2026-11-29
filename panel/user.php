@@ -88,6 +88,37 @@ unset($adminWebPage);
                 <span class="badge profile-status <?php echo $status_class; ?>"><?php echo $status_label; ?></span>
             </div>
 
+            <?php if ($__hdr_can_manage_subscriptions && !empty($user['id'])):
+                $subscriptions = \Faoxima\Admin\Web\Pages\SubscriptionsPage::listing($pdo, (string) $user['id'], '', '', '', 1, 5);
+                $subscriptionStatuses = \Faoxima\Admin\Web\Pages\SubscriptionsPage::statuses();
+            ?>
+                <section class="card" id="user-subscriptions">
+                    <div class="card__head">
+                        <h2 class="card__title">اشتراک‌ها</h2>
+                        <a class="btn btn-outline btn-sm" href="subscriptions.php?owner=<?= rawurlencode($user['id']) ?>">فهرست و جست‌وجوی اشتراک‌ها</a>
+                    </div>
+                    <?php if ($subscriptions['total'] === 0): ?>
+                        <p class="card__body">اشتراکی برای این کاربر ثبت نشده است.</p>
+                    <?php else: ?>
+                        <div class="table-wrap">
+                            <table class="app-table">
+                                <thead><tr><th>نام اشتراک</th><th>شناسهٔ اشتراک</th><th>موقعیت</th><th>وضعیت ثبت‌شده</th></tr></thead>
+                                <tbody>
+                                    <?php foreach ($subscriptions['rows'] as $subscription): ?>
+                                        <tr>
+                                            <td><a class="text-link" href="subscriptions.php?owner=<?= rawurlencode($user['id']) ?>&amp;id=<?= rawurlencode($subscription['id_invoice']) ?>"><bdi><?= htmlspecialchars($subscription['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></bdi></a></td>
+                                            <td><bdi><?= \Faoxima\Services\Subscriptions\ServiceSearch::cachedPanelUserId($subscription) ?? '—' ?></bdi></td>
+                                            <td><?= htmlspecialchars($subscription['Service_location'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                                            <td><?= $subscriptionStatuses[$subscription['Status']] ?? 'نامشخص' ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
+
             <div class="info-grid">
                 <div class="card">
                     <div class="card__head">

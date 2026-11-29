@@ -39,10 +39,19 @@ trait PanelRenewal
             );
         }
         $rxLogBase['panel'] = $panel;
-        $invoice = $this->rxRenewalInvoiceRow($username, $panel);
+        $selectedInvoice = $rxOptions['selected_invoice'] ?? null;
+        $invoice = is_string($selectedInvoice)
+            ? \Faoxima\Services\Subscriptions\SubscriptionInvoice::find($pdo, (string) ($rxOptions['id_user'] ?? ''), (string) $username, $selectedInvoice)
+            : $this->rxRenewalInvoiceRow($username, $panel);
+        if ($selectedInvoice !== null && ($invoice === null || $invoice['Service_location'] !== $panel['name_panel']
+            || \Faoxima\Services\Subscriptions\SubscriptionInvoice::sharesPanelAccount($pdo, $invoice))) {
+            return ['status' => false, 'code' => 'invoice_mismatch', 'no_mutation' => true];
+        }
         $rxLogBase['invoice_id'] = is_array($invoice) ? (string) ($invoice['id_invoice'] ?? '') : '';
         $rxLogBase['invoice_status'] = is_array($invoice) ? ($invoice['Status'] ?? null) : null;
-        $data_user = $this->DataUser($panel['name_panel'], $username);
+        $data_user = $selectedInvoice === null
+            ? $this->DataUser($panel['name_panel'], $username)
+            : $this->DataUser($panel['name_panel'], $username, 'links', $selectedInvoice);
         if (!is_array($data_user) || ($data_user['status'] ?? '') == "Unsuccessful") {
             $rxReadMsg = is_array($data_user) ? ($data_user['msg'] ?? '') : 'invalid panel response';
             $rxReadCode = \Faoxima\Services\Fulfillment\Delivery::userMissingMessage(is_scalar($rxReadMsg) ? (string) $rxReadMsg : '') ? 'user_missing' : 'panel_read_failed';
@@ -68,6 +77,15 @@ trait PanelRenewal
             );
         }
         $rxSnapshot = \Faoxima\Services\Fulfillment\ProviderState::snapshotFromDatauser($data_user, (string) $panel['type']);
+        $expectedState = $rxOptions['expected_state'] ?? null;
+        if (is_array($expectedState) && ($rxSnapshot['username'] ?? '') !== (string) $username) {
+            return ['status' => false, 'code' => 'invoice_mismatch', 'no_mutation' => true];
+        }
+        foreach ($expectedState ?? [] as $key => $value) {
+            if (($rxSnapshot[$key] ?? null) !== $value) {
+                return ['status' => false, 'code' => 'preview_changed', 'no_mutation' => true];
+            }
+        }
         $rxPolicy = (string) ($rxMode['policy'] ?? '');
         $rxResetUsage = !empty($rxMode['reset_usage']);
         if (!empty($rxMode['queued']) && !is_array($rxTarget)) {
@@ -158,6 +176,7 @@ trait PanelRenewal
                 'invoice_id' => $rxLogBase['invoice_id'],
                 'ref' => $rxLogBase['ref'],
                 'operation_id' => $rxLogBase['operation_id'],
+                'expected_invoice' => $selectedInvoice,
             ));
             if (empty($rxPlan['ok'])) {
                 return array(

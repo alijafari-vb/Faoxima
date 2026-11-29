@@ -24,6 +24,7 @@ final class InvoiceRequest
         &$invStatus,
         &$invStatusActive,
         &$invStatusOptions,
+        $installationOwner,
         &$listinvoice,
         $pdo,
         &$pg,
@@ -31,19 +32,9 @@ final class InvoiceRequest
         &$result,
         &$v
     ) {
-        $query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-        $query->bindParam("username", $_SESSION["user"], PDO::PARAM_STR);
-        $query->execute();
-        $result = $query->fetch(PDO::FETCH_ASSOC);
-
-        if (!isset($_SESSION["user"]) || !$result) {
-            header('Location: login.php');
-            return;
-        }
-
+        $result = \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
         \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
-
-        $principal = ($result['rule'] ?? '') === 'administrator';
+        $principal = \Faoxima\Admin\Security\WebAccess::allowsRole($result, ['administrator'], $installationOwner);
         if ($principal && ($_POST['action'] ?? '') === 'service_lookup') {
             $term = is_string($_POST['q'] ?? null) ? trim($_POST['q']) : '';
             $keep = array_intersect_key($_POST, array_flip(['status', 'dpreset', 'ddays', 'dfrom', 'dto', 'min_price', 'max_price', 'product', 'pmatch', 'location']));
@@ -68,15 +59,7 @@ final class InvoiceRequest
         $sensitive = $lookup !== '' || \Faoxima\Services\Subscriptions\ServiceSearch::isPrivate($search);
         if ($sensitive) { $invQ = ''; }
         $df = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
-        $invStatusOptions = [
-            'unpaid'        => 'در انتظار پرداخت',
-            'active'        => 'فعال',
-            'disabledn'     => 'ناموجود در پنل',
-            'disabled'      => 'غیرفعال شده',
-            'end_of_time'   => 'اتمام زمان',
-            'end_of_volume' => 'اتمام حجم',
-            'sendedwarn'    => 'هشدار پایانی',
-            'send_on_hold'  => 'خطای اتصال',
+        $invStatusOptions = ['unpaid' => 'در انتظار پرداخت'] + SubscriptionsPage::statuses() + [
             'removebyuser'  => 'حذف توسط کاربر',
             'removebyadmin' => 'حذف توسط ادمین',
         ];

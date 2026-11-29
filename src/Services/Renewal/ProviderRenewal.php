@@ -38,7 +38,7 @@ final class ProviderRenewal
         return is_array($extend) && !empty($extend['pending_verification']);
     }
 
-    public static function renewalContext($runtimePdo, $panel, string $username): array
+    public static function renewalContext($runtimePdo, $panel, string $username, ?string $expectedInvoice = null): array
     {
         $type = is_array($panel) ? (string) ($panel['type'] ?? '') : '';
         $adminBlocked = false;
@@ -47,8 +47,14 @@ final class ProviderRenewal
         $pdo = $runtimePdo;
         if ($pdo instanceof PDO && is_array($panel) && $username !== '') {
             try {
-                $stmt = $pdo->prepare("SELECT id_invoice, Status FROM invoice WHERE username = ? AND Service_location = ? ORDER BY time_sell DESC LIMIT 1");
-                $stmt->execute([$username, (string) ($panel['name_panel'] ?? '')]);
+                $sql = 'SELECT id_invoice, Status FROM invoice WHERE username = ? AND Service_location = ?';
+                $params = [$username, (string) ($panel['name_panel'] ?? '')];
+                if ($expectedInvoice !== null) {
+                    $sql .= ' AND BINARY username = ? AND id_invoice = ? AND BINARY id_invoice = ?';
+                    array_push($params, $username, $expectedInvoice, $expectedInvoice);
+                }
+                $stmt = $pdo->prepare($sql . ' ORDER BY time_sell DESC LIMIT 1');
+                $stmt->execute($params);
                 $row = $stmt->fetch(PDO::FETCH_ASSOC);
                 if (is_array($row)) {
                     $invoiceId = (string) $row['id_invoice'];
@@ -59,12 +65,12 @@ final class ProviderRenewal
                 $adminBlocked = false;
             }
         }
-        return ['pending_supported' => \Faoxima\Services\Renewal\Plans::renewalPendingSupported($type), 'admin_blocked' => $adminBlocked, 'panel_type' => $type, 'invoice_id' => $invoiceId, 'invoice_status' => $invoiceStatus];
+        return ['pending_supported' => \Faoxima\Services\Renewal\Plans::renewalPendingSupported($type), 'admin_blocked' => $adminBlocked || ($expectedInvoice !== null && $invoiceId !== $expectedInvoice), 'panel_type' => $type, 'invoice_id' => $invoiceId, 'invoice_status' => $invoiceStatus];
     }
 
     public static function renewalPlanForSnapshot($runtimePdo, array $snapshot, $panel, string $username, string $policy, bool $resetUsage, $volumeGb, $days, string $method = '', ?int $now = null, array $logCtx = []): array
     {
-        $ctx = self::renewalContext($runtimePdo, $panel, $username);
+        $ctx = self::renewalContext($runtimePdo, $panel, $username, $logCtx['expected_invoice'] ?? null);
         $ctx['method'] = $method;
         $plan = \Faoxima\Services\Renewal\Plans::renewalCompute($now ?? time(), $policy, $resetUsage, $snapshot, $volumeGb, $days, $ctx);
         if (empty($plan['ok']) && empty($logCtx['quiet'])) {

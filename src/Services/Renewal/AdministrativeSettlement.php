@@ -43,6 +43,7 @@ final class AdministrativeSettlement
             'quick' => $d['quick'] ?? null,
             'notify' => !empty($d['nf']) ? 1 : 0,
             'ref' => \Faoxima\Services\Renewal\AdminRenewalFlow::rxArRef($d),
+            'reason' => $d['reason'] ?? null,
         ];
     }
 
@@ -198,7 +199,7 @@ final class AdministrativeSettlement
         return $results;
     }
 
-    public static function arRun($managePanel, array $panel, array $invoice, array $d, array $built): array
+    public static function arRun($managePanel, array $panel, array $invoice, array $d, array $built, ?string $lockOwner = null): array
     {
         $q = $built['q'];
         $options = [
@@ -209,6 +210,12 @@ final class AdministrativeSettlement
             'policy' => $built['policy'],
             'finalize' => self::arFinalizeContext($d, $built, $invoice, $panel),
         ];
+        if ($lockOwner !== null) {
+            $options['lock_owner'] = $lockOwner;
+            $options['op_id'] = $lockOwner;
+            $options['selected_invoice'] = (string) $invoice['id_invoice'];
+            $options['expected_state'] = array_intersect_key($built['snapshot'], array_flip(['status', 'data_limit', 'expire', 'pending_duration']));
+        }
         try {
             $extend = $managePanel->extend($built['method_label'], $q['gb'], $q['days'], (string) $d['u'], $q['code'], $panel['code_panel'], null, $options);
         } catch (Throwable $e) {

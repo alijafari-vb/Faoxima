@@ -121,12 +121,13 @@ unset($adminWebPage);
                                 case 'transfertouser':        $typeText='انتقال اشتراک';      $badgeClass='badge-warning'; break;
                                 case 'extends_not_user':      $typeText='تمدید (خارج از لیست)'; $badgeClass='badge-gray'; break;
                                 case 'change_location':       $typeText='تغییر موقعیت';      $badgeClass='badge-cyan';    break;
+                                case 'admin_subscription_status': $typeText='تغییر وضعیت توسط مدیر'; $badgeClass='badge-info'; break;
                                 default:                      $typeText=htmlspecialchars($list['type'], ENT_QUOTES, 'UTF-8');
                             }
                             $price = ($list['price'] == 0) ? 'رایگان' : number_format($list['price']);
                         ?>
                             <tr data-detail-row data-detail-title="عملیات #<?php echo $list['id']; ?>">
-                                <td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label></td>
+                                <td><?php if ($list['type'] !== 'admin_subscription_status'): ?><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label><?php endif; ?></td>
                                 <td data-label="شناسه" data-summary="1"><bdi class="invoice-reference">#<?php echo (int)$list['id']; ?></bdi></td>
                                 <td data-label="شناسهٔ تلگرام کاربر">
                                     <a href="user.php?id=<?php echo $list['id_user']; ?>" class="text-link">

@@ -30,6 +30,7 @@ if (\Faoxima\Admin\Web\Pages\InvoiceRequest::handle(
         invStatus: $invStatus,
         invStatusActive: $invStatusActive,
         invStatusOptions: $invStatusOptions,
+        installationOwner: $adminnumber ?? null,
         listinvoice: $listinvoice,
         pdo: $pdo ?? null,
         pg: $pg,
@@ -90,7 +91,7 @@ unset($adminWebPage);
                     <span class="fx-filter-drawer__action"><span class="fx-filter-drawer__show">نمایش فیلترها</span><span class="fx-filter-drawer__hide">بستن فیلترها</span></span>
                     <span class="fx-filter-drawer__chevron" aria-hidden="true"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('chevron-down', 'svg-icon'); ?></span>
                 </summary>
-            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('invoice.php', $invQ, array_merge(['status' => $invStatus !== '' ? $invStatus : null], $invDateKeep, $invExtraKeep), ($result['rule'] ?? '') === 'administrator' ? 'نام، شناسه یا لینک اشتراک · order:123' : 'شماره سفارش، شناسهٔ تلگرام یا نام اشتراک', 'q', ($result['rule'] ?? '') === 'administrator'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('invoice.php', $invQ, array_merge(['status' => $invStatus !== '' ? $invStatus : null], $invDateKeep, $invExtraKeep), $__hdr_can_manage_subscriptions ? 'نام، شناسه یا لینک اشتراک · order:123' : 'شماره سفارش، شناسهٔ تلگرام یا نام اشتراک', 'q', $__hdr_can_manage_subscriptions); ?>
 
             <?php echo \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_ui('invoice.php', $invStatusOptions, $invStatus, array_merge(['q' => $invQ !== '' ? $invQ : null], $invDateKeep, $invExtraKeep)); ?>
 
@@ -139,10 +140,10 @@ unset($adminWebPage);
                                 case 'end_of_time':    $statusText = 'اتمام زمان';      $statusClass = 'badge-danger'; break;
                                 case 'end_of_volume':  $statusText = 'اتمام حجم';       $statusClass = 'badge-danger'; break;
                                 case 'sendedwarn':     $statusText = 'هشدار پایانی';    $statusClass = 'badge-warning';break;
-                                case 'send_on_hold':   $statusText = 'خطای اتصال';      $statusClass = 'badge-info';   break;
+                                case 'send_on_hold':   $statusText = 'در انتظار اولین اتصال'; $statusClass = 'badge-info'; break;
                                 case 'removebyuser':   $statusText = 'حذف توسط کاربر';   $statusClass = 'badge-gray';   break;
                                 case 'removebyadmin':  $statusText = 'حذف توسط ادمین';   $statusClass = 'badge-danger'; break;
-                                default:               $statusText = htmlspecialchars($list['Status'], ENT_QUOTES, 'UTF-8');
+                                default:               $statusText = htmlspecialchars($invStatusOptions[$list['Status']] ?? $list['Status'], ENT_QUOTES, 'UTF-8');
                             }
                             $price = ($list['price_product'] == 0) ? 'رایگان' : number_format($list['price_product']);
                         ?>
@@ -155,11 +156,15 @@ unset($adminWebPage);
                                     </a>
                                 </td>
                                 <td data-label="نام اشتراک" style="direction:ltr; text-align:right;">
-                                    <bdi class="invoice-config"><?php echo htmlspecialchars($list['username'], ENT_QUOTES, 'UTF-8'); ?></bdi>
+                                    <?php if ($__hdr_can_manage_subscriptions && isset(\Faoxima\Admin\Web\Pages\SubscriptionsPage::statuses()[$list['Status']])): ?>
+                                        <a class="text-link" href="subscriptions.php?id=<?= rawurlencode($list['id_invoice']) ?>"><bdi><?= htmlspecialchars($list['username'], ENT_QUOTES, 'UTF-8') ?></bdi></a>
+                                    <?php else: ?>
+                                        <bdi class="invoice-config"><?php echo htmlspecialchars($list['username'], ENT_QUOTES, 'UTF-8'); ?></bdi>
+                                    <?php endif; ?>
                                 </td>
                                 <td data-label="شناسهٔ اشتراک"><bdi><?php echo \Faoxima\Services\Subscriptions\ServiceSearch::cachedPanelUserId($list) ?? '—'; ?></bdi></td>
                                 <td data-label="موقعیت اشتراک"><span class="invoice-location"><?php echo htmlspecialchars($list['Service_location'], ENT_QUOTES, 'UTF-8'); ?></span></td>
-                                <td data-label="نام پلن" data-summary="1"><span class="invoice-product"><?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                <td data-label="نام پلن" data-summary="1"><span class="invoice-product"><?= \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($list) ?></span></td>
                                 <td data-label="تاریخ سفارش" style="direction:ltr; text-align:right;"><span class="invoice-date"><?php echo htmlspecialchars((string)$time_sell, ENT_QUOTES, 'UTF-8'); ?></span></td>
                                 <td data-label="مبلغ (تومان)"><span class="invoice-amount"><bdi><?php echo $price; ?></bdi><?php if ((float)$list['price_product'] !== 0.0): ?> <small class="currency-unit">تومان</small><?php endif; ?></span></td>
                                 <td data-label="وضعیت" data-summary="1"><span class="badge <?php echo $statusClass; ?>"><?php echo $statusText; ?></span></td>

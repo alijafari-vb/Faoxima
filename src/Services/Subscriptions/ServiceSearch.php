@@ -120,7 +120,9 @@ final class ServiceSearch
         }
 
         $panels = $pdo->prepare("SELECT DISTINCT Service_location FROM invoice WHERE ($scope)
-            AND Service_location IN (SELECT name_panel FROM marzban_panel WHERE type = 'rebecca')");
+            AND CONVERT(Service_location USING utf8mb4) COLLATE utf8mb4_unicode_ci IN (
+                SELECT CONVERT(name_panel USING utf8mb4) COLLATE utf8mb4_unicode_ci FROM marzban_panel WHERE type = 'rebecca'
+            )");
         $panels->execute($scopeParams);
         foreach ($panels->fetchAll(PDO::FETCH_COLUMN) as $panel) {
             $matches = array_column(iterator_to_array(self::rebeccaMatchingUsers($panel, $query, $url, $number, $uuid), false), 'username');

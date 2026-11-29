@@ -135,7 +135,7 @@ final class BulkDelete
         })));
     }
 
-    public static function fx_bulk_delete_ids(PDO $pdo, string $table, string $pkCol, array $rawIds, bool $castInt = true): int
+    public static function fx_bulk_delete_ids(PDO $pdo, string $table, string $pkCol, array $rawIds, bool $castInt = true, string $scope = '1=1'): int
     {
         if ($castInt) {
             $ids = self::fx_bulk_positive_ids($rawIds);
@@ -145,7 +145,7 @@ final class BulkDelete
         }
         if (!$ids) return 0;
         $ph = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $pdo->prepare("DELETE FROM `$table` WHERE `$pkCol` IN ($ph)");
+        $stmt = $pdo->prepare("DELETE FROM `$table` WHERE `$pkCol` IN ($ph) AND ($scope)");
         $stmt->execute($ids);
         return $stmt->rowCount();
     }

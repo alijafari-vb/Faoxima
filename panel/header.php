@@ -20,15 +20,17 @@ $__panelVersionRaw = trim((string)@file_get_contents(__DIR__ . '/../version'));
 if ($__panelVersionRaw === '') $__panelVersionRaw = '1.3.5';
 $__panelVersion = (stripos($__panelVersionRaw, 'v') === 0) ? $__panelVersionRaw : ('v' . $__panelVersionRaw);
 
+$__hdr_can_manage_subscriptions = false;
 if (isset($_SESSION["user"])) {
     if (isset($pdo) && $pdo instanceof PDO) {
         @include_once __DIR__ . '/lib/csrf.php';
-        $__stmt_admin_ip = $pdo->prepare("SELECT iplogin FROM admin WHERE username = :username LIMIT 1");
+        $__stmt_admin_ip = $pdo->prepare("SELECT id_admin, rule, iplogin FROM admin WHERE username = :username LIMIT 1");
         $__stmt_admin_ip->bindValue(':username', $_SESSION["user"], PDO::PARAM_STR);
         $__stmt_admin_ip->execute();
-        $__raw_admin_ip = $__stmt_admin_ip->fetchColumn();
+        $__header_admin = $__stmt_admin_ip->fetch(PDO::FETCH_ASSOC);
+        $__raw_admin_ip = $__header_admin['iplogin'] ?? null;
         $__allowed = method_exists(\Faoxima\Admin\Web\Support\Csrf::class, 'fx_admin_ip_allowed')
-            ? \Faoxima\Admin\Web\Support\Csrf::fx_admin_ip_allowed($__raw_admin_ip === false ? null : $__raw_admin_ip)
+            ? \Faoxima\Admin\Web\Support\Csrf::fx_admin_ip_allowed($__raw_admin_ip)
             : true;
         if (!$__allowed) {
             session_unset();
@@ -36,7 +38,9 @@ if (isset($_SESSION["user"])) {
             header('Location: login.php', true, 302);
             exit;
         }
-        unset($__stmt_admin_ip, $__raw_admin_ip, $__allowed);
+        $__hdr_can_manage_subscriptions = is_array($__header_admin)
+            && \Faoxima\Admin\Security\WebAccess::allowsRole($__header_admin, ['administrator'], $adminnumber ?? null);
+        unset($__stmt_admin_ip, $__header_admin, $__raw_admin_ip, $__allowed);
     }
 }
 
@@ -386,6 +390,9 @@ if (isset($pdo) && $pdo instanceof PDO) {
             <div class="hdr-search__dd">
                 <div class="hdr-search__quick">
                     <a href="users.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('users', 'svg-icon'); ?><span>کاربران</span></a>
+                    <?php if ($__hdr_can_manage_subscriptions): ?>
+                        <a href="subscriptions.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('list', 'svg-icon'); ?><span>اشتراک‌ها</span></a>
+                    <?php endif; ?>
                     <a href="invoice.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('receipt', 'svg-icon'); ?><span>سفارش‌های خرید</span></a>
                     <a href="product.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('package', 'svg-icon'); ?><span>محصولات</span></a>
                     <a href="reports.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('chart-bar', 'svg-icon'); ?><span>گزارش‌ها</span></a>
@@ -472,6 +479,9 @@ if (isset($pdo) && $pdo instanceof PDO) {
             </button>
             <div class="nav-group__panel">
                 <ul class="sidebar-menu">
+                    <?php if ($__hdr_can_manage_subscriptions): ?>
+                        <li><a href="subscriptions.php"><span class="menu-symbol"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('list', 'svg-icon'); ?></span><span>اشتراک‌ها</span></a></li>
+                    <?php endif; ?>
                     <li><a href="invoice.php"><span class="menu-symbol"><svg class="svg-icon" viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" stroke="none" d="M302.793,440.856c0-1.925,0.096-3.861,0.286-5.834c0.868-8.667,3.013-16.371,6.216-23.006c2.174-4.529,4.891-8.533,7.942-12.032H35.753c-6.292,0-12.518,1.373-17.829,4.405c-5.32,3.06-9.83,7.522-13.166,14.234c-2.212,4.49-3.881,10.049-4.577,16.989C0.057,436.853,0,438.073,0,439.274c0,4.577,0.848,8.876,2.441,13.004c1.601,4.119,3.947,8.066,6.96,11.718c5.996,7.294,14.711,13.338,24.321,16.904c6.398,2.393,13.157,3.68,19.678,3.709h-0.01l269.158,0.152c-5.597-5.244-10.316-11.403-13.748-18.334C304.986,458.714,302.793,450.029,302.793,440.856z"/><path fill="currentColor" stroke="none" d="M511.276,27.22H152.364c0.162,22.815,0.668,46.764,0.668,71.82c0,43.581-1.583,90.345-9.573,139.522c-7.484,46.098-20.622,94.32-43.256,143.907h256.477v0.134c8.914,0.114,17.685,2.364,25.37,6.664c7.837,4.395,14.597,11.022,18.726,19.612c2.573,5.387,3.785,11.345,3.785,17.333c0,4.93-0.83,9.907-2.651,14.606c-1.83,4.701-4.691,9.162-8.819,12.69c-6.026,5.158-13.339,7.628-20.308,7.598c-6.092,0-11.947-1.783-16.913-4.976c-4.977-3.194-9.115-7.838-11.575-13.586l16.093-6.903c1.012,2.355,2.727,4.339,4.939,5.749c2.193,1.421,4.824,2.212,7.456,2.212c3.022-0.02,6.016-0.954,8.952-3.423c1.563-1.335,2.908-3.251,3.852-5.702c0.954-2.431,1.478-5.339,1.478-8.266c0-3.565-0.792-7.102-2.069-9.753c-2.422-5.025-6.417-9.057-11.518-11.928c-5.082-2.851-11.221-4.452-17.419-4.433c-6.14-0.01-12.29,1.526-17.639,4.681c-5.358,3.175-9.991,7.894-13.357,14.835c-2.231,4.634-3.871,10.287-4.557,17.161c-0.144,1.382-0.2,2.746-0.2,4.081c0,6.388,1.496,12.338,4.195,17.81c2.697,5.473,6.616,10.449,11.46,14.654c5.997,5.225,13.366,9.2,21.308,11.451l8.771,0.009c8.524-0.028,14.559-1.553,20.222-4.08c5.635-2.527,10.983-6.293,17.066-11.155c24.121-19.23,42.951-43.123,57.729-70.409c14.777-27.286,25.428-57.958,33.006-90.326C509.245,244.073,512.02,172.662,512,108.717C512,79.59,511.447,52.036,511.276,27.22z M205.774,83.147h136.024c0.314,31.072,0.162,63.926-2.918,98.248H202.847C205.928,147.073,206.09,114.218,205.774,83.147z M417.794,329.717H174.665v-20.431h243.129V329.717z M436.805,252.882H193.676V232.46h243.129V252.882z"/></svg></span><span>سفارش‌های خرید</span></a></li>
                     <li><a href="product.php"><span class="menu-symbol"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11.0287 2.53961C11.6327 2.20402 12.3672 2.20402 12.9713 2.5396L20.4856 6.71425C20.8031 6.89062 21 7.22524 21 7.5884V15.8232C21 16.5495 20.6062 17.2188 19.9713 17.5715L12.9713 21.4604C12.3672 21.796 11.6327 21.796 11.0287 21.4604L4.02871 17.5715C3.39378 17.2188 3 16.5495 3 15.8232V7.5884C3 7.22524 3.19689 6.89062 3.51436 6.71425L11.0287 2.53961Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 4.5L16.5 9.5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 12.3281L9 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7L12 12M12 12L21 7M12 12V21.5" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span>محصولات</span></a></li>
                     <li><a href="category.php"><span class="menu-symbol"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 5C3 3.89543 3.89543 3 5 3H9C10.1046 3 11 3.89543 11 5V9C11 10.1046 10.1046 11 9 11H5C3.89543 11 3 10.1046 3 9V5Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 5C13 3.89543 13.8954 3 15 3H19C20.1046 3 21 3.89543 21 5V9C21 10.1046 20.1046 11 19 11H15C13.8954 11 13 10.1046 13 9V5Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 15C3 13.8954 3.89543 13 5 13H9C10.1046 13 11 13.8954 11 15V19C11 20.1046 10.1046 21 9 21H5C3.89543 21 3 20.1046 3 19V15Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 15C13 13.8954 13.8954 13 15 13H19C20.1046 13 21 13.8954 21 15V19C21 20.1046 20.1046 21 19 21H15C13.8954 21 13 20.1046 13 19V15Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>دسته‌بندی‌ها</span></a></li>
