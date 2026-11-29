@@ -26,6 +26,9 @@ final class SubscriptionTransfer
         $panel = (string) $invoice['Service_location'];
         $name = (string) $invoice['username'];
         $id = (string) $invoice['id_invoice'];
+        if (!SubscriptionInvoice::holdChange($pdo, $id)) {
+            return 'عملیات دیگری روی این اشتراک در حال انجام است.';
+        }
         $remote = $provider->DataUser($panel, $name, 'links', $id);
         if (!in_array($remote['status'] ?? '', ['active', 'on_hold'], true)) {
             return 'وضعیت اشتراک روی پنل اجازهٔ انتقال نمی‌دهد.';

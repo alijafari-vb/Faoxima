@@ -38,6 +38,14 @@ final class ServiceExtensions
                 return ['stop' => \Faoxima\Payments\Fulfillment\Claims::result('already_processing', 'ownership_lost')];
             }
         } else {
+            $kind = $operation === 'extra_time' ? 'time' : 'volume';
+            if (!empty($rxSnap['exists']) && \Faoxima\Services\Subscriptions\ExtraPurchase::stateError(
+                $kind, $rxSnap['data_limit'], (string) $rxSnap['status'], $rxSnap['expire']
+            ) !== null) {
+                return ['stop' => \Faoxima\Payments\Fulfillment\Settlement::manualReview(
+                    $pdo, $order_id, $rxToken, $operation . '_subscription_no_longer_eligible'
+                )];
+            }
             $rxBeforeState = null;
             $rxTargetState = null;
             if ($rxReconcilable) {
@@ -114,6 +122,14 @@ final class ServiceExtensions
         if ($nameloc === null || !is_numeric($volume) || $volume <= 0) {
             return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'getextravolumeuser_subscription_unresolved');
         }
+        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])) {
+            return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'subscription_change_in_progress', true);
+        }
+        $latest = SubscriptionInvoice::forPayment($pdo, (string) $Payment_report['id_user'], $steppay[0], SubscriptionInvoice::paymentReference($nameloc));
+        if ($latest === null) {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'extension_subscription_changed');
+        }
+        $nameloc = $latest;
         $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
         $Balance_Low_user = 0;
         $inboundid = $marzban_list_get['inboundid'];
@@ -194,9 +210,11 @@ final class ServiceExtensions
             'Service_location' => $nameloc['Service_location'],
             'kind' => 'volume',
             'name_product' => $nameloc['name_product'] ?? null,
-            'amount' => $Payment_report['price'],
-            'source' => 'bot',
+            'amount' => $paidAmount,
+            'source' => (string) ($rxCk['source'] ?? 'bot'),
         ]);
+        \Faoxima\Orders\Checkout\Settlement::recordDiscount($pdo, (string) $Balance_id['id'], $order_id,
+            (string) ($reference['discount_code'] ?? ''));
         $keyboardextrafnished = json_encode([
             'inline_keyboard' => [
                 [
@@ -289,6 +307,14 @@ final class ServiceExtensions
         if ($nameloc === null || !is_numeric($tmieextra) || $tmieextra <= 0) {
             return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'getextratimeuser_subscription_unresolved');
         }
+        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])) {
+            return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'subscription_change_in_progress', true);
+        }
+        $latest = SubscriptionInvoice::forPayment($pdo, (string) $Payment_report['id_user'], $steppay[0], SubscriptionInvoice::paymentReference($nameloc));
+        if ($latest === null) {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'extension_subscription_changed');
+        }
+        $nameloc = $latest;
         $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
         $Balance_Low_user = 0;
         $inboundid = $marzban_list_get['inboundid'];
@@ -371,9 +397,11 @@ final class ServiceExtensions
             'Service_location' => $nameloc['Service_location'],
             'kind' => 'time',
             'name_product' => $nameloc['name_product'] ?? null,
-            'amount' => $Payment_report['price'],
-            'source' => 'bot',
+            'amount' => $paidAmount,
+            'source' => (string) ($rxCk['source'] ?? 'bot'),
         ]);
+        \Faoxima\Orders\Checkout\Settlement::recordDiscount($pdo, (string) $Balance_id['id'], $order_id,
+            (string) ($reference['discount_code'] ?? ''));
         $keyboardextrafnished = json_encode([
             'inline_keyboard' => [
                 [

@@ -48,7 +48,7 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     private function handleQuote(): void
     {
-        [$invoice, $panel, $kind, $pricePerUnit, $bounds, $fxKind] = $this->resolveContext('GET');
+        [$invoice, $panel, $kind, $pricePerUnit, $bounds, $fxKind] = $this->resolveContext();
 
         $amount = $this->amount(false);
         $total = null;
@@ -83,7 +83,7 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     private function handleConfirm(): void
     {
-        [$invoice, $panel, $kind, $pricePerUnit, $bounds, $fxKind] = $this->resolveContext('POST');
+        [$invoice, $panel, $kind, $pricePerUnit, $bounds, $fxKind] = $this->resolveContext();
 
         $amount = $this->amount(true);
         if ($kind === 'volume' && ($error = ExtraVolumeLimits::error($panel, (string) ($this->user['agent'] ?? 'f'), $amount)) !== null) {
@@ -91,6 +91,23 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
         if ($kind === 'time' && ($error = ExtraPurchase::timeError($panel, (string) ($this->user['agent'] ?? 'f'), $amount)) !== null) {
             \Faoxima\Api\Runtime\Response::fail(422, $error);
+        }
+
+        $requestId = \Faoxima\Api\Runtime\Input::string($this->data, 'operation_id');
+        if ($requestId !== '' && !preg_match('/^[A-Za-z0-9_-]{16,64}$/D', $requestId)) {
+            \Faoxima\Api\Runtime\Response::badRequest('شناسه عملیات نامعتبر است');
+        }
+        $operationId = $requestId === '' ? 'extra_' . bin2hex(random_bytes(16))
+            : 'extra_' . substr(hash('sha256', json_encode([(string) $this->user['id'], $invoice['id_invoice'], $kind, strtolower($requestId)], JSON_THROW_ON_ERROR)), 0, 48);
+        $paymentOperation = $kind === 'time' ? 'getextratimeuser' : 'getextravolumeuser';
+        $paymentTarget = $invoice['username'] . '%' . $amount . '%' . substr($operationId, 6);
+        $discountCode = \Faoxima\Api\Runtime\Input::string($this->data, 'discount_code');
+        $paymentMeta = \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($invoice) + [
+            'extra_kind' => $kind, 'extra_amount' => $amount, 'discount_code' => $discountCode, 'confirmation_id' => $operationId,
+        ];
+        $prior = $this->priorCheckout($paymentOperation, $operationId, $paymentMeta);
+        if ($prior !== null) {
+            $this->sendExtraCheckout($prior, $kind, $amount);
         }
 
         $price = (float) ($amount * $pricePerUnit);
@@ -101,7 +118,6 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         $fxListPrice = (float) $price;
 
 
-        $discountCode = \Faoxima\Api\Runtime\Input::string($this->data, 'discount_code');
         $discPriceBefore = null;
         if ($discountCode !== '') {
             $sourceProduct = \Faoxima\Api\Runtime\Db::fetchOne(
@@ -143,12 +159,6 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         $fxBaseUnit = \Faoxima\Orders\Pricing\ExchangePricing::fxPanelRawUnitPrice($panel, $priceField, (string) ($this->user['agent'] ?? 'f'));
         $fxSnapshot = \Faoxima\Orders\Pricing\ExchangePricing::fxPricingSnapshot($panel, $fxKind, $amount * ($fxBaseUnit ?? 0), $finalPrice, $fxListPrice - $finalPrice, ['quantity' => $amount, 'unit_price' => (int) $pricePerUnit, 'source_channel' => 'miniapp']);
 
-        $requestId = \Faoxima\Api\Runtime\Input::string($this->data, 'operation_id');
-        if ($requestId !== '' && !preg_match('/^[A-Za-z0-9_-]{16,64}$/D', $requestId)) {
-            \Faoxima\Api\Runtime\Response::badRequest('شناسه عملیات نامعتبر است');
-        }
-        $operationId = $requestId === '' ? 'extra_' . bin2hex(random_bytes(16))
-            : 'extra_' . substr(hash('sha256', json_encode([(string) $this->user['id'], $invoice['id_invoice'], $kind, strtolower($requestId)], JSON_THROW_ON_ERROR)), 0, 48);
         $operationType = $kind === 'time' ? 'extra_time_user' : 'extra_user';
         $existing = \Faoxima\Services\Fulfillment\WalletExtensions::blockingOperation(
             \Faoxima\Api\Runtime\Db::pdo(), (string) $this->user['id'], (string) $invoice['username'],
@@ -159,6 +169,9 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
             return;
         }
 
+        if (!\Faoxima\Services\Subscriptions\SubscriptionInvoice::holdChange(\Faoxima\Api\Runtime\Db::pdo(), (string) $invoice['id_invoice'])) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'عملیات دیگری روی این اشتراک در حال انجام است. چند لحظه بعد دوباره بررسی کنید.');
+        }
         $managePanel = new ManagePanel();
         $beforeSnapshot = is_callable([\Faoxima\Services\Fulfillment\ProviderState::class, 'panelSnapshot'])
             ? \Faoxima\Services\Fulfillment\ProviderState::panelSnapshot($managePanel, (string)$panel['name_panel'], (string)$invoice['username'], (string)($panel['type'] ?? ''))
@@ -166,7 +179,7 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
         if (empty($beforeSnapshot['ok']) || empty($beforeSnapshot['exists'])) {
             \Faoxima\Api\Runtime\Response::fail(502, 'وضعیت اشتراک از پنل دریافت نشد. لطفاً دوباره تلاش کنید.');
         }
-        $stateError = ExtraPurchase::stateError($kind, $beforeSnapshot['data_limit'] ?? null, (string) ($beforeSnapshot['status'] ?? ''));
+        $stateError = ExtraPurchase::stateError($kind, $beforeSnapshot['data_limit'] ?? null, (string) ($beforeSnapshot['status'] ?? ''), $beforeSnapshot['expire'] ?? null);
         if ($stateError !== null) {
             \Faoxima\Api\Runtime\Response::fail(409, $stateError);
         }
@@ -190,25 +203,8 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
                 \Faoxima\Api\Runtime\Response::fail(402, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_insufficient_balance', '❌ موجودی کیف پول شما کافی نیست. لطفاً ابتدا کیف پول را شارژ کنید.'));
             }
 
-            $orderId = bin2hex(random_bytes(4));
-
-            $extendStateTow = $kind === 'time' ? 'getextratimeuser' : 'getextravolumeuser';
-            $paymentTarget = $invoice['username'] . '%' . $amount . '%' . substr($operationId, 6);
-            $opened = $this->openCheckout($extendStateTow, $extendStateTow . '|' . $paymentTarget, (string) $invoice['username'], (int) $finalPrice, \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($invoice) + ['extra_kind' => $kind, 'extra_amount' => $amount, 'confirmation_id' => $operationId]);
-            $amountDue = (int) $opened['checkout']['external_amount'];
-
-            \Faoxima\Api\Runtime\Response::ok(array_merge($this->checkoutResponseFields($opened), [
-                'kind'        => 'requires_payment',
-                'amount_due'  => $amountDue,
-                'balance'     => $balance,
-                'price'       => $finalPrice,
-                'username'    => (string)$invoice['username'],
-                'order_id'    => $orderId,
-                'extra_kind'  => $kind,
-                'extra_amount'=> $amount,
-                'pending_target' => $paymentTarget,
-                'message'     => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_insufficient_balance_pay_shortfall', 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.'),
-            ]));
+            $opened = $this->openCheckout($paymentOperation, $paymentOperation . '|' . $paymentTarget, $invoice['username'], $finalPrice, $paymentMeta);
+            $this->sendExtraCheckout($opened, $kind, $amount);
             return;
         }
 
@@ -422,7 +418,23 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
     }
 
 
-    private function resolveContext(string $method): array
+    private function sendExtraCheckout(array $opened, string $kind, int $amount): void
+    {
+        $checkout = $opened['checkout'];
+        [, $target] = \Faoxima\Orders\Checkout\Checkout::keyParts($checkout['op_key']);
+        \Faoxima\Api\Runtime\Response::ok(array_merge($this->checkoutResponseFields($opened), [
+            'kind' => 'requires_payment',
+            'balance' => (float) ($this->user['Balance'] ?? 0),
+            'price' => (int) $checkout['final_price'],
+            'username' => $checkout['target'],
+            'extra_kind' => $kind,
+            'extra_amount' => $amount,
+            'pending_target' => $target,
+            'message' => 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.',
+        ]));
+    }
+
+    private function resolveContext(): array
     {
         $username = \Faoxima\Api\Runtime\Input::string($this->data, 'username');
         if ($username === '') {
@@ -435,8 +447,7 @@ final class ServiceExtraHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $invoice = $this->subscriptionInvoice($username);
 
-        if ($method === 'POST'
-            && !in_array((string)$invoice['Status'], ['active','end_of_time','end_of_volume','sendedwarn','send_on_hold'], true)) {
+        if (!\Faoxima\Services\Subscriptions\SubscriptionInvoice::canExtend($invoice)) {
             \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceextra_status_invalid_restart', '❌ خرید با خطا مواجه گردید مراحل را مجدد انجام دهید.'));
         }
 

@@ -47,6 +47,9 @@ final class Renewal
         }
         $data_order = $orders[0];
         $service_other = json_decode($data_order['value'], true);
+        if ($data_order['status'] === 'paid') {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'renewal_order_already_paid');
+        }
         $reference = Checkout::meta($rxCk);
         if (isset($reference['invoice_id'], $service_other['invoice_id'])
             && (string) $reference['invoice_id'] !== (string) $service_other['invoice_id']) {
@@ -59,6 +62,14 @@ final class Renewal
         if ($nameloc === null) {
             return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'renewal_subscription_unresolved');
         }
+        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])) {
+            return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'subscription_change_in_progress', true);
+        }
+        $latest = SubscriptionInvoice::forPayment($pdo, (string) $Payment_report['id_user'], $usernamepanel, SubscriptionInvoice::paymentReference($nameloc));
+        if ($latest === null) {
+            return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'renewal_subscription_changed');
+        }
+        $nameloc = $latest;
         $codeproduct = \Faoxima\Services\Renewal\Plans::renewalNormalizeProductCode($service_other['code_product'] ?? '');
         $rxReservationSel = is_array($service_other['reservation'] ?? null) ? $service_other['reservation'] : [];
         $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
@@ -82,8 +93,14 @@ final class Renewal
             }
             return \Faoxima\Payments\Fulfillment\Settlement::fail($pdo, $order_id, $rxToken, 'renewal_product_unavailable', $__refundPr);
         }
-        $fxOrderValue = json_decode((string) ($data_order['value'] ?? ''), true);
-        if (is_array($fxOrderValue) && isset($fxOrderValue['pricing_snapshot']) && is_numeric($data_order['price'] ?? null)) {
+        if ($rxCk !== null) {
+            $prodcut['price_product'] = (int) $rxCk['final_price'];
+            if (is_numeric($service_other['volumebuy'] ?? null) && is_numeric($service_other['Service_time'] ?? null)) {
+                $prodcut['Volume_constraint'] = $service_other['volumebuy'];
+                $prodcut['Service_time'] = $service_other['Service_time'];
+            }
+            $prodcut['name_product'] = $service_other['name_product'] ?? $prodcut['name_product'];
+        } elseif (isset($service_other['pricing_snapshot']) && is_numeric($data_order['price'] ?? null)) {
             $prodcut['price_product'] = $data_order['price'];
         }
         $rxWasTestService = $nameloc['name_product'] == "سرویس تست";
@@ -313,6 +330,17 @@ final class Renewal
         }
             $rxStatements = array_merge($rxStatements, \Faoxima\Orders\Checkout\Settlement::settlementStatements($rxCk, $order_id, $Balance_id['id'], -1, 'تمدید اشتراک'));
         }
+        $paidAmount = (int) ($rxCk['final_price'] ?? $data_order['price']);
+        $history = ['invoice_id' => $nameloc['id_invoice'], 'payment_order_id' => $order_id] + $service_other;
+        $historyJson = json_encode($history, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if (mb_strlen($historyJson, 'UTF-8') > 1000) {
+            unset($history['pricing_snapshot'], $history['intent']);
+            $historyJson = json_encode($history, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }
+        $rxStatements[] = [
+            "UPDATE service_other SET value = ?, status = 'paid', price = ?, output = ?, time = ? WHERE id = ? AND id_user = ?",
+            [$historyJson, $paidAmount, json_encode($extend, JSON_THROW_ON_ERROR), date('Y/m/d H:i:s'), $data_order['id'], $Balance_id['id']],
+        ];
         $rxCompletion = \Faoxima\Payments\Fulfillment\Settlement::complete($pdo, $order_id, $rxToken, ['operation' => 'getextenduser', 'invoice_id' => $nameloc['id_invoice'], 'panel' => $extend, 'target' => $rxTargetState ?? null], $rxStatements);
         if ($rxCompletion !== 'completed') {
             return \Faoxima\Payments\Fulfillment\Settlement::completionOutcome($pdo, $order_id, $rxToken, $rxCompletion);
@@ -330,37 +358,11 @@ final class Renewal
             'Service_location' => $nameloc['Service_location'],
             'kind' => 'renewal',
             'name_product' => $prodcut['name_product'] ?? null,
-            'amount' => $Payment_report['price'],
-            'source' => 'bot',
+            'amount' => $paidAmount,
+            'source' => (string) ($rxCk['source'] ?? 'bot'),
         ]);
-        \Faoxima\Core\Database\Db::update("service_other", "output", json_encode($extend), "id", $data_order['id']);
-        \Faoxima\Core\Database\Db::update("service_other", "status", "paid", "id", $data_order['id']);
-        $partsdic = explode("_", $Balance_id['Processing_value_four']);
-        if ($partsdic[0] == "dis") {
-            $__discountUseLegacy = true;
-            if (is_callable([\Faoxima\Orders\Discounts\SellDiscounts::class, 'discountMarkUsedAtomic'])) {
-                $__discountMark = \Faoxima\Orders\Discounts\SellDiscounts::discountMarkUsedAtomic($pdo, $partsdic[1], $Balance_id['id'], 'sell');
-                $__discountUseLegacy = empty($__discountMark['ok']) && (string)($__discountMark['reason'] ?? '') === 'db_unavailable';
-            }
-            if ($__discountUseLegacy) {
-                $SellDiscountlimit = \Faoxima\Core\Database\Db::select("DiscountSell", "*", "codeDiscount", $partsdic[1], "select");
-                $value = intval($SellDiscountlimit['usedDiscount']) + 1;
-                \Faoxima\Core\Database\Db::update("DiscountSell", "usedDiscount", $value, "codeDiscount", $partsdic[1]);
-                $stmt = $pdo->prepare("INSERT INTO Giftcodeconsumed (id_user,code) VALUES (:id_user,:code)");
-                $stmt->bindParam(':id_user', $Balance_id['id']);
-                $stmt->bindParam(':code', $partsdic[1]);
-                $stmt->execute();
-            }
-            $text_report = "⭕️ یک کاربر با نام کاربری @{$Balance_id['username']}  و آیدی عددی {$Balance_id['id']} از کد تخفیف {$partsdic[1]} استفاده کرد.";
-            if (strlen($setting['Channel_Report']) > 0) {
-                telegram('sendmessage', [
-                    'chat_id' => $setting['Channel_Report'],
-                    'parse_mode' => 'HTML',
-                    'message_thread_id' => $otherreport,
-                    'text' => $text_report,
-                ]);
-            }
-        }
+        \Faoxima\Orders\Checkout\Settlement::recordDiscount($pdo, (string) $Balance_id['id'], $order_id,
+            (string) ($reference['discount_code'] ?? $service_other['discount_code'] ?? ''));
         $keyboardextendfnished = json_encode([
             'inline_keyboard' => [
                 [

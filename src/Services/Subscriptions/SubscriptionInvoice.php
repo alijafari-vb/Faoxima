@@ -8,6 +8,18 @@ use PDO;
 
 final class SubscriptionInvoice
 {
+    public static function holdChange(PDO $pdo, string $invoiceId): bool
+    {
+        return \Faoxima\Orders\Checkout\Checkout::holdConfirmation($pdo, 'subscription', 'change', $invoiceId);
+    }
+
+    public static function canExtend(array $invoice): bool
+    {
+        return in_array($invoice['Status'] ?? '', [
+            'active', 'sendedwarn', 'end_of_time', 'end_of_volume', 'expired', 'limited', 'send_on_hold', 'on_hold',
+        ], true);
+    }
+
     public static function find(PDO $pdo, string $owner, string $username, ?string $invoiceId = null): ?array
     {
         $params = [$owner, $username];

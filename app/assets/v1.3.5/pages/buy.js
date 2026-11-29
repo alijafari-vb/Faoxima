@@ -704,6 +704,10 @@ export async function buy(view) {
                 const msg = String(err.message || '');
                 const data = err.data || {};
 
+                if (data.obj?.code === 'checkout_closed') {
+                    delete draft.walletConfirmation;
+                    setBuyDraft(draft);
+                }
                 if (err.status === 409 && data.obj && data.obj.code === 'price_changed') {
                     p.price = Number(data.obj.price || 0);
                     p.fx_quote = data.obj.fx_quote || '';

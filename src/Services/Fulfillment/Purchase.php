@@ -449,9 +449,9 @@ final class Purchase
         $__invUsername = isset($steppay[1]) ? trim((string)$steppay[1]) : '';
         $__invOwner = trim((string)($Payment_report['id_user'] ?? ''));
         $get_invoice = false;
+        $reference = \Faoxima\Orders\Checkout\Checkout::meta($rxCk);
         $__invLookupError = false;
         if ($__invUsername !== '' && $__invOwner !== '') {
-            $reference = \Faoxima\Orders\Checkout\Checkout::meta($rxCk);
             $invoiceId = (string) ($reference['invoice_id'] ?? $reference['order_id'] ?? '');
             $scope = "id_user = ? AND BINARY username = ? AND Status IN ('unpaid', 'Unpaid')";
             $parameters = [$__invOwner, $__invUsername];
@@ -794,7 +794,7 @@ final class Purchase
         $deliveryPlanLabel = \Faoxima\Services\Subscriptions\PlanLabel::escapedDisplay($get_invoice);
         if (intval($get_invoice['Service_time']) == 0)
             $get_invoice['Service_time'] = $textbotlang['users']['stateus']['Unlimited'];
-        if (intval($get_invoice['Volume']) == 0)
+        if (is_numeric($get_invoice['Volume']) && (float) $get_invoice['Volume'] === 0.0)
             $get_invoice['Volume'] = $textbotlang['users']['stateus']['Unlimited'];
         $textcreatuser = str_replace('{username}', "<code>" . \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername($dataoutput['username'], $marzban_list_get) . "</code>", \Faoxima\Telegram\Support\SubscriptionText::template($rxAfterPayTpl));
         $textcreatuser = str_replace('{name_service}', $deliveryPlanLabel, $textcreatuser);
@@ -802,7 +802,7 @@ final class Purchase
         $textcreatuser = str_replace('{day}', $get_invoice['Service_time'], $textcreatuser);
         $textcreatuser = str_replace('{volume}', $get_invoice['Volume'], $textcreatuser);
         $textcreatuser = \Faoxima\Core\Database\Db::applyConnectionPlaceholders($textcreatuser, $output_config_link, $config);
-        if (intval($get_invoice['Volume']) == 0) {
+        if ($get_invoice['Volume'] === $textbotlang['users']['stateus']['Unlimited']) {
             $textcreatuser = str_replace('گیگابایت', "", $textcreatuser);
         }
         if ($marzban_list_get['type'] == "Manualsale") {
@@ -810,32 +810,8 @@ final class Purchase
             \Faoxima\Core\Database\Db::update("invoice", "user_info", $dataoutput['subscription_url'], "id_invoice", $get_invoice['id_invoice']);
         }
         \Faoxima\Services\Delivery\ServiceDelivery::sendMessageService($deliveryPanel, $dataoutput['configs'], $output_config_link, $dataoutput['username'], $Shoppinginfo, $textcreatuser, $get_invoice['id_invoice'], $get_invoice['id_user'], $image);
-        $partsdic = explode("_", $Balance_id['Processing_value_four']);
-        if ($partsdic[0] == "dis") {
-            $__discountUseLegacy = true;
-            if (is_callable([\Faoxima\Orders\Discounts\SellDiscounts::class, 'discountMarkUsedAtomic'])) {
-                $__discountMark = \Faoxima\Orders\Discounts\SellDiscounts::discountMarkUsedAtomic($pdo, $partsdic[1], $Balance_id['id'], 'sell');
-                $__discountUseLegacy = empty($__discountMark['ok']) && (string)($__discountMark['reason'] ?? '') === 'db_unavailable';
-            }
-            if ($__discountUseLegacy) {
-                $SellDiscountlimit = \Faoxima\Core\Database\Db::select("DiscountSell", "*", "codeDiscount", $partsdic[1], "select");
-                $value = intval($SellDiscountlimit['usedDiscount']) + 1;
-                \Faoxima\Core\Database\Db::update("DiscountSell", "usedDiscount", $value, "codeDiscount", $partsdic[1]);
-                $stmt = $pdo->prepare("INSERT INTO Giftcodeconsumed (id_user,code) VALUES (:id_user,:code)");
-                $stmt->bindParam(':id_user', $Balance_id['id']);
-                $stmt->bindParam(':code', $partsdic[1]);
-                $stmt->execute();
-            }
-            $text_report = "⭕️ یک کاربر با نام کاربری @{$Balance_id['username']}  و آیدی عددی {$Balance_id['id']} از کد تخفیف {$partsdic[1]} استفاده کرد.";
-            if (strlen($setting['Channel_Report']) > 0) {
-                telegram('sendmessage', [
-                    'chat_id' => $setting['Channel_Report'],
-                    'parse_mode' => 'HTML',
-                    'message_thread_id' => $otherreport,
-                    'text' => $text_report,
-                ]);
-            }
-        }
+        \Faoxima\Orders\Checkout\Settlement::recordDiscount($pdo, (string) $get_invoice['id_user'], $order_id,
+            (string) ($reference['discount_code'] ?? $get_invoice['discount_code'] ?? ''));
         $affiliateCommissionPaid = \Faoxima\Cashback\AffiliateCommissions::payAffiliateCommissionForPurchase($pdo, $context['provider']['commission_settings'], $Balance_id['id'], $Balance_id['affiliates'] ?? null, (float) $Payment_report['price']);
         if ($affiliateCommissionPaid !== null) {
             $result = number_format($affiliateCommissionPaid);

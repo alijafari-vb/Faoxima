@@ -181,6 +181,39 @@ final class Checkout
         }
     }
 
+    public static function holdConfirmation(PDO $pdo, string $owner, string $operation, string $confirmation): bool
+    {
+        $name = 'fx_confirm_' . substr(hash('sha256', "$owner|$operation|$confirmation"), 0, 48);
+        try {
+            $lock = $pdo->prepare('SELECT GET_LOCK(?, 3)');
+            $lock->execute([$name]);
+            if ((int) $lock->fetchColumn() !== 1) {
+                return false;
+            }
+        } catch (Throwable $e) {
+            return false;
+        }
+        register_shutdown_function(static function () use ($pdo, $name): void {
+            try {
+                $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
+            } catch (Throwable $e) {
+            }
+        });
+        return true;
+    }
+
+    public static function forConfirmation(PDO $pdo, string $owner, string $operation, string $confirmation): ?array
+    {
+        if (!Schema::ensureSchema($pdo)) {
+            throw new RuntimeException('checkout_schema_unavailable');
+        }
+        $stmt = $pdo->prepare("SELECT * FROM checkout_order WHERE id_user = ? AND operation = ?
+            AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(meta), meta, NULL), '$.confirmation_id')) = ?
+            ORDER BY id ASC LIMIT 1");
+        $stmt->execute([$owner, $operation, $confirmation]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
     public static function open($runtimePdo, array $p): ?array
     {
         $pdo = $runtimePdo;
@@ -196,13 +229,14 @@ final class Checkout
         }
         self::expireStale($runtimePdo);
         $now = time();
-        $idempotent = !empty($p['meta']['confirmation_id']);
-        $checkoutId = $idempotent ? substr(hash('sha256', $userId . '|' . $opKey), 0, 16) : self::newId();
+        $confirmation = (string) ($p['meta']['confirmation_id'] ?? '');
+        $idempotent = $confirmation !== '';
+        $checkoutId = $idempotent ? substr(hash('sha256', "$userId|$operation|$confirmation"), 0, 16) : self::newId();
         $activeRetry = static function (?array $row) use ($opKey, $finalPrice): bool {
             return $row !== null && $row['op_key'] === $opKey && (int) $row['final_price'] === $finalPrice
                 && in_array($row['status'], ['awaiting_choice', 'confirmed'], true);
         };
-        if ($idempotent && ($previous = self::fetch($pdo, $checkoutId, $userId)) !== null) {
+        if ($idempotent && ($previous = self::forConfirmation($pdo, $userId, $operation, $confirmation)) !== null) {
             return $activeRetry($previous) ? $previous : null;
         }
         $meta = isset($p['meta']) && is_array($p['meta']) ? json_encode($p['meta'], JSON_UNESCAPED_UNICODE) : null;
@@ -422,6 +456,13 @@ final class Checkout
                 if (!in_array($status, ['confirmed', 'awaiting_payment'], true)) {
                     return ['ok' => false, 'code' => $status === 'awaiting_choice' ? 'choice_required' : $status, 'checkout' => $ck];
                 }
+                $reports = $pdo->prepare("SELECT id_order FROM Payment_report WHERE id_user = ? AND id_invoice = ?
+                    AND payment_Status IN ('Unpaid', 'pending', 'waiting', 'AwaitingHash', 'processing', 'reconciling', 'manual_review', 'paid')
+                    ORDER BY id DESC LIMIT 1");
+                $reports->execute([$userId, $ck['op_key']]);
+                if (($existing = $reports->fetchColumn()) !== false) {
+                    return ['ok' => false, 'code' => 'payment_registered', 'order_id' => (string) $existing, 'checkout' => $ck];
+                }
                 $wallet = (int) $ck['wallet_amount'];
                 if ((string) $ck['wallet_choice'] === 'use' && $wallet > 0 && (string) ($ck['settle_order_id'] ?? '') === '') {
                     $state = self::walletState($runtimePdo, $userId, null, false);
@@ -433,7 +474,7 @@ final class Checkout
                         return ['ok' => false, 'code' => 'refresh_required', 'checkout' => $ck, 'preview' => self::preview($runtimePdo, $ck)];
                     }
                 }
-                $pdo->prepare("UPDATE checkout_order SET status = 'awaiting_payment', payment_method = ?, updated_at = ?, expires_at = ? WHERE checkout_id = ?")
+                $pdo->prepare("UPDATE checkout_order SET status = 'awaiting_payment', payment_order_id = NULL, payment_method = ?, updated_at = ?, expires_at = ? WHERE checkout_id = ?")
                     ->execute([$method, $now, $now + RX_CK_PAYMENT_TTL, $checkoutId]);
                 $ck['status'] = 'awaiting_payment';
                 return ['ok' => true, 'code' => 'validated', 'checkout' => $ck];
@@ -452,8 +493,8 @@ final class Checkout
             return false;
         }
         try {
-            $stmt = $pdo->prepare("UPDATE checkout_order SET payment_order_id = ?, payment_method = COALESCE(?, payment_method), updated_at = ? WHERE checkout_id = ? AND status IN ('confirmed', 'awaiting_payment')");
-            $stmt->execute([$orderId, $method, time(), $checkoutId]);
+            $stmt = $pdo->prepare("UPDATE checkout_order SET payment_order_id = ?, payment_method = COALESCE(?, payment_method), updated_at = ? WHERE checkout_id = ? AND status IN ('confirmed', 'awaiting_payment') AND (payment_order_id IS NULL OR payment_order_id = ?)");
+            $stmt->execute([$orderId, $method, time(), $checkoutId, $orderId]);
             return $stmt->rowCount() > 0;
         } catch (Throwable $e) {
             self::log('CHECKOUT_ATTACH_FAILED', $e->getMessage(), ['checkout_id' => $checkoutId, 'id_order' => $orderId]);

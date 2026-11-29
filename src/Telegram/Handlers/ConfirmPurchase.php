@@ -53,6 +53,12 @@ final class ConfirmPurchase
     ) {
         switch ($telegramRoute) {
         case 'purchase_confirm':
+            $confirmation = $message_id ? 'telegram:' . $message_id : null;
+            if ($confirmation !== null && \Faoxima\Orders\Checkout\CheckoutRuntime::rx_ck_bot_resume(
+                ['id' => $from_id] + $user, 'getconfigafterpay', $confirmation, (int) $message_id
+            )) {
+                return;
+            }
             $userdate = json_decode($user['Processing_value'], true);
             if (!is_array($userdate) || empty($userdate['name_panel'])) {
                 sendmessage($from_id, $datatextbot['dyn_errors_purchase_info_incomplete'] ?? "❌ اطلاعات خرید کامل نیست؛ لطفا مراحل خرید را مجددا انجام دهید.", $keyboard, 'HTML');
@@ -266,7 +272,8 @@ final class ConfirmPurchase
                         'operation' => 'getconfigafterpay',
                         'op_key' => "getconfigafterpay|{$username_ac}",
                         'target' => $username_ac,
-                        'meta' => ['invoice_id' => $randomString, 'invoice_panel' => $marzban_list_get['name_panel']],
+                        'meta' => ['invoice_id' => $randomString, 'invoice_panel' => $marzban_list_get['name_panel'], 'confirmation_id' => $confirmation,
+                            'discount_code' => $datain === 'confirmandgetserviceDiscount' ? ($partsdic[0] ?? '') : ''],
                         'final_price' => $priceproduct,
                         'message_id' => $message_id,
                         'one' => $username_ac,
@@ -314,7 +321,7 @@ final class ConfirmPurchase
                 ]
             ];
             $discountCode = is_array($SellDiscountlimit) ? (string) $partsdic[0] : '';
-            $confirmation = 'telegram:' . ($message_id ?: 'invoice:' . $randomString);
+            $confirmation ??= 'telegram:invoice:' . $randomString;
             $stockPurchase = \Faoxima\Services\Fulfillment\Inventory::nmPanelNationalEnabled($marzban_list_get);
             $existingInvoice = \Faoxima\Services\Fulfillment\Purchase::walletInvoiceForConfirmation($pdo, (string) $from_id, $confirmation);
             $panelLimitLock = \Faoxima\Services\Panels\PanelLimits::panel_limit_lock_acquire((string) $marzban_list_get['name_panel']);

@@ -12,6 +12,7 @@ final class WalletRenewal
     {
         $invoiceId = (string) $invoice['id_invoice'];
         $order = ['operation_id' => $reference, 'invoice_id' => $invoiceId, 'ledger_invoice' => $invoiceId,
+            'panel' => (string) $invoice['Service_location'],
             'discount_code' => $discount, 'wallet_state' => 'charged'];
         $result = WalletExtensions::reserve($pdo, $user, $invoice['username'], $order, 'wallet_renewal',
             $price, $user['agent'] ?? 'f', $note, $history === null ? [] : ['history' => $history]);
@@ -89,7 +90,7 @@ final class WalletRenewal
                 }
                 $record = $pdo->prepare("INSERT INTO service_other (id_user, username, value, type, time, price, output, status)
                     VALUES (?, ?, ?, 'extend_user', ?, ?, ?, 'paid')");
-                $record->execute([$original['id_user'], $original['username'], $value, $original['time'], $funding['price'],
+                $record->execute([$original['id_user'], $original['username'], $value, date('Y/m/d H:i:s'), $funding['price'],
                     json_encode($providerResult, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
             }
             if ($activate) {

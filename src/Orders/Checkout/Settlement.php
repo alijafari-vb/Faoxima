@@ -186,6 +186,17 @@ final class Settlement
         ]];
     }
 
+    public static function recordDiscount(PDO $pdo, string $owner, string $orderId, string $code): void
+    {
+        if ($code === '') {
+            return;
+        }
+        $result = \Faoxima\Orders\Discounts\SellDiscounts::discountMarkUsedAtomic($pdo, $code, $owner, 'sell', $orderId);
+        if (empty($result['ok'])) {
+            Checkout::log('CHECKOUT_DISCOUNT_RECORD_FAILED', (string) ($result['reason'] ?? 'unknown'), ['id_order' => $orderId]);
+        }
+    }
+
     public static function releaseForReport($runtimePdo, $report, string $newStatus = 'cancelled', string $reason = 'payment_closed', bool $force = false): string
     {
         $pdo = $runtimePdo;

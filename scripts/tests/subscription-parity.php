@@ -41,7 +41,7 @@ $pdo->exec("CREATE TEMPORARY TABLE service_other (id INT AUTO_INCREMENT PRIMARY 
 $pdo->exec("CREATE TEMPORARY TABLE cancel_service (id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40),
     username VARCHAR(100), description TEXT, status VARCHAR(25))");
 $pdo->exec("CREATE TEMPORARY TABLE queued_renewal (id_invoice VARCHAR(200), status VARCHAR(30))");
-$pdo->exec("CREATE TEMPORARY TABLE Payment_report (id_user VARCHAR(40), payment_Status VARCHAR(30), id_invoice VARCHAR(200), id_order VARCHAR(100)) DEFAULT COLLATE=utf8mb4_unicode_ci");
+$pdo->exec("CREATE TEMPORARY TABLE Payment_report (id_user VARCHAR(40), payment_Status VARCHAR(30), id_invoice VARCHAR(200), id_order VARCHAR(100), id INT AUTO_INCREMENT PRIMARY KEY) DEFAULT COLLATE=utf8mb4_unicode_ci");
 $pdo->exec("CREATE TEMPORARY TABLE wallet_ledger (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40), direction VARCHAR(10),
     amount BIGINT, balance_after BIGINT, category VARCHAR(50), description TEXT, id_order VARCHAR(64), ref_table VARCHAR(50), ref_id VARCHAR(100),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, fulfillment_key VARCHAR(191) UNIQUE) DEFAULT COLLATE=utf8mb4_unicode_ci");
@@ -110,7 +110,7 @@ $provider = new class () {
     }
 };
 
-$pdo->exec("INSERT INTO Payment_report VALUES ('10','processing','getextravolumeuser|same%2','sample-payment')");
+$pdo->exec("INSERT INTO Payment_report (id_user, payment_Status, id_invoice, id_order) VALUES ('10','processing','getextravolumeuser|same%2','sample-payment')");
 expect(SubscriptionTransfer::toUser($pdo, $provider, $live, '10', '20') !== '', 'A payment in progress prevents transfer');
 $pdo->exec("DELETE FROM Payment_report");
 expect(SubscriptionTransfer::toUser($pdo, $provider, $live, '10', '۲۰') === '', 'Transfer accepts the normalized target');
@@ -157,7 +157,90 @@ $checkout = [
 $first = Checkout::open($pdo, $checkout);
 expect($first !== null && Checkout::open($pdo, $checkout)['checkout_id'] === $first['checkout_id'],
     'Network retry opens the same checkout');
+expect(Checkout::open($pdo, array_replace($checkout, ['op_key'=>'getextravolumeuser|same%3%' . $liveId])) === null,
+    'Reusing a confirmation with a changed quantity cannot create a second checkout');
+expect(Checkout::confirm($pdo, $first['checkout_id'], '10', 'none', 0, 1000)['ok'], 'The stored checkout can be confirmed');
+expect(Checkout::validatePayment($pdo, $first['checkout_id'], '10', 'test')['ok'], 'The first gateway attempt can open');
+$attempt = $pdo->prepare("INSERT INTO Payment_report (id_user,payment_Status,id_invoice,id_order) VALUES ('10','Unpaid',?,'first-attempt')");
+$attempt->execute([$checkout['op_key']]);
+expect(Checkout::attachPayment($pdo, $first['checkout_id'], 'first-attempt'), 'The payment is linked to the matching checkout');
+$blocked = Checkout::validatePayment($pdo, $first['checkout_id'], '10', 'test');
+expect($blocked['code'] === 'payment_registered' && $blocked['order_id'] === 'first-attempt', 'A live payment is resumed without starting a duplicate');
+expect(!Checkout::attachPayment($pdo, $first['checkout_id'], 'second-attempt'), 'A live checkout cannot be attached to a different payment');
+$pdo->exec("UPDATE Payment_report SET payment_Status = 'cancelled' WHERE id_order = 'first-attempt'");
+expect(Checkout::validatePayment($pdo, $first['checkout_id'], '10', 'test')['ok'], 'Cancelling the old attempt permits an explicit retry');
 Checkout::cancel($pdo, $first['checkout_id'], '10');
 expect(Checkout::open($pdo, $checkout) === null, 'The same confirmation cannot reopen a cancelled payment');
+
+if (($argv[1] ?? '') === 'locking') {
+    $otherConnection = new PDO((string) getenv('FAOXIMA_TEST_DSN'), (string) (getenv('FAOXIMA_TEST_USER') ?: 'root'), (string) getenv('FAOXIMA_TEST_PASSWORD'));
+    expect(SubscriptionInvoice::holdChange($pdo, $liveId), 'First request has the subscription lock');
+    expect(!SubscriptionInvoice::holdChange($otherConnection, $liveId), 'Other request cannot mutate the same subscription concurrently');
+    expect(SubscriptionInvoice::holdChange($otherConnection, 'independent-order'), 'An unrelated subscription is available');
+    echo "Concurrent writers on two connections use per-subscription locks.
+";
+    return;
+}
+
+if (($argv[1] ?? '') === 'api-retry') {
+    $pdo->exec("ALTER TABLE marzban_panel ADD shop_features TEXT, ADD priceextravolume TEXT, ADD mainvolume TEXT, ADD maxvolume TEXT");
+    $panel = $pdo->prepare('INSERT INTO marzban_panel VALUES (?, ?, ?, ?, ?, ?)');
+    $panel->execute(['west', 'rebecca', '{"extravolume":"1"}', '{"f":500}', '{"f":1}', '{"f":3}']);
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $clientId = 'apiretry-' . bin2hex(random_bytes(8));
+    $operationId = 'extra_' . substr(hash('sha256', json_encode(['20', 'unique', 'volume', $clientId], JSON_THROW_ON_ERROR)), 0, 48);
+    $opened = Checkout::open($pdo, [
+        'id_user' => '20', 'operation' => 'getextravolumeuser', 'op_key' => 'getextravolumeuser|unique%2%' . substr($operationId, 6),
+        'target' => 'unique', 'final_price' => 1000, 'source' => 'miniapp',
+        'meta' => ['confirmation_id' => $operationId, 'invoice_id' => 'unique', 'invoice_panel' => 'west', 'extra_kind' => 'volume',
+            'extra_amount' => 2, 'discount_code' => ''],
+    ]);
+    expect($opened !== null, 'Fixture has a preexisting checkout');
+    $pdo->exec("UPDATE user SET Balance = 10000 WHERE id = '20'");
+    $handler = new \Faoxima\Api\Handlers\ServiceExtraHandler(['id' => '20', 'agent' => 'f', 'Balance' => 10000], [
+        'order_id' => 'unique', 'username' => 'unique', 'kind' => 'volume', 'amount' => 2, 'operation_id' => $clientId,
+    ]);
+    $handler->mode = 'confirm';
+    $handler->handle();
+    throw new RuntimeException('Extra retry should return the checkout before any provider lookup or wallet charge');
+}
+
+if (($argv[1] ?? '') === 'api-renewal-retry') {
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $clientId = 'renewal-' . bin2hex(random_bytes(8));
+    $order = substr(hash('sha256', 'miniapp_renewal:20:unique:' . $clientId), 0, 32);
+    $quote = Checkout::open($pdo, [
+        'id_user' => '20', 'operation' => 'getextenduser', 'op_key' => 'getextenduser|unique%' . $order,
+        'target' => 'unique', 'final_price' => 1500, 'source' => 'miniapp',
+        'meta' => [
+            'confirmation_id' => $order, 'id_order' => $order, 'invoice_id' => 'unique', 'invoice_panel' => 'west',
+            'intent' => hash('sha256', json_encode(['plan-a', [], '', []], JSON_THROW_ON_ERROR)),
+        ],
+    ]);
+    expect($quote !== null, 'Fixture has a stored renewal quote');
+    $handler = new \Faoxima\Api\Handlers\ServiceRenewConfirmHandler(['id' => '20', 'agent' => 'f', 'Balance' => 10000], [
+        'order_id' => 'unique', 'username' => 'unique', 'product_code' => 'plan-a', 'operation_id' => $clientId,
+    ]);
+    $handler->handle();
+    throw new RuntimeException('Renewal retry should return before resolving the panel again');
+}
+
+if (($argv[1] ?? '') === 'api-purchase-retry') {
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $clientId = 'purchase-' . bin2hex(random_bytes(8));
+    $inputs = ['country_id' => 'west', 'service_id' => 'plan-a'];
+    $quote = Checkout::open($pdo, [
+        'id_user' => '20', 'operation' => 'getconfigafterpay', 'op_key' => 'getconfigafterpay|purchase-target',
+        'target' => 'purchase-target', 'final_price' => 2000, 'source' => 'miniapp',
+        'meta' => [
+            'confirmation_id' => 'miniapp:' . $clientId, 'invoice_id' => 'purchase-draft', 'invoice_panel' => 'west',
+            'intent' => hash('sha256', json_encode($inputs, JSON_THROW_ON_ERROR)),
+        ],
+    ]);
+    expect($quote !== null, 'Fixture has a stored purchase quote');
+    $handler = new \Faoxima\Api\Handlers\PurchaseHandler(['id' => '20', 'agent' => 'f', 'Balance' => 10000], $inputs + ['operation_id' => $clientId]);
+    $handler->handle();
+    throw new RuntimeException('Purchase retry should return before inserting another unpaid invoice');
+}
 
 echo "Subscription identity, pricing, transfer, relocation, ticket and checkout regression checks passed.\n";

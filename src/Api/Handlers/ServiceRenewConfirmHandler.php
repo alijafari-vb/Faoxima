@@ -23,7 +23,7 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $invoice = $this->subscriptionInvoice($username);
 
-        if (!in_array((string)$invoice['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold'], true)) {
+        if (!\Faoxima\Services\Subscriptions\SubscriptionInvoice::canExtend($invoice)) {
             \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_status_invalid_restart', '❌ تمدید با خطا مواجه گردید مراحل تمدید را مجددا انجام دهید.'));
         }
 
@@ -33,6 +33,19 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
         $discountOperationId = $requestId === '' ? bin2hex(random_bytes(16))
             : substr(hash('sha256', 'miniapp_renewal:' . $this->user['id'] . ':' . $invoice['id_invoice'] . ':' . $requestId), 0, 32);
+        $renewalIntent = hash('sha256', json_encode([
+            \Faoxima\Api\Runtime\Input::string($this->data, 'product_code'),
+            \Faoxima\Api\Runtime\Input::array($this->data, 'custom'),
+            \Faoxima\Api\Runtime\Input::string($this->data, 'discount_code'),
+            \Faoxima\Api\Runtime\Input::array($this->data, 'reservation'),
+        ], JSON_THROW_ON_ERROR));
+        $paymentMeta = \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($invoice)
+            + ['id_order' => $discountOperationId, 'confirmation_id' => $discountOperationId, 'intent' => $renewalIntent];
+        $prior = $this->priorCheckout('getextenduser', $discountOperationId, $paymentMeta);
+        if ($prior !== null) {
+            $this->sendRenewalCheckout($prior, $discountOperationId);
+        }
+
         $existingRenewal = \Faoxima\Services\Fulfillment\WalletExtensions::blockingOperation(
             \Faoxima\Api\Runtime\Db::pdo(), (string) $this->user['id'], $invoice['username'], 'wallet_renewal',
             (string) $invoice['id_invoice'], $requestId === '' ? '' : $discountOperationId
@@ -195,9 +208,7 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
 
 
-            $orderId = bin2hex(random_bytes(4));
-
-            $idOrder = $requestId === '' ? bin2hex(random_bytes(12)) : $discountOperationId;
+            $idOrder = $discountOperationId;
             $soCode = \Faoxima\Services\Renewal\Plans::renewalNormalizeProductCode((string)$product['code_product']);
 
             $oldDataLimit = '';
@@ -220,52 +231,50 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'code_product' => $soCode,
                 'id_order'     => $idOrder,
                 'invoice_id'   => $invoice['id_invoice'],
+                'intent'        => $renewalIntent,
+                'discount_code' => $discountCode,
+                'name_product' => (string) $product['name_product'],
                 'reservation'  => $reservation,
             ], JSON_UNESCAPED_UNICODE);
-            $soValue = \Faoxima\Orders\Pricing\ExchangePricing::fxValueWithSnapshot($soValue, $fxSnapshot);
+            $storedQuote = \Faoxima\Orders\Pricing\ExchangePricing::fxValueWithSnapshot($soValue, $fxSnapshot);
+            if (is_string($storedQuote) && mb_strlen($storedQuote, 'UTF-8') <= 1000) {
+                $soValue = $storedQuote;
+            }
 
             try {
                 $pdo = \Faoxima\Api\Runtime\Db::pdo();
                 $lock = $pdo->prepare('SELECT id_invoice FROM invoice WHERE id_invoice = ? AND id_user = ? FOR UPDATE');
-                \Faoxima\Payments\Fulfillment\Store::tx($pdo, function (\PDO $pdo) use ($lock, $invoice, $idOrder, $soValue, $finalPrice) {
+                \Faoxima\Payments\Fulfillment\Store::tx($pdo, function (\PDO $pdo) use ($lock, $invoice, $idOrder, $soValue, $finalPrice, $renewalIntent) {
                     $lock->execute([$invoice['id_invoice'], $this->user['id']]);
                     if ($lock->fetchColumn() === false) {
                         throw new \RuntimeException('renewal_subscription_changed');
                     }
-                    $found = $pdo->prepare("SELECT value FROM service_other WHERE id_user = ? AND BINARY username = ? AND type = 'extend_user'
+                    $found = $pdo->prepare("SELECT value, price, status FROM service_other WHERE id_user = ? AND BINARY username = ? AND type = 'extend_user'
                         AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.id_order')) = ? LIMIT 1");
                     $found->execute([$this->user['id'], $invoice['username'], $idOrder]);
-                    if ($found->fetchColumn() === false) {
+                    $previous = $found->fetch(\PDO::FETCH_ASSOC);
+                    if ($previous !== false) {
+                        $oldValue = json_decode((string) $previous['value'], true);
+                        if ($previous['status'] !== 'unpaid' || (int) $previous['price'] !== $finalPrice
+                            || (isset($oldValue['intent']) && $oldValue['intent'] !== $renewalIntent)) {
+                            throw new \RuntimeException('renewal_quote_changed');
+                        }
+                    } else {
                         $stmt = $pdo->prepare("INSERT INTO service_other (id_user, username, value, type, time, price, output, status)
                             VALUES (?, ?, ?, 'extend_user', ?, ?, '', 'unpaid')");
                         $stmt->execute([$this->user['id'], $invoice['username'], $soValue, date('Y/m/d H:i:s'), $finalPrice]);
                     }
                 });
             } catch (Throwable $e) {
+                if ($e->getMessage() === 'renewal_quote_changed') {
+                    \Faoxima\Api\Runtime\Response::fail(409, 'پیش‌فاکتور تغییر کرده است. تمدید را دوباره تأیید کنید.', ['code' => 'checkout_closed']);
+                }
                 \Faoxima\Api\Runtime\Response::fail(500, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_request_save_failed', '❌ خطا در ثبت درخواست تمدید. لطفاً دوباره تلاش کنید.'));
             }
 
-            $opened = $this->openCheckout('getextenduser', 'getextenduser|' . $invoice['username'] . '%' . $idOrder, (string) $invoice['username'], (int) $finalPrice, \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($invoice) + ['id_order' => $idOrder, 'confirmation_id' => $idOrder]);
-            $amountDue = (int) $opened['checkout']['external_amount'];
-
-
-
-            \Faoxima\Api\Runtime\Response::ok(array_merge($this->checkoutResponseFields($opened), [
-                'kind'        => 'requires_payment',
-                'amount_due'  => $amountDue,
-                'balance'     => $balance,
-                'price'       => $finalPrice,
-                'username'    => (string)$invoice['username'],
-                'order_id'    => $orderId,
-                'product'     => [
-                    'name'        => (string)$product['name_product'],
-                    'code'        => (string)$product['code_product'],
-                    'volume_gb'   => (int)$product['Volume_constraint'],
-                    'time_days'   => (int)$product['Service_time'],
-                    'price'       => $finalPrice,
-                ],
-                'message'     => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_insufficient_balance_pay_shortfall', 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.'),
-            ]));
+            $opened = $this->openCheckout('getextenduser', 'getextenduser|' . $invoice['username'] . '%' . $idOrder, $invoice['username'],
+                (int) $finalPrice, $paymentMeta + ['discount_code' => $discountCode]);
+            $this->sendRenewalCheckout($opened, $idOrder);
             return;
         }
 
@@ -301,6 +310,9 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
             'catalog_product_id' => $product['id'] ?? null, 'reservation' => $reservation, 'pricing_snapshot' => $fxSnapshot,
             'oldvolume' => $snapshotCheck['data_limit'] ?? '', 'oldtime' => $snapshotCheck['expire'] ?? '',
         ];
+        if (!\Faoxima\Services\Subscriptions\SubscriptionInvoice::holdChange(\Faoxima\Api\Runtime\Db::pdo(), (string) $invoice['id_invoice'])) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'عملیات دیگری روی این اشتراک در حال انجام است. چند لحظه بعد دوباره بررسی کنید.');
+        }
         $funding = \Faoxima\Services\Renewal\WalletRenewal::reserve(
             $pdo, $this->user, $invoice, $discountOperationId, $finalPrice, $discountCode,
             \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_ledger_debit_note', 'تمدید اشتراک'), $history
@@ -592,6 +604,19 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
         ]);
     }
 
+
+    private function sendRenewalCheckout(array $opened, string $order): void
+    {
+        $checkout = $opened['checkout'];
+        \Faoxima\Api\Runtime\Response::ok(array_merge($this->checkoutResponseFields($opened), [
+            'kind' => 'requires_payment',
+            'balance' => (float) ($this->user['Balance'] ?? 0),
+            'price' => (int) $checkout['final_price'],
+            'username' => $checkout['target'],
+            'order_id' => $order,
+            'message' => 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.',
+        ]));
+    }
 
     private function buildCustomProduct(array $panel, array $custom, string $agent): array
     {

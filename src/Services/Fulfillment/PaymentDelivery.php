@@ -56,10 +56,6 @@ final class PaymentDelivery
         $format_price_cart = number_format($Payment_report['price']);
         $Balance_id = \Faoxima\Core\Database\Db::select("user", "*", "id", $Payment_report['id_user'], "select");
         $steppay = explode("|", $Payment_report['id_invoice']);
-        \Faoxima\Core\Database\Db::update("user", "Processing_value", "0", "id", $Balance_id['id']);
-        \Faoxima\Core\Database\Db::update("user", "Processing_value_one", "0", "id", $Balance_id['id']);
-        \Faoxima\Core\Database\Db::update("user", "Processing_value_tow", "0", "id", $Balance_id['id']);
-        \Faoxima\Core\Database\Db::update("user", "Processing_value_four", "0", "id", $Balance_id['id']);
         $rxGate = \Faoxima\Orders\Checkout\Settlement::gateFulfillment($pdo, $Payment_report, $rxToken);
         $rxCk = is_array($rxGate['checkout'] ?? null) ? $rxGate['checkout'] : null;
         $rxGateAction = (string) ($rxGate['action'] ?? 'error');

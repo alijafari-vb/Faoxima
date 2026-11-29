@@ -123,7 +123,8 @@ final class SubscriptionRefundReview
         $result = SubscriptionRefunds::approve($pdo, $provider, $id, $amount);
         if ($result['status'] !== 'refunded') {
             Replies::nm_adminInstantReply($admin, SubscriptionRefunds::message($result['status']),
-                in_array($result['status'], ['processing', 'review_required'], true) ? SubscriptionRefunds::keyboard($id, true) : $back, 'HTML');
+                (in_array($result['status'], ['processing', 'review_required', 'busy', 'queued_renewal'], true)
+                    ? SubscriptionRefunds::keyboard($id, $request['status'] === 'processing' || $result['status'] === 'processing') : $back), 'HTML');
             return;
         }
         Steps::step('home', $admin);

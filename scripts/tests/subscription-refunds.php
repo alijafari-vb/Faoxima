@@ -31,7 +31,8 @@ $pdo->exec("CREATE TEMPORARY TABLE invoice (id_invoice VARCHAR(40) PRIMARY KEY, 
 $pdo->exec("CREATE TEMPORARY TABLE cancel_service (id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40),
     username VARCHAR(100), description TEXT, status VARCHAR(25))");
 $pdo->exec("CREATE TEMPORARY TABLE service_other (id_user VARCHAR(40), username VARCHAR(100), status VARCHAR(25),
-    type VARCHAR(30), value VARCHAR(150), price DECIMAL(12,2))");
+    type VARCHAR(30), value VARCHAR(150), price DECIMAL(12,2), id INT AUTO_INCREMENT PRIMARY KEY,
+    time VARCHAR(40), output TEXT)");
 $pdo->exec("CREATE TEMPORARY TABLE user (id VARCHAR(40) PRIMARY KEY, Balance INT)");
 $pdo->exec("CREATE TEMPORARY TABLE setting (redis_enabled VARCHAR(20))");
 $pdo->exec("INSERT INTO setting VALUES ('off')");
@@ -52,13 +53,23 @@ $pdo->exec("INSERT INTO invoice (id_invoice,id_user,username,Status,name_product
     ('legacy', '20', 'another', 'active', 'plan', 'east', '30', 150000)");
 $pdo->exec("INSERT INTO cancel_service (id_user, username, description, status) VALUES
     ('10', 'same', 'old closed request', 'accept'), ('20', 'another', 'old pending request', 'waiting')");
-$pdo->exec("INSERT INTO service_other VALUES ('10', 'same', 'done', 'extra_user', '{\"invoice_id\":\"new\"}', 40000),
+$pdo->exec("INSERT INTO service_other (id_user,username,status,type,value,price) VALUES ('10', 'same', 'done', 'extra_user', '{\"invoice_id\":\"new\"}', 40000),
     ('10', 'same', 'done', 'extra_user', '{\"invoice_id\":\"old\"}', 90000),
     ('10', 'same', 'done', 'extra_user', 'bad legacy value', 20000),
     ('20', 'same', 'done', 'extra_user', '{\"invoice_id\":\"new\"}', 100000)");
 
 $now = time();
 $live = ['status' => 'active', 'panel_user_id' => '46', 'data_limit' => 1000, 'used_traffic' => 500, 'expire' => $now + 15 * 86400];
+$renewed = ['id_user' => '10', 'username' => 'cycle', 'id_invoice' => 'cycle-id', 'price_product' => 400000, 'Service_time' => 90];
+$event = $pdo->prepare('INSERT INTO service_other (id_user,username,status,type,value,price,time,output) VALUES (?,?,?,?,?,?,?,?)');
+$event->execute(['10', 'cycle', 'done', 'extra_user', '{"invoice_id":"cycle-id"}', 30000, (string) ($now - 86400), '{}']);
+$event->execute(['10', 'cycle', 'paid', 'extend_user', '{"invoice_id":"cycle-id","Service_time":30}', 100000, (string) ($now - 60), '{"status":true}']);
+$event->execute(['10', 'cycle', 'done', 'extra_user', '{"invoice_id":"cycle-id"}', 20000, (string) ($now - 30), '{}']);
+$state = ['status' => 'active', 'data_limit' => 1000, 'used_traffic' => 0, 'expire' => $now + 15 * 86400];
+check(SubscriptionRefunds::automaticAmount($pdo, $renewed, $state, $now) === 60000, 'Refund uses the verified renewal and extras in its own cycle');
+$event->execute(['10', 'cycle', 'paid', 'extend_user', '{"invoice_id":"cycle-id","Service_time":30}', 100000, (string) ($now - 5), '{"status":true,"queued":true}']);
+check(SubscriptionRefunds::automaticAmount($pdo, $renewed, $state, $now) === null, 'An unresolved queued renewal requires manual refund calculation');
+
 $provider = new class($live) {
     public bool $failed = false;
     public int $removals = 0;

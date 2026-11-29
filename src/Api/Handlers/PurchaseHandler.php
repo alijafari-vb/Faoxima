@@ -23,7 +23,17 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::badRequest('شناسه عملیات نامعتبر است');
         }
         $confirmation = $requestId === '' ? null : 'miniapp:' . strtolower($requestId);
+        $paymentMeta = $confirmation === null ? [] : [
+            'confirmation_id' => $confirmation,
+            'intent' => hash('sha256', json_encode(array_intersect_key($this->data, array_flip([
+                'country_id', 'service_id', 'custom_service', 'custom_username', 'custom_note', 'discount_code',
+            ])), JSON_THROW_ON_ERROR)),
+        ];
         if ($confirmation !== null) {
+            $prior = $this->priorCheckout('getconfigafterpay', $confirmation, $paymentMeta);
+            if ($prior !== null) {
+                $this->sendPurchaseCheckout($prior);
+            }
             $original = \Faoxima\Services\Fulfillment\Purchase::walletInvoiceForConfirmation(
                 \Faoxima\Api\Runtime\Db::pdo(), (string) $this->user['id'], $confirmation
             );
@@ -250,7 +260,12 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
 
 
+            $checkoutDb = \Faoxima\Api\Runtime\Db::pdo();
             try {
+                if (!\Faoxima\Orders\Checkout\Schema::ensureSchema($checkoutDb)) {
+                    throw new \RuntimeException('checkout_schema_unavailable');
+                }
+                $checkoutDb->beginTransaction();
                 \Faoxima\Api\Runtime\Db::execute(
                     "INSERT INTO invoice
                         (id_user, id_invoice, username, time_sell, Service_location, name_product,
@@ -282,63 +297,35 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
                         ':price_before_discount' => $discPriceBefore !== null ? (string)$discPriceBefore : null,
                     ]
                 );
+                \Faoxima\Orders\Pricing\ExchangePricing::fxStoreInvoiceSnapshot($orderId, $fxSnapshot);
+
+                $opened = $this->openCheckout('getconfigafterpay', 'getconfigafterpay|' . $usernameAc, $usernameAc,
+                    (int) round((float) $product['price_product']), $paymentMeta + [
+                        'order_id' => $orderId,
+                        'invoice_id' => $orderId,
+                        'invoice_panel' => $panel['name_panel'],
+                        'discount_code' => $discountCode,
+                        'username_requested' => $requestedUsernameAc,
+                        'product' => [
+                            'name' => (string) $product['name_product'],
+                            'traffic_gb' => (float) $product['Volume_constraint'],
+                            'time_days' => $serviceTime,
+                        ],
+                        'panel' => ['id' => (string) $panel['code_panel'], 'name' => (string) $panel['name_panel']],
+                    ]);
+                $checkoutDb->commit();
             } catch (Throwable $e) {
+                if ($checkoutDb->inTransaction()) {
+                    $checkoutDb->rollBack();
+                }
                 if ($e instanceof PDOException && (string)$e->getCode() === '23000') {
                     \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_purchase_username_already_taken', 'این نام کاربری قبلاً ثبت شده است، لطفاً دوباره تلاش کنید.'));
                 }
                 \Faoxima\Api\Runtime\Logger::exception($e, 'Unpaid invoice insert failed', ['user_id' => $this->user['id']]);
                 \Faoxima\Api\Runtime\Response::serverError(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_purchase_invoice_save_failed', 'خطا در ذخیره فاکتور'));
             }
-            \Faoxima\Orders\Pricing\ExchangePricing::fxStoreInvoiceSnapshot($orderId, $fxSnapshot);
+            $this->sendPurchaseCheckout($opened);
 
-            $opened = $this->openCheckout('getconfigafterpay', 'getconfigafterpay|' . $usernameAc, (string) $usernameAc, (int) round((float) $product['price_product']), ['order_id' => $orderId, 'invoice_id' => $orderId, 'invoice_panel' => $panel['name_panel']]);
-            $amountDue = (int) $opened['checkout']['external_amount'];
-
-            \Faoxima\Api\Runtime\Logger::debug('Direct-buy initiated', [
-                'user_id'    => $this->user['id'],
-                'order_id'   => $orderId,
-                'username'   => $usernameAc,
-                'amount_due' => $amountDue,
-                'price'      => $product['price_product'],
-                'balance'    => $this->user['Balance'],
-                'checkout_id' => $opened['checkout']['checkout_id'],
-            ]);
-
-            $payload = array_merge($this->checkoutResponseFields($opened), [
-                'success'          => true,
-                'status'           => true,
-                'message'          => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_purchase_insufficient_balance_pay_shortfall', 'موجودی کافی نیست — لطفاً مبلغ کسری را پرداخت کنید'),
-                'requires_payment' => true,
-                'amount_due'       => $amountDue,
-                'balance'          => (float)$this->user['Balance'],
-                'available_balance' => (float)$walletState['available'],
-                'price'            => (float)$product['price_product'],
-                'username'         => $usernameAc,
-                'username_requested' => $requestedUsernameAc,
-                'username_was_changed' => $usernameWasRenamed,
-                'order_id'         => $orderId,
-                'product'          => [
-                    'name'       => (string)$product['name_product'],
-                    'traffic_gb' => (float)$product['Volume_constraint'],
-                    'time_days'  => $serviceTime,
-                ],
-                'panel'            => [
-                    'id'   => (string)$panel['code_panel'],
-                    'name' => (string)$panel['name_panel'],
-                ],
-            ]);
-            if (method_exists(\Faoxima\Api\Runtime\MiniApp::class, '__miniapp_emit')) {
-                \Faoxima\Api\Runtime\MiniApp::__miniapp_emit(200, $payload);
-            } else {
-                while (ob_get_level() > 0) { @ob_end_clean(); }
-                if (!headers_sent()) {
-                    http_response_code(200);
-                    header('Content-Type: application/json; charset=utf-8');
-                }
-                echo json_encode($payload, JSON_UNESCAPED_UNICODE);
-                $GLOBALS['__miniapp_response_sent'] = true;
-            }
-            exit;
         }
 
 
@@ -864,6 +851,29 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
             echo json_encode($payload, JSON_UNESCAPED_UNICODE);
             $GLOBALS['__miniapp_response_sent'] = true;
         }
+        exit;
+    }
+
+    private function sendPurchaseCheckout(array $opened): void
+    {
+        $checkout = $opened['checkout'];
+        $meta = \Faoxima\Orders\Checkout\Checkout::meta($checkout);
+        $payload = array_merge($this->checkoutResponseFields($opened), [
+            'success' => true,
+            'status' => true,
+            'message' => 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.',
+            'requires_payment' => true,
+            'balance' => (float) ($this->user['Balance'] ?? 0),
+            'available_balance' => $opened['preview']['available_balance'],
+            'price' => (int) $checkout['final_price'],
+            'username' => $checkout['target'],
+            'username_requested' => $meta['username_requested'] ?? $checkout['target'],
+            'username_was_changed' => ($meta['username_requested'] ?? $checkout['target']) !== $checkout['target'],
+            'order_id' => $meta['invoice_id'] ?? $meta['order_id'],
+            'product' => $meta['product'] ?? null,
+            'panel' => $meta['panel'] ?? null,
+        ]);
+        \Faoxima\Api\Runtime\MiniApp::__miniapp_emit(200, $payload);
         exit;
     }
 

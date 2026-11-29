@@ -192,11 +192,16 @@ final class AdditionalTraffic
             }
             $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $user['Processing_value'], "select");
             if (!is_array($nameloc) || (string) ($nameloc['id_user'] ?? '') !== (string) $from_id
-                || !in_array($nameloc['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold'], true)) {
+                || !\Faoxima\Services\Subscriptions\SubscriptionInvoice::canExtend($nameloc)) {
                 sendmessage($from_id, $datatextbot['dyn_errors_purchase_failed_restart'] ?? "❌ خرید با خطا مواجه گردید مراحل را مجدد انجام  دهید.", null, 'HTML');
                 return;
             }
             $operationId = 'tgextra_' . substr(hash('sha256', $from_id . ':' . $message_id . ':volume'), 0, 48);
+            if (\Faoxima\Orders\Checkout\CheckoutRuntime::rx_ck_bot_resume(
+                ['id' => $from_id] + $user, 'getextravolumeuser', $operationId, (int) $message_id
+            )) {
+                return;
+            }
             if (\Faoxima\Services\Fulfillment\WalletExtensions::blockingOperation(
                 $pdo, (string) $from_id, $nameloc['username'], 'extra_user', (string) $nameloc['id_invoice'], $operationId
             ) !== null) {
@@ -216,6 +221,10 @@ final class AdditionalTraffic
             }
             if ($fxExtraVerify['status'] === 'changed') {
                 sendmessage($from_id, \Faoxima\Orders\Pricing\ExchangePricing::fxPriceChangedText($fxExtraVerify['amount']), json_encode(['inline_keyboard' => [[['text' => $textbotlang['users']['Extra_volume']['extracheck'], 'callback_data' => 'confirmaextra-' . $fxExtraVerify['amount']]]]]), 'HTML');
+                return;
+            }
+            if (!\Faoxima\Services\Subscriptions\SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])) {
+                sendmessage($from_id, 'عملیات دیگری روی این اشتراک در حال انجام است. چند لحظه بعد دوباره بررسی کنید.', null, 'HTML');
                 return;
             }
             $fxExtraQty = $fxExtraVerify['qty'];
@@ -255,7 +264,7 @@ final class AdditionalTraffic
                         'operation' => 'getextravolumeuser',
                         'op_key' => 'getextravolumeuser|' . $paymentTarget,
                         'target' => (string) $nameloc['username'],
-                        'meta' => \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($nameloc) + ['confirmation_id' => $operationId],
+                        'meta' => \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($nameloc) + ['confirmation_id' => $operationId, 'discount_code' => $__volDiscountCode],
                         'final_price' => $volumepricelast,
                         'message_id' => $message_id,
                         'one' => $paymentTarget,

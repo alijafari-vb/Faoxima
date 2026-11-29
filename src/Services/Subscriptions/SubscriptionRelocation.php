@@ -28,6 +28,9 @@ final class SubscriptionRelocation
         if ($from === $to || rtrim((string) ($source['url_panel'] ?? ''), '/') === rtrim((string) ($destination['url_panel'] ?? ''), '/')) {
             return ['error' => 'انتقال خودکار بین دو موقعیت روی یک پنل در دسترس نیست. با پشتیبانی در ارتباط باشید.'];
         }
+        if (!SubscriptionInvoice::holdChange($pdo, $invoiceId)) {
+            return ['error' => 'عملیات دیگری روی این اشتراک در حال انجام است.'];
+        }
         $target = ProviderState::panelSnapshot($provider, $to, $username, (string) ($destination['type'] ?? ''));
         if (empty($target['ok']) || !empty($target['exists'])) {
             return ['error' => 'آزاد بودن نام اشتراک در موقعیت مقصد تأیید نشد.'];

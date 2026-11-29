@@ -59,6 +59,11 @@ final class ConfirmRenewal
                 return;
             }
             $walletRef = substr(hash('sha256', 'telegram_renewal:' . $from_id . ':' . $id_invoice . ':' . $message_id), 0, 32);
+            if (\Faoxima\Orders\Checkout\CheckoutRuntime::rx_ck_bot_resume(
+                ['id' => $from_id] + $user, 'getextenduser', $walletRef, (int) $message_id
+            )) {
+                return;
+            }
             if (\Faoxima\Services\Fulfillment\WalletExtensions::blockingOperation(
                 $pdo, (string) $from_id, $nameloc['username'], 'wallet_renewal', (string) $id_invoice, $walletRef
             ) !== null) {
@@ -74,7 +79,7 @@ final class ConfirmRenewal
             $custompricevalue = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'custom_volume');
             $eextraprice = json_decode($marzban_list_get['pricecustomtime'], true);
             $customtimevalueprice = \Faoxima\Orders\Pricing\ExchangePricing::fxAdjustBaseToman($eextraprice[$user['agent']], $marzban_list_get, 'custom_time');
-            $randomString = bin2hex(random_bytes(2));
+            $randomString = bin2hex(random_bytes(12));
             if ($nameloc['name_product'] == "🛍 حجم دلخواه" || $nameloc['name_product'] == "⚙️ سرویس دلخواه" || \Faoxima\Services\Renewal\Plans::renewalIsCustomCode($userdata['code_product'] ?? '')) {
                 $prodcut['code_product'] = "custom_volume";
                 $prodcut['name_product'] = $nameloc['name_product'];
@@ -153,6 +158,10 @@ final class ConfirmRenewal
             if ($fxRenewCustom) {
                 $fxRenewSnapshot = \Faoxima\Orders\Pricing\CustomDuration::fx_custom_snapshot($marzban_list_get, $user['agent'], $userdata['data_limit'], $userdata['time'], $pricelastextend, $fxRenewSnapshot);
             }
+            if (!\Faoxima\Services\Subscriptions\SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])) {
+                sendmessage($from_id, 'عملیات دیگری روی این اشتراک در حال انجام است. چند لحظه بعد دوباره بررسی کنید.', null, 'HTML');
+                return;
+            }
             $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
             $rxConfirmSnapshot = \Faoxima\Services\Fulfillment\ProviderState::snapshotFromDatauser($DataUserOut, (string) ($marzban_list_get['type'] ?? ''));
             $rxReservationSelection = \Faoxima\Services\Renewal\Reservations::rxReservationUiEnabled($marzban_list_get) ? \Faoxima\Services\Renewal\ReservationCriteria::reservationPanelSelection($marzban_list_get) : null;
@@ -196,14 +205,19 @@ final class ConfirmRenewal
                         "oldtime" => $DataUserOut['expire'],
                         'code_product' => \Faoxima\Services\Renewal\Plans::renewalNormalizeProductCode($prodcut['code_product']),
                         'id_order' => $randomString,
+                        'invoice_id' => $nameloc['id_invoice'],
+                        'name_product' => $prodcut['name_product'],
                         'reservation' => $rxReservationSelection
                     ));
-                    $value = \Faoxima\Orders\Pricing\ExchangePricing::fxValueWithSnapshot($value, $fxRenewSnapshot);
+                    $storedQuote = \Faoxima\Orders\Pricing\ExchangePricing::fxValueWithSnapshot($value, $fxRenewSnapshot);
+                    if (is_string($storedQuote) && mb_strlen($storedQuote, 'UTF-8') <= 1000) {
+                        $value = $storedQuote;
+                    }
                     $value = \Faoxima\Telegram\Support\ServiceProductIdentity::linkRenewal($value, (string) $nameloc['id_invoice'], $prodcut);
                     $type = "extend_user";
                     $status = "unpaid";
                     $extend = '';
-                    $stmt->bind_param("ssssssss", $from_id, $nameloc['username'], $value, $type, $dateacc, $prodcut['price_product'], $extend, $status);
+                    $stmt->bind_param("ssssssss", $from_id, $nameloc['username'], $value, $type, $dateacc, $pricelastextend, $extend, $status);
                     $stmt->execute();
                     $stmt->close();
                     \Faoxima\Core\Database\Db::update("user", "Processing_value_one", "{$nameloc['username']}%$randomString", "id", $from_id);
@@ -212,7 +226,8 @@ final class ConfirmRenewal
                         'operation' => 'getextenduser',
                         'op_key' => "getextenduser|{$nameloc['username']}%$randomString",
                         'target' => (string) $nameloc['username'],
-                        'meta' => \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($nameloc),
+                        'meta' => \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentReference($nameloc) + ['confirmation_id' => $walletRef,
+                            'discount_code' => $fxRenewDiscounted ? ($partsdic[1] ?? '') : ''],
                         'final_price' => $pricelastextend,
                         'message_id' => $message_id,
                         'one' => "{$nameloc['username']}%$randomString",

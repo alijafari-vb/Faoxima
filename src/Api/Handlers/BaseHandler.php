@@ -220,6 +220,42 @@ abstract class BaseHandler
         ];
     }
 
+    protected function priorCheckout(string $operation, string $confirmation, array $identity): ?array
+    {
+        $pdo = \Faoxima\Api\Runtime\Db::pdo();
+        $owner = (string) $this->user['id'];
+        if (!\Faoxima\Orders\Checkout\Checkout::holdConfirmation($pdo, $owner, $operation, $confirmation)) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'همین درخواست در حال بررسی است. چند لحظه بعد دوباره بررسی کنید.');
+        }
+        $checkout = \Faoxima\Orders\Checkout\Checkout::forConfirmation($pdo, $owner, $operation, $confirmation);
+        if ($checkout === null) {
+            return null;
+        }
+        $meta = \Faoxima\Orders\Checkout\Checkout::meta($checkout);
+        foreach ($identity as $field => $value) {
+            if (isset($meta[$field]) && $meta[$field] !== $value) {
+                \Faoxima\Api\Runtime\Response::fail(409, 'اطلاعات خرید تغییر کرده است. درخواست را دوباره از جزئیات اشتراک باز کنید.');
+            }
+        }
+        if (!in_array($checkout['status'], ['awaiting_choice', 'confirmed'], true) || (int) $checkout['expires_at'] <= time()) {
+            $payment = (string) ($checkout['payment_order_id'] ?? '');
+            $code = in_array($checkout['status'], ['cancelled', 'expired', 'failed', 'awaiting_choice', 'confirmed'], true)
+                && $payment === '' ? 'checkout_closed' : 'checkout_registered';
+            $message = $payment === ''
+                ? 'این درخواست قبلاً ثبت شده است. وضعیت آن را در پرداخت‌های اخیر بررسی کنید.'
+                : 'این درخواست قبلاً ثبت شده است. کد پیگیری پرداخت ' . $payment . ' است.';
+            \Faoxima\Api\Runtime\Response::fail(409, $message, [
+                'code' => $code,
+                'order_id' => $payment,
+            ]);
+        }
+        return [
+            'checkout' => $checkout,
+            'preview' => \Faoxima\Orders\Checkout\Checkout::preview($pdo, $checkout),
+            'choice_required' => $checkout['status'] === 'awaiting_choice',
+        ];
+    }
+
     protected function openCheckout(string $operation, string $opKey, string $target, int $finalPrice, array $meta = []): array
     {
         $ck = method_exists(\Faoxima\Orders\Checkout\CheckoutRuntime::class, 'rx_ck_open') ? \Faoxima\Orders\Checkout\Checkout::open(\Faoxima\Api\Runtime\Db::pdo(), [
@@ -293,6 +329,11 @@ abstract class BaseHandler
             return $res['checkout'];
         }
         $code = (string) ($res['code'] ?? 'error');
+        if ($code === 'payment_registered') {
+            \Faoxima\Api\Runtime\Response::fail(409, 'برای این سفارش یک پرداخت ثبت شده است. کد پیگیری ' . $res['order_id'] . ' است.', [
+                'code' => $code, 'order_id' => $res['order_id'],
+            ]);
+        }
         if ($code === 'refresh_required' && is_array($res['checkout'] ?? null)) {
             \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_ck_refresh', '⚠️ موجودی کیف پول شما تغییر کرده است. لطفاً مبالغ را دوباره تایید کنید.'), ['code' => 'refresh_required', 'checkout' => $this->checkoutPayload($res['checkout'], $res['preview'] ?? null, true)]);
         }

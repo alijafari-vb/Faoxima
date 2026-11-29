@@ -7,6 +7,7 @@ use Faoxima\Core\Support\Formatting;
 use Faoxima\Payments\Settlement\Refunds;
 use Faoxima\Services\Panels\PanelFeatures;
 use Faoxima\Services\Subscriptions\ServiceSearch;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
 use PDO;
 use PDOException;
 use RuntimeException;
@@ -167,6 +168,8 @@ final class SubscriptionRefunds
             'duplicate' => 'برای این اشتراک یک درخواست بازگشت وجه در حال بررسی است.',
             'panel_unavailable' => 'وضعیت اشتراک از پنل دریافت نشد. دوباره تلاش کنید.',
             'delivery_failed' => 'درخواست ثبت شد؛ ارسال اعلان به مدیر انجام نشد. دوباره تلاش کنید.',
+            'busy' => 'عملیات دیگری روی این اشتراک در حال انجام است. چند لحظه بعد دوباره بررسی کنید.',
+            'queued_renewal' => 'ابتدا وضعیت تمدید رزرو‌شدهٔ این اشتراک را مشخص کنید.',
             'review_required' => 'تطابق سفارش با اشتراک پنل نیاز به بررسی دارد. مبلغی به کیف پول اضافه نشد.',
             'processing' => 'انجام عملیات در پنل تأیید نشد. برای ادامه، همین درخواست را دوباره تأیید کنید.',
             'closed' => 'این درخواست قبلاً بررسی شده یا سفارش مرتبط در دسترس نیست.',
@@ -248,23 +251,56 @@ final class SubscriptionRefunds
         if (!in_array($live['status'] ?? '', ['active', 'on_hold', 'expired', 'limited', 'disabled'], true)) {
             return null;
         }
-        $stmt = $pdo->prepare("SELECT COALESCE(SUM(CAST(price AS DECIMAL(15,2))), 0) FROM service_other
+        $stmt = $pdo->prepare("SELECT type, time, price, value, output FROM service_other
             WHERE id_user = ? AND BINARY username = ? AND status IN ('paid','done')
-            AND type IN ('extra_user','extra_time_user')
-            AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.invoice_id')) = ?");
+            AND type IN ('extend_user', 'extra_user', 'extra_time_user')
+            AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.invoice_id')) = ?
+            ORDER BY id DESC");
         $stmt->execute([$invoice['id_user'], $invoice['username'], $invoice['id_invoice']]);
+        $events = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $price = max(0, (int) $invoice['price_product']);
+        $days = (float) ($invoice['Service_time'] ?? 0);
+        $renewedAt = null;
+        foreach ($events as $event) {
+            if ($event['type'] !== 'extend_user') {
+                continue;
+            }
+            $outcome = json_decode((string) $event['output'], true);
+            $terms = json_decode((string) $event['value'], true);
+            $settledAt = SubscriptionInvoice::paymentTime((string) $event['time']);
+            if ($renewedAt !== null && $settledAt !== null && $settledAt <= $renewedAt) {
+                continue;
+            }
+            if (!is_array($outcome) || empty($outcome['status']) || !empty($outcome['queued'])
+                || !empty($outcome['pending_verification']) || $settledAt === null
+                || !is_numeric($terms['Service_time'] ?? null) || !is_numeric($event['price'])) {
+                return null;
+            }
+            $price = max(0, (int) $event['price']);
+            $days = (float) $terms['Service_time'];
+            $renewedAt = $settledAt;
+        }
+        foreach ($events as $event) {
+            if ($event['type'] === 'extend_user') {
+                continue;
+            }
+            $paidAt = SubscriptionInvoice::paymentTime((string) $event['time']);
+            if ($renewedAt !== null && $paidAt === null) {
+                return null;
+            }
+            if ($renewedAt === null || $paidAt >= $renewedAt) {
+                $price += max(0, (int) $event['price']);
+            }
+        }
         if ($live['status'] === 'on_hold') {
             return $price;
         }
-        $price += max(0, (int) $stmt->fetchColumn());
         $limit = (int) ($live['data_limit'] ?? 0);
         $expire = (int) ($live['expire'] ?? 0);
         if ($limit <= 0 && $expire <= 0) {
             return null;
         }
         $traffic = $limit > 0 ? max(0, min(1, ($limit - (int) ($live['used_traffic'] ?? 0)) / $limit)) : 1;
-        $days = (float) ($invoice['Service_time'] ?? 0);
         $time = $expire <= 0 ? 1 : ($days > 0 ? max(0, min(1, ($expire - $now) / ($days * 86400))) : 0);
         return (int) floor($price * $traffic * $time);
     }
@@ -284,6 +320,17 @@ final class SubscriptionRefunds
             return ['status' => 'closed'];
         }
         $invoiceId = $request['id_invoice'];
+        if (!SubscriptionInvoice::holdChange($pdo, $invoiceId)) {
+            return ['status' => 'busy'];
+        }
+        if (\Faoxima\Core\Database\Db::rxTableColumnPresent($pdo, 'queued_renewal', 'id_invoice')) {
+            $queued = $pdo->prepare("SELECT 1 FROM queued_renewal WHERE id_invoice = ? AND status IN ("
+                . \Faoxima\Services\Renewal\ReservationStore::unresolvedSql() . ') LIMIT 1');
+            $queued->execute([$invoiceId]);
+            if ($queued->fetchColumn() !== false) {
+                return ['status' => 'queued_renewal'];
+            }
+        }
         $claim = $pdo->prepare("UPDATE cancel_service SET status = 'processing', refund_amount = ?
             WHERE id = ? AND status = 'waiting'");
         $claim->execute([$amount, $id]);

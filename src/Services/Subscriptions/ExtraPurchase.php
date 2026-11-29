@@ -44,10 +44,13 @@ final class ExtraPurchase
         return (int) round(ExchangePricing::fxFinalizeAmount($discounted, $panel, 'extra_' . $kind));
     }
 
-    public static function stateError(string $kind, ?int $dataLimit, string $status): ?string
+    public static function stateError(string $kind, ?int $dataLimit, string $status, ?int $expire = null): ?string
     {
         if ($kind === 'time' && in_array($status, ['on_hold', 'send_on_hold'], true)) {
             return 'برای خرید زمان اضافه ابتدا اشتراک را با اولین اتصال فعال کنید.';
+        }
+        if ($kind === 'time' && $expire === 0) {
+            return 'مدت اشتراک نامحدود است.';
         }
         if ($kind === 'volume' && $dataLimit === 0) {
             return 'این اشتراک حجم نامحدود دارد.';

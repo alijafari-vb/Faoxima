@@ -1920,6 +1920,11 @@ function renderRenewConfirm($panel, opts, choice, username, orderId, reload) {
                 renderRenewConfirm($panel, opts, choice, username, orderId, reload);
                 return;
             }
+            if (fxObj?.code === 'checkout_closed') {
+                renderRenewConfirm($panel, opts, choice, username, orderId, reload);
+                toast(err.message, 'warn', 5000);
+                return;
+            }
             const msg = err.message || 'خطا در تمدید اشتراک';
             toast(msg, 'error', 5000);
             $btn.disabled = false;
@@ -2245,6 +2250,7 @@ async function renderExtraPanel($panel, info, username, kind, reload) {
                 $label.textContent = old;
                 return;
             }
+            if (fxObj?.code === 'checkout_closed') confirmationIds.delete(JSON.stringify([a, appliedDiscount || '']));
             toast(err.message || 'خطا در افزودن', 'error', 5000);
             $btn.disabled = false;
             $label.textContent = old;

@@ -171,6 +171,37 @@ final class CheckoutRuntime
         }
     }
 
+    public static function rx_ck_bot_resume(array $user, string $operation, string $confirmation, int $messageId): bool
+    {
+        global $pdo;
+        $owner = (string) $user['id'];
+        if (!Checkout::holdConfirmation($pdo, $owner, $operation, $confirmation)) {
+            sendmessage($owner, 'همین درخواست در حال بررسی است. چند لحظه بعد دوباره بررسی کنید.', null, 'HTML');
+            return true;
+        }
+        $checkout = Checkout::forConfirmation($pdo, $owner, $operation, $confirmation);
+        if ($checkout === null) {
+            return false;
+        }
+        if ((int) $checkout['expires_at'] > time()) {
+            if ($checkout['status'] === 'awaiting_choice') {
+                $preview = self::rx_ck_preview($checkout);
+                self::rx_ck_bot_show($owner, $messageId, self::rx_ck_choice_text($preview), self::rx_ck_bot_choice_keyboard($preview));
+                return true;
+            }
+            if ($checkout['status'] === 'confirmed') {
+                self::rx_ck_bot_enter_payment($user, $checkout, $messageId);
+                return true;
+            }
+        }
+        $payment = (string) ($checkout['payment_order_id'] ?? '');
+        $message = $payment === ''
+            ? 'این درخواست قبلاً ثبت شده است. برای خرید دوباره، جزئیات اشتراک را باز کنید.'
+            : 'این درخواست قبلاً ثبت شده است. کد پیگیری پرداخت ' . $payment . ' است.';
+        sendmessage($owner, $message, null, 'HTML');
+        return true;
+    }
+
     public static function rx_ck_bot_begin(array $user, array $p)
     {
         global $step_payment;
@@ -318,6 +349,10 @@ final class CheckoutRuntime
         }
         $res = self::rx_ck_validate_payment((string) $ck['checkout_id'], $user['id']);
         if (empty($res['ok'])) {
+            if (($res['code'] ?? '') === 'payment_registered') {
+                sendmessage($user['id'], 'برای این سفارش پرداخت ثبت شده است. کد پیگیری ' . $res['order_id'] . ' است.', null, 'HTML');
+                return false;
+            }
             $fresh = self::rx_ck_fetch((string) $ck['checkout_id'], $user['id']);
             if ($fresh !== null && (string) $fresh['status'] === 'awaiting_choice') {
                 $preview = self::rx_ck_preview($fresh);
