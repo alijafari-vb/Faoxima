@@ -20,10 +20,20 @@
     if (amount) {
         const updateAmount = () => {
             const value = form.elements.operation.value;
-            const required = value === 'vol' || value === 'days';
+            const isRenewal = value === 'renew' || value === 'reserve';
+            const required = value === 'vol' || value === 'days' || isRenewal;
             amount.hidden = !required;
             amount.querySelector('input').required = required;
-            amount.querySelector('span').textContent = value === 'vol' ? 'مقدار (گیگابایت)' : 'مقدار (روز)';
+            amount.querySelector('span').textContent = isRenewal ? 'حجم تمدید (گیگابایت)' : (value === 'vol' ? 'مقدار (گیگابایت)' : 'مقدار (روز)');
+            for (const field of form.querySelectorAll('[data-renewal-field]')) {
+                field.hidden = !isRenewal;
+                field.querySelector('input,select').required = isRenewal;
+            }
+            for (const field of form.querySelectorAll('[data-reservation-field], [data-reservation-date]')) {
+                const visible = value === 'reserve' && (!field.hasAttribute('data-reservation-date') || form.elements.trigger.value === 'date');
+                field.hidden = !visible;
+                field.querySelector('input,select').required = visible;
+            }
         };
         form.addEventListener('change', updateAmount);
         updateAmount();

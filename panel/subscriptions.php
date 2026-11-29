@@ -93,7 +93,9 @@ if (ServiceSearch::isPrivate($query) || strlen($query) > ServiceSearch::MAX_QUER
 $id = $input($_GET, 'id');
 $invoice = null;
 $preview = null;
+$previewError = '';
 $amount = $reason = $selectedAction = '';
+$renewalFields = ['days' => '', 'policy' => 'carry_all', 'trigger' => 'either', 'date' => ''];
 if ($id !== '') {
     $invoice = strlen($id) <= 800 ? SubscriptionsPage::find($pdo, $id) : null;
     if ($invoice !== null && $owner !== '' && (string) $invoice['id_user'] !== $owner) {
@@ -116,6 +118,13 @@ if ($invoice !== null) {
     $provider = new ManagePanel();
     $panel = SubscriptionsPage::panel($invoice);
     $sessionKey = 'fx_subscription_previews';
+    if ($action === 'cancel_reservation') {
+        $reservation = $input($_POST, 'reservation');
+        $feedback = SubscriptionActions::cancelReservation($pdo, $id, ctype_digit($reservation) ? (int) $reservation : 0, $adminId);
+        $_SESSION['fx_subscription_feedback'] = ['id' => $id, 'messages' => $feedback];
+        header('Location: ' . $detailUrl, true, 303);
+        exit;
+    }
     if ($action === 'confirm' || $action === 'cancel') {
         $token = $input($_POST, 'preview');
         $saved = $_SESSION[$sessionKey][$token] ?? [];
@@ -150,9 +159,12 @@ if ($invoice !== null) {
         $selectedAction = $input($_POST, 'operation');
         $amount = $input($_POST, 'amount');
         $reason = $input($_POST, 'reason');
-        $preview = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $snapshot, $adminId, $selectedAction, $amount, $reason);
+        foreach ($renewalFields as $field => $default) {
+            $renewalFields[$field] = $input($_POST, $field);
+        }
+        $preview = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $snapshot, $adminId, $selectedAction, $amount, $reason, $renewalFields);
         if (isset($preview['error'])) {
-            $notices['error'] = $preview['error'];
+            $previewError = $preview['error'];
             $preview = null;
         } else {
             $previews = array_filter($_SESSION[$sessionKey] ?? [], static fn (array $entry): bool => $entry['expires_at'] > time());
@@ -193,9 +205,9 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
-    <link rel="stylesheet" href="css/subscriptions.css?v=3">
+    <link rel="stylesheet" href="css/subscriptions.css?v=4">
     <script src="js/theme.js?v=dark62" defer></script>
-    <script src="js/subscriptions.js?v=2" defer></script>
+    <script src="js/subscriptions.js?v=3" defer></script>
 </head>
 <body>
 <section id="container">

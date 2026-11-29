@@ -5,6 +5,8 @@ declare(strict_types=1);
 use Faoxima\Admin\Web\Pages\SubscriptionActions;
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\BulkDelete;
+use Faoxima\Services\Renewal\ReservationExecution;
+use Faoxima\Services\Renewal\ReservationOrders;
 use Faoxima\Services\Renewal\ReservationStore;
 
 // FAOXIMA_TEST_PANEL_STATE="$(mktemp -d)/panel.json" php -S 127.0.0.1:43498 scripts/tests/admin-web-subscriptions.php
@@ -29,6 +31,10 @@ if (PHP_SAPI === 'cli-server') {
         echo '{"detail":"unavailable"}';
     } elseif ($path === '/api/v2/users/depleted' && $_SERVER['REQUEST_METHOD'] === 'PUT') {
         $live = array_replace($live, json_decode(file_get_contents('php://input'), true));
+        file_put_contents($stateFile, json_encode($live));
+        echo json_encode($live);
+    } elseif ($path === '/api/user/depleted/reset' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $live['used_traffic'] = 0;
         file_put_contents($stateFile, json_encode($live));
         echo json_encode($live);
     } else {
@@ -158,4 +164,56 @@ $lowest = SubscriptionsPage::listing($pdo, '100', '', '', 'main', 1, 1, 'remaini
 check(array_column($lowest['rows'], 'id_invoice') === ['exhausted-alias'], 'Volume is sorted before page slicing, with known exhaustion first');
 $record = $pdo->query("SELECT MAX(id) FROM service_other WHERE type = 'admin_subscription_status'")->fetchColumn();
 check(BulkDelete::fx_bulk_delete_ids($pdo, 'service_other', 'id', [$record], scope: "type <> 'admin_subscription_status'") === 0, 'Protected history cannot be deleted by selecting its ID');
+
+$invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
+$current = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
+$renew = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'renew', '5', 'تمدید آزمایشی',
+    ['days' => '10', 'policy' => 'reset_all']);
+check(!empty($renew['plan']['reset_usage']) && $renew['plan']['target_remaining'] === 5 * 1024 ** 3, 'Renewal previews the resulting quota and usage reset');
+check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $renew)['success']), 'Immediate renewal succeeds with real Rebecca driver calls');
+$invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
+$current = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
+check($current['used_traffic'] === 0 && $current['data_limit'] === 5 * 1024 ** 3
+    && $current['expire'] > time() + 9 * 86400 && $current['expire'] <= time() + 10 * 86400, 'Immediate renewal resets usage and assigns the requested duration');
+check((int) $invoice['price_product'] === 20000 && $invoice['name_product'] === 'sample-plan', 'Administrative renewal preserves the original purchase information');
+check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $renew)['notice']), 'Exact replay of an immediate renewal does not reset twice');
+
+$due = time() + 600;
+$options = ['days' => '2', 'policy' => 'carry_all', 'trigger' => 'date', 'date' => (string) $due];
+check(isset(SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'reserve', '1', 'invalid date',
+    array_replace($options, ['date' => (string) (time() - 60)]))['error']), 'Past reservation dates are refused');
+$queued = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'reserve', '1', 'تمدید در آینده', $options);
+check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $queued)['success']), 'Reservation stores a pending job');
+check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $queued)['notice']), 'Reservation confirmation is idempotent');
+check(isset(SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'reserve', '1', 'duplicate', $options)['error']), 'Another open reservation is refused');
+$job = ReservationOrders::reservationByPaymentRef($pdo, 'web-admin:' . $queued['token']);
+check($job['status'] === 'pending' && (int) $job['price'] === 0
+    && SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel)['data_limit'] === $current['data_limit'], 'Pending reservation does not change the live subscription');
+check(ReservationExecution::reservationProcessRow($pdo, $provider, $job, $due + 1)['outcome'] === 'applied', 'Cron applies the reservation once the condition is met');
+$job = ReservationOrders::reservationByPaymentRef($pdo, 'web-admin:' . $queued['token']);
+check(ReservationExecution::reservationProcessRow($pdo, $provider, $job, $due + 1)['outcome'] === 'skipped', 'Cron never applies a completed reservation again');
+$history = SubscriptionsPage::detailsHistory($pdo, 'Exact-Order');
+check(count($history['reservations']) === 1 && $history['reservations'][0]['status'] === 'applied'
+    && str_contains($history['reservations'][0]['fulfillment'], 'تمدید در آینده')
+    && !str_contains(json_encode($history), 'test-only-secret'), 'Successful reservation and reason stay in history without the private link');
+$invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
+$current = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
+check($current['data_limit'] === 6 * 1024 ** 3 && (int) $pdo->query("SELECT Balance FROM user WHERE id = '100'")->fetchColumn() === 9000,
+    'The reservation applies quota once and leaves the wallet balance intact');
+
+$queued = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'reserve', '1', 'cancellation', $options);
+check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $queued)['success']), 'A completed reservation frees the queue slot');
+$job = ReservationOrders::reservationByPaymentRef($pdo, 'web-admin:' . $queued['token']);
+check(isset(SubscriptionActions::cancelReservation($pdo, 'other-46', (int) $job['id'], '1')['error']), 'Cannot cancel against another invoice');
+check(isset(SubscriptionActions::cancelReservation($pdo, 'Exact-Order', (int) $job['id'], '7')['success']), 'A reservation can be cancelled before processing');
+check(ReservationExecution::reservationProcessRow($pdo, $provider, $job, $due + 1)['outcome'] === 'skipped', 'A cancelled reservation cannot be claimed');
+$cancelled = ReservationOrders::reservationByPaymentRef($pdo, 'web-admin:' . $queued['token']);
+check($cancelled['status'] === 'cancelled' && str_contains($cancelled['fulfillment'], '"cancelled_by":"7"'), 'Cancellation records the actor');
+
+$queued = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'reserve', '1', 'ownership changes', $options);
+check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $queued)['success']), 'Cancelled reservations free the queue slot');
+$job = ReservationOrders::reservationByPaymentRef($pdo, 'web-admin:' . $queued['token']);
+$pdo->exec("UPDATE invoice SET id_user = '46' WHERE id_invoice = 'Exact-Order'");
+check(ReservationExecution::reservationProcessRow($pdo, $provider, $job, $due + 1)['reason'] === 'subscription_identity_changed',
+    'A scheduled job cannot modify a subscription transferred to another user');
 echo "Web admin subscription search, confirmed operations, and history passed.\n";

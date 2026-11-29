@@ -141,8 +141,10 @@ final class SubscriptionsPage
 
     public static function detailsHistory(PDO $pdo, string $id): array
     {
-        $reservations = self::optionalRows($pdo, 'SELECT id, status, new_limit_gb, time_day FROM queued_renewal
-            WHERE id_invoice = ? AND BINARY id_invoice = ? AND status IN (' . ReservationStore::unresolvedSql() . ') ORDER BY id DESC LIMIT 5', [$id, $id]);
+        $reservations = self::optionalRows($pdo, 'SELECT id, status, new_limit_gb, time_day, trigger_type, conditions, trigger_at, policy,
+            fulfillment, before_state, result_state, updated_at, last_error, attempt_count, stage FROM queued_renewal
+            WHERE id_invoice = ? AND BINARY id_invoice = ? AND (status IN (' . ReservationStore::unresolvedSql() . ")
+            OR payment_ref LIKE 'web-admin:%') ORDER BY id DESC LIMIT 10", [$id, $id]);
         $history = self::optionalRows($pdo, "SELECT op_id, state, before_state, target_state, result_state, finalize_context, finalize_state, updated_at
             FROM renewal_operation WHERE service_key = ? AND BINARY id_invoice = ? AND source = 'admin' ORDER BY id DESC LIMIT 20",
             [ReservationStore::serviceKey($id, '', ''), $id]);

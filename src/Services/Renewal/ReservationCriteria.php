@@ -131,7 +131,7 @@ final class ReservationCriteria
                 return null;
             }
             if ($y < 1700) {
-                if (!function_exists('jalali_to_gregorian')) {
+                if (!function_exists('jalali_to_gregorian') || (function_exists('jcheckdate') && !jcheckdate($mo, $d, $y))) {
                     return null;
                 }
                 $g = jalali_to_gregorian($y, $mo, $d);

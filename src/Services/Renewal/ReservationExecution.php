@@ -5,6 +5,8 @@ namespace Faoxima\Services\Renewal;
 use PDO;
 use Throwable;
 use Exception;
+use Faoxima\Services\Subscriptions\ServiceSearch;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
 
 final class ReservationExecution
 {
@@ -53,7 +55,9 @@ final class ReservationExecution
             }
             if (in_array($name, ['before_state', 'target_state', 'result_state'], true)) {
                 $value = \Faoxima\Payments\Fulfillment\Claims::json($value);
-            } elseif (in_array($name, ['last_error', 'output'], true) && $value !== null) {
+            } elseif ($name === 'last_error' && $value !== null) {
+                $value = RenewalLog::rx_renewal_log_clean($value, 2000);
+            } elseif ($name === 'output' && $value !== null) {
                 $value = \Faoxima\Services\Renewal\ReservationStore::trimError($value);
             }
             $sets[] = $name . ' = ?';
@@ -111,7 +115,7 @@ final class ReservationExecution
         $pdo = $runtimePdo;
         try {
             $stmt = $pdo->prepare("UPDATE queued_renewal SET next_attempt_at = ?, last_error = COALESCE(?, last_error), updated_at = ? WHERE id = ? AND status = ?");
-            $stmt->execute([$nextAt, $error !== null ? \Faoxima\Services\Renewal\ReservationStore::trimError($error) : null, time(), $id, $fromStatus]);
+            $stmt->execute([$nextAt, $error !== null ? RenewalLog::rx_renewal_log_clean($error, 2000) : null, time(), $id, $fromStatus]);
         } catch (Throwable $e) {
             \Faoxima\Payments\Fulfillment\PaymentPolicy::log('RESERVATION_DEFER_FAILED', $e->getMessage(), ['reservation_id' => $id]);
         }
@@ -128,7 +132,7 @@ final class ReservationExecution
         $fields = array_merge([
             'last_error' => $reason,
             'next_attempt_at' => $permanent ? null : $now + (int) ($extra['delay'] ?? \Faoxima\Services\Renewal\ReservationOrders::reservationBackoff($attempts)),
-        ], array_intersect_key($extra, array_flip(['before_state', 'target_state', 'stage'])));
+        ], array_intersect_key($extra, array_flip(['before_state', 'target_state', 'stage', 'active_key_clear'])));
         self::reservationTransition($runtimePdo, (int) $row['id'], $token, $status, $fields);
         if ($permanent && ($extra['status'] ?? '') === 'reconciling') {
             \Faoxima\Payments\Fulfillment\Settlement::alertAdmin('reservation:' . (int) $row['id'],
@@ -262,6 +266,17 @@ final class ReservationExecution
         $panelType = (string) ($panel['type'] ?? '');
         $username = (string) $row['username'];
         $fulfillment = \Faoxima\Payments\Fulfillment\Claims::decode($row['fulfillment'] ?? null) ?? [];
+        $adminWeb = $fulfillment['admin_web'] ?? null;
+        $selectedInvoice = null;
+        if (is_array($adminWeb)) {
+            $selectedInvoice = SubscriptionInvoice::find($runtimePdo, (string) $row['id_user'], $username, (string) $row['id_invoice']);
+            if ($selectedInvoice === null || $selectedInvoice['Service_location'] !== $panel['name_panel']
+                || $panel['code_panel'] !== $row['code_panel'] || $panelType !== ($adminWeb['panel_type'] ?? null)
+                || ($panel['national_net_status'] ?? '') === 'on_national_net'
+                || SubscriptionInvoice::sharesPanelAccount($runtimePdo, $selectedInvoice)) {
+                return self::reservationFail($runtimePdo, $row, $token, 'subscription_identity_changed', true, $now, ['active_key_clear' => $from === 'pending']);
+            }
+        }
         if ($panelType === 'Manualsale') {
             return self::reservationExecuteManual($runtimePdo, $managePanel, $row, $panel, $username, $from, $token, $serviceKey, $now);
         }
@@ -271,6 +286,19 @@ final class ReservationExecution
         }
         if (empty($snapshot['exists'])) {
             return self::reservationFail($runtimePdo, $row, $token, 'service_missing_on_panel', true, $now);
+        }
+        if ($selectedInvoice !== null) {
+            if (($snapshot['username'] ?? '') !== $username) {
+                return self::reservationFail($runtimePdo, $row, $token, 'subscription_identity_changed', true, $now, ['active_key_clear' => $from === 'pending']);
+            }
+            $expectedId = $adminWeb['panel_id'] ?? null;
+            if ($expectedId !== null) {
+                $liveId = ServiceSearch::livePanelUserId($runtimePdo, $selectedInvoice, $snapshot['raw']['panel_user_id'] ?? null);
+                if ($liveId !== $expectedId) {
+                    return self::reservationFail($runtimePdo, $row, $token, $liveId === null ? 'panel_identity_unavailable' : 'subscription_identity_changed',
+                        $liveId !== null, $now, ['status' => $from === 'reconciling' ? 'reconciling' : 'retry', 'active_key_clear' => $liveId !== null && $from === 'pending']);
+                }
+            }
         }
         $storedTarget = \Faoxima\Payments\Fulfillment\Claims::decode($row['target_state'] ?? null);
         $plan = null;
@@ -309,7 +337,8 @@ final class ReservationExecution
                 return ['outcome' => 'waiting', 'reason' => 'not_triggered', 'row' => $row];
             }
             $policy = (string) ($row['policy'] ?? 'reset_all');
-            $plan = \Faoxima\Services\Renewal\ProviderRenewal::renewalPlanForSnapshot($runtimePdo, $snapshot, $panel, $username, $policy, !empty($row['reset_usage']), $row['new_limit_gb'], $row['time_day'], 'reservation', $now);
+            $context = $selectedInvoice === null ? [] : ['expected_invoice' => (string) $selectedInvoice['id_invoice']];
+            $plan = \Faoxima\Services\Renewal\ProviderRenewal::renewalPlanForSnapshot($runtimePdo, $snapshot, $panel, $username, $policy, !empty($row['reset_usage']), $row['new_limit_gb'], $row['time_day'], 'reservation', $now, $context);
             if (empty($plan['ok'])) {
                 $reason = (string) ($plan['reason'] ?? 'plan_refused');
                 if ($reason === 'admin_blocked') {

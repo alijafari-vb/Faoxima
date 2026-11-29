@@ -353,3 +353,54 @@
     .user-subscriptions__head .btn { padding-inline: 6px; font-size: 11px; }
     .user-subscriptions__head .btn svg { width: 12px; height: 12px; }
 }
+
+.subscription-preview__title, .subscription-operation-note, .subscription-preview__policy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.subscription-preview__title { justify-content: space-between; }
+.subscription-operation-note {
+    margin-top: 12px !important;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-size: 12px;
+}
+.subscription-operation-note { align-items: start; flex-wrap: nowrap; }
+.subscription-operation-note svg { width: 15px; height: 15px; flex: none; margin-top: 3px; }
+.subscription-preview__policy { margin: 10px 0; color: var(--text-muted); font-size: 12px; }
+.subscription-preview__policy strong { color: var(--text-main); }
+.subscription-operation-fields:has([data-renewal-field]:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.subscription-operation-fields:has([data-renewal-field]:not([hidden])) .subscription-operation-reason {
+    grid-column: 1 / -1;
+}
+
+.subscription-reservations { display: grid; gap: 9px; padding: 12px; }
+.subscription-reservation {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--sub-line);
+    border-radius: 10px;
+    background: var(--surface-2);
+}
+.subscription-reservation__title, .subscription-reservation__terms { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.subscription-reservation__title { justify-content: space-between; }
+.subscription-reservation__terms { margin: 9px 0 5px; color: var(--text-muted); font-size: 12px; }
+.subscription-reservation__terms bdi { color: var(--text-main); }
+.fx-subscription-admin .subscription-reservation p { margin-top: 6px; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.subscription-reservation__detail { font-size: 12px; color: var(--text-muted); margin-top: 8px; }
+.subscription-reservation__detail summary { cursor: pointer; }
+.subscription-reservation__detail dl { margin-top: 5px; }
+.subscription-reservation__detail form { margin-top: 7px; }
+.subscription-reservation__issue { color: var(--color-warning) !important; }
+
+@media (max-width: 480px) {
+    .subscription-operation-fields:has([data-renewal-field]:not([hidden])) { grid-template-columns: 1fr; }
+    .subscription-comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .subscription-comparison > div:nth-child(3n + 1) { grid-column: 1 / -1; padding: 3px 0 0; background: transparent; }
+}
