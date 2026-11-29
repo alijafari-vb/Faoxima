@@ -65,6 +65,7 @@ if (\Faoxima\Admin\Web\Pages\IndexRequest::handle(
 }
 if (\Faoxima\Admin\Web\Pages\DashboardCharts::handle(
         adminWebPage: $adminWebPage ?? null,
+        installationOwner: $adminnumber ?? null,
         cat: $cat,
         cfg: $cfg,
         items: $items,

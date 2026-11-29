@@ -2,6 +2,10 @@
 
 namespace Faoxima\Admin\Web\Pages;
 
+use Faoxima\Admin\Security\WebAccess;
+use Faoxima\Admin\Web\Support\Csrf;
+use Faoxima\Admin\Web\Support\Icons;
+use Faoxima\Services\Subscriptions\ServiceSearch;
 use PDO;
 
 /**
@@ -13,6 +17,7 @@ final class DashboardCharts
 {
     public static function handle(
         $adminWebPage,
+        $installationOwner,
         &$cat,
         &$cfg,
         &$items,
@@ -51,11 +56,44 @@ final class DashboardCharts
         if (isset($_GET['ajax']) && $_GET['ajax'] === 'search') {
             header('Content-Type: application/json; charset=utf-8');
             header('Cache-Control: no-store');
-            $q = trim((string)($_GET['q'] ?? ''));
+            $admin = Csrf::fx_admin_require_access($pdo);
+            $posted = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+            Csrf::fx_csrf_guard();
+            $raw = $posted ? ($_POST['q'] ?? '') : ($_GET['q'] ?? '');
+            $q = is_string($raw) ? trim($raw) : '';
+            $numeric = ServiceSearch::numericId($q);
+            $private = ServiceSearch::isPrivate($q);
             $qLen = function_exists('mb_strlen') ? mb_strlen($q) : strlen($q);
-            if ($qLen < 2) { echo json_encode(['ok' => true, 'groups' => []], JSON_UNESCAPED_UNICODE); exit; }
+            if (($qLen < 2 && $numeric === null) || strlen($q) > ServiceSearch::MAX_QUERY_LENGTH || ($private && !$posted)) {
+                echo json_encode(['ok' => true, 'groups' => []], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             $like = '%' . strtr($q, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
             $groups = [];
+            if (WebAccess::allowsRole($admin, ['administrator'], $installationOwner)) {
+                try {
+                    $rows = SubscriptionsPage::listing($pdo, '', $q, '', '', 1, 6)['rows'];
+                    $items = [];
+                    foreach ($rows as $row) {
+                        $id = $row['panel_user_id'] ?? ServiceSearch::cachedPanelUserId($row);
+                        $items[] = [
+                            'title' => $row['username'],
+                            'sub' => $row['Service_location'] . ' · ' . ($row['owner_username'] ?: $row['id_user'])
+                                . ($id === null ? '' : ' · شناسه ' . $id),
+                            'url' => 'subscriptions.php?id=' . rawurlencode($row['id_invoice']),
+                        ];
+                    }
+                    if ($items !== []) {
+                        $groups[] = ['type' => 'subscriptions', 'label' => 'اشتراک‌ها', 'icon' => Icons::icon('list'), 'items' => $items];
+                    }
+                } catch (\Throwable $e) {
+                    error_log('[search] subscriptions: ' . $e::class);
+                }
+            }
+            if ($private) {
+                echo json_encode(['ok' => true, 'groups' => $groups], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             try {
                 [$condition, $params] = \Faoxima\Admin\Users\UserSearch::condition($pdo, $q);
                 $st = $pdo->prepare("SELECT id, username, namecustom, number FROM user WHERE $condition ORDER BY (id + 0) DESC LIMIT 8");
@@ -73,7 +111,6 @@ final class DashboardCharts
                 if ($items) $groups[] = ['type' => 'users', 'label' => 'کاربران', 'icon' => \Faoxima\Admin\Web\Support\Icons::icon('users', 'svg-icon'), 'items' => $items];
             } catch (\Throwable $e) { error_log('[search] users: ' . $e->getMessage()); }
             try {
-                $numeric = \Faoxima\Services\Subscriptions\ServiceSearch::numericId($q);
                 $filter = $numeric !== null ? '(id_invoice = ? OR id_user = ?)'
                     : "(id_invoice LIKE ? ESCAPE '!' OR id_user LIKE ? ESCAPE '!' OR username LIKE ? ESCAPE '!' OR name_product LIKE ? ESCAPE '!')";
                 $st = $pdo->prepare("SELECT id_invoice, id_user, username, name_product, price_product FROM invoice WHERE $filter AND name_product != 'سرویس تست' ORDER BY (time_sell + 0) DESC LIMIT 6");

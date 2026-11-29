@@ -386,7 +386,8 @@ if (isset($pdo) && $pdo instanceof PDO) {
 
         <div class="hdr-search" id="hdrSearch">
             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('search', 'svg-icon'); ?>
-            <input type="search" id="hdrSearchInput" placeholder="جستجو در پنل…" aria-label="جستجو" autocomplete="off">
+            <input type="search" id="hdrSearchInput" placeholder="جستجو در پنل…" aria-label="جستجو" autocomplete="off" spellcheck="false"
+                data-search-csrf="<?= htmlspecialchars(\Faoxima\Admin\Web\Support\Csrf::fx_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
             <div class="hdr-search__dd">
                 <div class="hdr-search__quick">
                     <a href="users.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('users', 'svg-icon'); ?><span>کاربران</span></a>
@@ -665,7 +666,11 @@ if (isset($pdo) && $pdo instanceof PDO) {
         }
 
         function doSearch(q) {
-            fetch('index.php?ajax=search&q=' + encodeURIComponent(q), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            fetch('index.php?ajax=search', {
+                method: 'POST', credentials: 'same-origin',
+                body: new URLSearchParams({q: q, _csrf: input.dataset.searchCsrf}),
+                headers: { 'Accept': 'application/json' }
+            })
                 .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
                 .then(function (j) {
                     if (input.value.trim() !== q) return;
@@ -682,9 +687,9 @@ if (isset($pdo) && $pdo instanceof PDO) {
         input.addEventListener('input', function () {
             var q = input.value.trim();
             wrap.classList.add('is-open');
-            if (q.length < 2) { wrap.classList.remove('has-query'); results.innerHTML = ''; return; }
-            wrap.classList.add('has-query');
             if (timer) clearTimeout(timer);
+            if (q.length < 2 && !/^[0-9۰-۹٠-٩]$/.test(q)) { wrap.classList.remove('has-query'); results.innerHTML = ''; return; }
+            wrap.classList.add('has-query');
             timer = setTimeout(function () { doSearch(q); }, 250);
         });
         input.addEventListener('focus', function () { wrap.classList.add('is-open'); });
