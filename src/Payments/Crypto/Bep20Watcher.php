@@ -83,9 +83,15 @@ final class Bep20Watcher
     {
         [$first, $second] = $this->providers;
         $cursor = Bep20::stream($this->pdo, $wallet);
-        if ($cursor === null) {
+        if ($cursor === null || (int) $cursor['block_number'] === 0) {
             $block = $this->agreedBlock($final);
-            $this->pdo->prepare('INSERT INTO fx_bep20_stream (wallet,block_number,block_hash,block_time,checked_at) VALUES (?,?,?,?,?)')
+            $from = max(0, $final - self::MAX_BLOCKS + 1);
+            if ($first->logs($wallet, $from, $final) !== $second->logs($wallet, $from, $final)) {
+                throw new RuntimeException('log_disagreement');
+            }
+            $this->pdo->prepare("INSERT INTO fx_bep20_stream (wallet,block_number,block_hash,block_time,checked_at)
+                VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE block_number=VALUES(block_number), block_hash=VALUES(block_hash),
+                block_time=VALUES(block_time), checked_at=VALUES(checked_at), last_error=''")
                 ->execute([$wallet, $block['number'], $block['hash'], $block['time'], time()]);
             return;
         }
@@ -290,7 +296,9 @@ final class Bep20Watcher
         if (!preg_match('/\A[a-z_]{1,48}\z/', $reason)) {
             $reason = 'watcher_error';
         }
-        $this->pdo->prepare('UPDATE fx_bep20_stream SET last_error=? WHERE wallet=?')->execute([$reason, $wallet]);
+        $this->pdo->prepare('INSERT INTO fx_bep20_stream (wallet,block_number,block_hash,block_time,checked_at,last_error)
+            VALUES (?,0,?,0,0,?) ON DUPLICATE KEY UPDATE last_error=VALUES(last_error)')
+            ->execute([$wallet, '0x' . str_repeat('0', 64), $reason]);
         error_log('[bep20 watcher] ' . $reason);
     }
 }

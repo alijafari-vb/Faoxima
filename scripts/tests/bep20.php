@@ -31,6 +31,7 @@ final class FixtureBep20Rpc
     public int $final = 10;
     public array $headers = [];
     public array $events = [];
+    public bool $rejectLogs = false;
 
     public function checkNetwork(): void
     {
@@ -44,6 +45,9 @@ final class FixtureBep20Rpc
 
     public function logs(string $wallet, int $from, int $to): array
     {
+        if ($this->rejectLogs) {
+            throw new RuntimeException('rpc_response');
+        }
         return array_filter($this->events, static fn (array $event): bool => $event['block'] >= $from && $event['block'] <= $to);
     }
 }
@@ -83,6 +87,11 @@ $second = new FixtureBep20Rpc();
 $first->headers[10] = $second->headers[10] = $now - 10;
 $watch = new Bep20Watcher($pdo, [$first, $second]);
 checkBep20(Bep20::create($pdo, '10', 100000, 100000, '0|0', 'miniapp', null)['error'] === 'bep20-unavailable', 'Fresh install is fail closed');
+$second->rejectLogs = true;
+$watch->run();
+checkBep20(!Bep20::ready(Bep20::stream($pdo, $wallet)) && Bep20::stream($pdo, $wallet)['last_error'] === 'rpc_response',
+    'A node that supports finalized blocks but refuses log queries must not open deposits');
+$second->rejectLogs = false;
 $watch->run();
 checkBep20(Bep20::ready(Bep20::stream($pdo, $wallet)), 'Two agreeing providers establish readiness');
 checkBep20(CheckoutSchema::ensureSchema($pdo), 'Checkout fixture is ready');
