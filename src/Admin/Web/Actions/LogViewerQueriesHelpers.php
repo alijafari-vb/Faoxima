@@ -13,9 +13,9 @@ final class LogViewerQueriesHelpers
     return $t . '|' . (string)($_SESSION['user'] ?? '');
 }
 
-    public static function lv_param_id(): string
+    public static function lv_param_id(array $parameters): string
 {
-    $v = $_REQUEST['id'] ?? '';
+    $v = $parameters['id'] ?? '';
     return is_string($v) ? $v : '';
 }
 

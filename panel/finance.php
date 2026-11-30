@@ -1,175 +1,116 @@
 <?php
 
-require_once __DIR__ . '/../src/bootstrap.php';
+declare(strict_types=1);
 
-if (!defined('FAOXIMA_SKIP_BOTAPI_ROUTER')) {
-    define('FAOXIMA_SKIP_BOTAPI_ROUTER', true);
+use Faoxima\Admin\Web\Pages\FinancePage;
+use Faoxima\Admin\Web\Pages\PanelSettings;
+use Faoxima\Admin\Web\Support\Csrf;
+use Faoxima\Admin\Web\Support\Icons;
+use Faoxima\Admin\Web\Support\PanelAccess;
+use Faoxima\Services\Subscriptions\ServiceSearch;
+
+require_once dirname(__DIR__) . '/src/bootstrap.php';
+Csrf::fx_session_start();
+require_once dirname(__DIR__) . '/config.php';
+require_once __DIR__ . '/lib/ad_boot.php';
+
+$admin = PanelAccess::current();
+$sections = array_filter(PanelSettings::sections(), static fn (array $section): bool => $section[2] === 'payment');
+$selected = is_string($_GET['section'] ?? null) && isset($sections[$_GET['section']]) ? $_GET['section'] : 'cards';
+$section = $sections[$selected];
+$sectionUrl = 'finance.php?section=' . rawurlencode($selected);
+$_SESSION['panel_settings_key'] ??= bin2hex(random_bytes(32));
+$sessionKey = $_SESSION['panel_settings_key'];
+$flashKey = 'panel_finance_flash';
+$flash = $_SESSION[$flashKey] ?? null;
+unset($_SESSION[$flashKey]);
+
+$error = '';
+$cardError = '';
+$cards = [];
+$editing = null;
+$cardParam = $_GET['card'] ?? null;
+$adding = $cardParam === 'new';
+if ($selected === 'cards') {
+    try {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_card'])) {
+            $savedId = FinancePage::saveCard($pdo, $_POST, $admin, $sessionKey);
+            $_SESSION[$flashKey] = ($_POST['card_id'] ?? '') === '' ? 'کارت اضافه شد.' : 'اطلاعات کارت ذخیره شد.';
+            header('Location: ' . $sectionUrl . '&card=' . rawurlencode($savedId), true, 303);
+            exit;
+        }
+    } catch (InvalidArgumentException $exception) {
+        $cardError = $exception->getMessage();
+        http_response_code(422);
+    } catch (Throwable $exception) {
+        error_log('[panel card save] ' . $exception::class . ' ' . $exception->getCode());
+        $cardError = 'ذخیرهٔ کارت ممکن نشد.';
+        http_response_code(503);
+    }
+    try {
+        $cards = FinancePage::cards($pdo);
+        if ($cardParam !== null && !$adding) {
+            $selectedId = ServiceSearch::numericId($cardParam);
+            $editing = $selectedId === null ? null : (array_column($cards, null, 'id')[$selectedId] ?? null);
+            if ($editing === null && $cardError === '') {
+                $cardError = 'کارت انتخاب‌شده پیدا نشد.';
+                http_response_code(404);
+            }
+        }
+    } catch (Throwable $exception) {
+        error_log('[panel card list] ' . $exception::class . ' ' . $exception->getCode());
+        $cardError = 'فهرست کارت‌ها از پایگاه داده خوانده نشد.';
+        http_response_code(503);
+    }
 }
+require __DIR__ . '/lib/settings-submit.php';
 
-
-ini_set('session.cookie_samesite', 'Lax');
-ini_set('session.cookie_httponly', '1');
-\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
-header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-header('Pragma: no-cache');
-header('Expires: 0');
-require_once __DIR__ . '/../config.php';
-if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
-require_once __DIR__ . '/lib/csrf.php';
-
-\Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
-\Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
-
-[$FIN_GROUPS, $paySettings, $textbotRows] = \Faoxima\Admin\Web\Pages\FinancePage::load($pdo);
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['_save'])) {
-    \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
-    header('Location: ' . \Faoxima\Admin\Web\Pages\FinancePage::save($pdo, $_POST, $paySettings, $textbotRows));
-    exit;
-}
-$showEdgeRejected = isset($_GET['edge_rejected']) && (int) $_GET['edge_rejected'] > 0;
-$showSaved = isset($_GET['saved']);
-$savedNum = (int) ($_GET['saved'] ?? 0);
+$navIcons = ['cards' => 'credit-card', 'payments' => 'wallet', 'limits' => 'sliders', 'keys' => 'key', 'extras' => 'circle-info'];
+$all = array_keys($section[3]);
+$fieldGroups = match ($selected) {
+    'cards' => [
+        ['دریافت وجه', ['Cartstatus', 'card_display_mode', 'minbalancecart', 'maxbalancecart'], false],
+        ['ارسال و بررسی رسید', ['Cartstatuspv', 'CartDirect', 'checkpaycartfirst', 'sbv_status'], false],
+        ['تنظیمات تکمیلی کارت‌به‌کارت', ['autoconfirmcart', 'statuscardautoconfirm', 'helpcart', 'chashbackcart'], true],
+    ],
+    'limits' => [['شارژ بر اساس گروه کاربر', array_slice($all, 0, 2), false], ['مبالغ هر درگاه', array_slice($all, 2), true]],
+    default => [['', $all, false]],
+};
+$sheetNote = $selected === 'keys' ? 'فیلدهای خالی کلیدهای فعلی را حفظ می‌کنند.' : '';
+$escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fa" dir="rtl" data-theme="dark">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>تنظیمات مالی | پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
-    <script src="js/money-input.js?v=fx1" defer></script>
-    <script src="js/theme.js?v=dark62" defer>
-
-</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>تنظیمات پرداخت | فاکسیما</title>
+    <link rel="stylesheet" href="css/theme.css?v=workspace1">
+    <link rel="stylesheet" href="css/admin-workspace.css?v=2">
+    <script src="js/theme.js?v=workspace1" defer></script>
 </head>
-<body>
-
-<section id="container">
-    <?php include("header.php"); ?>
-
-    <section id="main-content">
-        <div class="wrapper fx-page-settings">
-
-            <div class="page-head">
-                <div>
-                    <div class="page-head__title">
-                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('money-bill', 'svg-icon svg-lg'); ?>
-                        تنظیمات مالی
-                    </div>
-                    <div class="page-head__sub">شماره کارت، والت ترون، درگاه‌های پرداخت، کش‌بک و حدود مبلغ</div>
-                </div>
-            </div>
-
-            <?php if ($showSaved): ?>
-                <div class="alert <?php echo $savedNum > 0 ? 'alert-success' : 'alert-warning'; ?>">
-                    <?php echo \Faoxima\Admin\Web\Support\Icons::icon($savedNum > 0 ? 'circle-check' : 'circle-exclamation', 'svg-icon'); ?>
-                    <span>
-                        <?php echo $savedNum > 0 ? ($savedNum . ' فیلد ذخیره شد.') : 'هیچ تغییری انجام نشد.'; ?>
-                    </span>
-                </div>
+<body><div id="container">
+<?php require __DIR__ . '/header.php'; ?>
+<main id="main-content"><div class="wrapper aw aw-editor">
+    <header class="aw-page-title">
+        <h1>تنظیمات پرداخت</h1>
+        <a class="btn btn-outline" href="reports.php?tab=wallet"><?= Icons::icon('wallet') ?> گزارش گردش کیف پول</a>
+    </header>
+    <div class="aw-workbench">
+        <nav class="aw-side-tabs" aria-label="تنظیمات پرداخت">
+            <?php foreach ($sections as $key => [$label]): ?>
+                <a href="finance.php?section=<?= $escape($key) ?>"<?= $key === $selected ? ' aria-current="page"' : '' ?>>
+                    <?= Icons::icon($navIcons[$key]) ?><span><?= $escape($label) ?></span>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+        <div class="aw-workbench__body">
+            <?php if ($flash !== null): ?><p class="aw-notice aw-notice--success" role="status"><?= $escape($flash) ?></p><?php endif; ?>
+            <?php if ($error !== ''): ?><p class="aw-notice aw-notice--error" role="alert"><?= $escape($error) ?></p><?php endif; ?>
+            <?php if ($selected === 'cards'): ?>
+                <?php require __DIR__ . '/lib/finance-cards.php'; ?>
             <?php endif; ?>
-
-            <?php if ($showEdgeRejected): ?>
-                <div class="alert alert-danger">
-                    <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-exclamation', 'svg-icon'); ?>
-                    <span><?php echo htmlspecialchars(\Faoxima\Admin\Web\Support\TextbotEdge::fx_textbot_edge_error_message(), ENT_QUOTES, 'UTF-8'); ?></span>
-                </div>
-            <?php endif; ?>
-
-            <form method="POST" action="finance.php" autocomplete="off">
-                <?php echo \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field(); ?>
-                <input type="hidden" name="_save" value="1">
-
-                <div class="setting-grid">
-                    <?php foreach ($FIN_GROUPS as $gKey => $group): ?>
-                        <div class="card">
-                            <div class="card__head">
-                                <div class="card__title">
-                                    <?php echo \Faoxima\Admin\Web\Support\Icons::icon($group['icon'], 'svg-icon svg-md'); ?>
-                                    <span><?php echo htmlspecialchars($group['title'], ENT_QUOTES, 'UTF-8'); ?></span>
-                                </div>
-                            </div>
-                            <?php foreach ($group['fields'] as $f):
-                                $key = $f['name'];
-
-                                if (($f['type'] ?? '') === 'textbot') {
-                                    $cur = $textbotRows[$key] ?? '';
-                                } else {
-                                    $cur = $paySettings[$key] ?? '';
-                                }
-                                $idAttr = 'f_' . htmlspecialchars($key, ENT_QUOTES);
-                            ?>
-                                <div class="setting-row">
-                                    <label for="<?php echo $idAttr; ?>" class="setting-row__label">
-                                        <?php echo htmlspecialchars($f['label'], ENT_QUOTES, 'UTF-8'); ?>
-                                    </label>
-                                    <div class="setting-row__control">
-                                        <?php if ($f['type'] === 'toggle'): ?>
-                                            <label class="switch" title="<?php echo htmlspecialchars($key); ?>">
-                                                <input type="checkbox" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                    <?php echo \Faoxima\Admin\Web\Pages\FinanceRequestHelpers::faoxima_fin_is_on($cur, $f['on'], $f['off']) ? 'checked' : ''; ?>>
-                                                <span class="switch__slot"></span>
-                                            </label>
-                                        <?php elseif ($f['type'] === 'number' && !empty($f['money'])): ?>
-                                            <input type="text" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value="<?php echo htmlspecialchars((string)$cur, ENT_QUOTES); ?>"
-                                                placeholder="<?php echo htmlspecialchars($f['placeholder'] ?? '', ENT_QUOTES); ?>"
-                                                data-money
-                                                style="direction:ltr; text-align:left;">
-                                        <?php elseif ($f['type'] === 'number'): ?>
-                                            <input type="number" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value="<?php echo htmlspecialchars((string)$cur, ENT_QUOTES); ?>"
-                                                placeholder="<?php echo htmlspecialchars($f['placeholder'] ?? '', ENT_QUOTES); ?>"
-                                                style="direction:ltr; text-align:left;">
-                                        <?php elseif ($f['type'] === 'secret'): ?>
-                                            <input type="text" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value=""
-                                                placeholder="<?php echo htmlspecialchars(\Faoxima\Admin\Web\Pages\FinanceRequestHelpers::faoxima_fin_mask_secret($cur) ?: ($f['placeholder'] ?? ''), ENT_QUOTES); ?>"
-                                                style="direction:ltr; text-align:left; min-width: 180px;"
-                                                autocomplete="off">
-                                        <?php elseif ($f['type'] === 'textbot'): ?>
-                                            <input type="text" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value="<?php echo htmlspecialchars((string)$cur, ENT_QUOTES, 'UTF-8'); ?>"
-                                                placeholder="<?php echo htmlspecialchars($f['placeholder'] ?? '', ENT_QUOTES); ?>"
-                                                style="min-width: 220px;"
-                                                title="این مقدار به جدول textbot نوشته می‌شود (برای نمایش به کاربر)">
-                                        <?php else: ?>
-                                            <input type="text" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value="<?php echo htmlspecialchars((string)$cur, ENT_QUOTES); ?>"
-                                                placeholder="<?php echo htmlspecialchars($f['placeholder'] ?? '', ENT_QUOTES); ?>"
-                                                style="direction:ltr; text-align:left; min-width: 180px;">
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-
-                <div class="alert alert-info">
-                    <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-info', 'svg-icon'); ?>
-                    <span>فیلدهای مرچنت/کلید API به‌صورت <code>••••XXXX</code> نمایش داده می‌شوند. برای تغییر، مقدار جدید را تایپ کنید — اگر خالی بماند، تغییری اعمال نمی‌شود.</span>
-                </div>
-
-                <div class="save-bar">
-                    <button type="reset" class="btn btn-outline">
-                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('rotate-left', 'svg-icon svg-sm'); ?>
-                        <span>بازنشانی</span>
-                    </button>
-                    <button type="submit" class="btn btn-primary">
-                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('check', 'svg-icon svg-sm'); ?>
-                        <span>ذخیره تغییرات</span>
-                    </button>
-                </div>
-            </form>
-
-
+            <?php require __DIR__ . '/lib/settings-sheet.php'; ?>
         </div>
-    </section>
-</section>
-
-</body>
-</html>
-
-
+    </div>
+</div></main></div></body></html>

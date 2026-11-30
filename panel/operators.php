@@ -6,7 +6,6 @@ use Faoxima\Admin\Web\Pages\PanelOperators;
 use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\PanelAccess;
-use Faoxima\Admin\Web\Support\PanelConfirmation;
 use Faoxima\Core\Database\SelectCache;
 use Faoxima\Payments\Fulfillment\Store;
 
@@ -24,7 +23,6 @@ unset($_SESSION['panel_operator_flash']);
 $error = '';
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        PanelConfirmation::verify($pdo, $admin, $_POST['confirm_password'] ?? null);
         $changedOwnCredentials = PanelOperators::update($pdo, $_POST, $admin, $owner);
         Store::clearCache(['admin']);
         SelectCache::faoxima_bust_bot_selectcache('admin');
@@ -61,14 +59,13 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>حساب‌های مدیریتی | فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=1">
+    <link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=2">
     <script src="js/theme.js?v=workspace1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <main id="main-content"><div class="wrapper aw">
-    <header class="aw-hero"><div class="aw-hero__identity"><span class="aw-hero__mark"><?= Icons::icon('user-shield') ?></span>
-        <div><h1>حساب‌های مدیریتی</h1><p>نقش‌ها، محدودیت IP و ورود به پنل</p></div></div></header>
+    <header class="aw-page-title"><h1>حساب‌های مدیریتی</h1></header>
     <?php if ($flash !== null): ?><p role="status" class="aw-notice aw-notice--success"><?= $escape($flash) ?></p><?php endif; ?>
     <?php if ($error !== ''): ?><p role="alert" class="aw-notice aw-notice--error"><?= $escape($error) ?></p><?php endif; ?>
     <?php if ($isOwner): $rows[] = ['id_admin' => '', 'username' => '', 'rule' => 'support', 'web_enabled' => 0, 'iplogin' => '']; endif; ?>
@@ -81,8 +78,15 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
         $ipText = is_array($ips) ? implode(', ', array_filter($ips, 'is_string')) : (string) $item['iplogin'];
     ?>
     <details class="aw-card aw-detail"<?= $self ? ' open' : '' ?>>
-        <summary><?= $existing ? '<bdi>' . $escape($item['username'] ?: $item['id_admin']) . '</bdi> · ' . $escape($roleValues[$roleValue] ?? 'مدیر کل') : 'افزودن حساب مدیریتی' ?>
-        <?php if ($existing): ?> · <?= $item['web_enabled'] ? 'ورود وب فعال' : 'ورود وب بسته' ?><?php endif; ?></summary>
+        <summary class="aw-operator-summary">
+            <?php if ($existing): ?>
+                <bdi><?= $escape($item['username'] ?: $item['id_admin']) ?></bdi>
+                <span><?= $escape($roleValues[$roleValue] ?? 'مدیر کل') ?></span>
+                <span class="aw-card-state" data-state="<?= $item['web_enabled'] ? 'active' : 'inactive' ?>">
+                    <?= $item['web_enabled'] ? 'ورود وب فعال' : 'ورود وب بسته' ?>
+                </span>
+            <?php else: ?>افزودن حساب مدیریتی<?php endif; ?>
+        </summary>
         <form class="aw-form" action="operators.php" method="post" autocomplete="off">
             <?= Csrf::fx_csrf_field() ?>
             <div class="aw-field-grid">
@@ -101,7 +105,6 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
                 <?php endif; ?>
             </div>
             <footer>
-                <label class="aw-field">رمز عبور فعلی پنل <input name="confirm_password" type="password" dir="ltr" maxlength="1024" autocomplete="current-password" required></label>
                 <button class="btn btn-primary" type="submit" name="action" value="save"><?= Icons::icon('save') ?> ذخیره</button>
                 <?php if (!$self && $existing && $item['web_enabled']): ?>
                     <button class="btn btn-outline" type="submit" name="action" value="disable"><?= Icons::icon('lock') ?> بستن ورود وب</button>

@@ -2,18 +2,10 @@
 
 namespace Faoxima\Admin\Web\Actions;
 
-/**
- * Handler stage. Inherited by value: $action, $ev, $name.
- * Inherited or exported by reference: none.
- * Returns true to continue the request pipeline, anything else stops it.
- */
 final class LogViewerActions
 {
-    public static function handle(
-        $action,
-        $ev,
-        $name
-    ) {
+    public static function handle(string $action, array $parameters): void
+    {
         switch ($action) {
             case 'list':
                 $files = \Faoxima\Admin\Web\Support\Logviewer::lv_discover();
@@ -44,7 +36,7 @@ final class LogViewerActions
             case 'read':
                 $filt = \Faoxima\Admin\Web\Support\Logviewer::lv_parse_filters($_GET);
                 $limit = \Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_limit();
-                $id = \Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_id();
+                $id = \Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_id($parameters);
                 if ($id === '*') {
                     $res = \Faoxima\Admin\Web\Support\Logviewer::lv_read_merge(\Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_cursors(), $limit, $filt, \Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_source());
                     \Faoxima\Admin\Web\Support\LogviewerApiPage::lv_json(['ok' => true, 'mode' => 'merge'] + $res);
@@ -87,7 +79,7 @@ final class LogViewerActions
             case 'download':
                 $filt = \Faoxima\Admin\Web\Support\Logviewer::lv_parse_filters($_GET);
                 $mode = ($_GET['mode'] ?? 'raw') === 'json' ? 'json' : 'raw';
-                $id = \Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_id();
+                $id = \Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_id($parameters);
                 if ($mode === 'json') {
                     $events = [];
                     if ($id === '*') {
@@ -181,7 +173,7 @@ final class LogViewerActions
                 exit;
 
             case 'delete_file':
-                $id = \Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_id();
+                $id = \Faoxima\Admin\Web\Actions\LogViewerQueriesHelpers::lv_param_id($parameters);
                 $r = \Faoxima\Admin\Web\Support\Logviewer::lv_delete_one($id);
                 $status = $r['status'];
                 $http = 200;
@@ -228,6 +220,5 @@ final class LogViewerActions
                 \Faoxima\Admin\Web\Support\LogviewerApiPage::lv_fail('invalid', 400);
         }
 
-        return 1;
     }
 }

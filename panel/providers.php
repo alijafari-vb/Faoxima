@@ -7,7 +7,6 @@ use Faoxima\Admin\Web\Pages\PanelSettings;
 use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\PanelAccess;
-use Faoxima\Admin\Web\Support\PanelConfirmation;
 use Faoxima\Services\Panels\PanelFeatures;
 use Faoxima\Services\Panels\PanelLimits;
 use Faoxima\Services\Subscriptions\ServiceSearch;
@@ -27,7 +26,6 @@ unset($_SESSION['panel_provider_flash']);
 $error = '';
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        PanelConfirmation::verify($pdo, $admin, $_POST['confirm_password'] ?? null);
         if ($creating) {
             $id = PanelProviders::registerRebecca($pdo, $_POST, $admin);
             $_SESSION['panel_provider_flash'] = 'موقعیت ثبت شد. پس از بررسی تنظیمات، فروش را فعال کنید.';
@@ -61,19 +59,20 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>موقعیت‌ها و پنل‌ها | فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=1">
+    <link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=2">
     <script src="js/theme.js?v=workspace1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <main id="main-content"><div class="wrapper aw">
-    <header class="aw-hero"><div class="aw-hero__identity"><span class="aw-hero__mark"><?= Icons::icon('server') ?></span>
-        <div><h1>موقعیت‌ها و پنل‌ها</h1><p>ظرفیت فروش، قابلیت‌ها، نرخ‌ها و اتصال هر موقعیت</p></div></div>
+    <header class="aw-page-title">
+        <h1>موقعیت‌ها و پنل‌ها</h1>
         <div class="aw-filter__actions">
             <?php if ($panel !== null || $creating): ?><a href="providers.php" class="btn btn-outline">فهرست موقعیت‌ها</a><?php endif; ?>
             <a href="service_health.php" class="btn btn-outline"><?= Icons::icon('chart-bar') ?> سلامت موقعیت‌ها</a>
             <?php if (!$creating): ?><a href="providers.php?add=rebecca" class="btn btn-primary"><?= Icons::icon('plus') ?> افزودن ربکا</a><?php endif; ?>
-        </div></header>
+        </div>
+    </header>
     <?php if ($flash !== null): ?><p role="status" class="aw-notice aw-notice--success"><?= $escape($flash) ?></p><?php endif; ?>
     <?php if ($error !== ''): ?><p role="alert" class="aw-notice aw-notice--error"><?= $escape($error) ?></p><?php endif; ?>
 
@@ -87,7 +86,6 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
                 <label class="aw-field">کلید API <input type="password" name="api_key" dir="ltr" maxlength="500" autocomplete="new-password" required></label>
             </div>
             <footer>
-                <label class="aw-field">رمز عبور فعلی پنل <input type="password" name="confirm_password" dir="ltr" autocomplete="current-password" maxlength="1024" required></label>
                 <button type="submit" class="btn btn-primary"><?= Icons::icon('save') ?> بررسی اتصال و ثبت</button>
             </footer>
         </form>
@@ -142,7 +140,6 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
                 <?php endforeach; ?>
             </div></details>
             <footer>
-                <label class="aw-field">رمز عبور فعلی پنل <input type="password" name="confirm_password" dir="ltr" autocomplete="current-password" maxlength="1024" required></label>
                 <button type="submit" class="btn btn-primary"><?= Icons::icon('save') ?> ذخیرهٔ موقعیت</button>
             </footer>
         </form>

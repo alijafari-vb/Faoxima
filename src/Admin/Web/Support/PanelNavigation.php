@@ -18,19 +18,23 @@ final class PanelNavigation
             ['product.php', 'پلن‌ها و قیمت‌گذاری', 'cart-shopping'], ['category.php', 'دسته‌بندی پلن‌ها', 'folder'],
             ['manual_service.php', 'موجودی فروش دستی', 'cart-check'], ['stock.php', 'انبار شبکهٔ ملی', 'package'],
         ]],
-        ['مالی و گزارش‌ها', 'chart-bar', [
-            ['reports.php', 'گزارش‌ها و تحلیل', 'chart-bar'], ['finance.php', 'گردش کیف پول', 'wallet'],
+        ['مالی و پرداخت', 'wallet', [
+            ['finance.php', 'تنظیمات پرداخت', 'wallet'],
             ['payment.php', 'تراکنش‌ها', 'credit-card'], ['receipts.php', 'رسیدهای پرداخت', 'receipt'],
-            ['forapp.php', 'فوراپ', 'credit-card'], ['activity.php', 'سوابق فعالیت‌ها', 'clock'],
+            ['forapp.php', 'تطبیق فوراپ', 'credit-card'],
+        ]],
+        ['گزارش‌ها', 'chart-bar', [
+            ['reports.php', 'گزارش‌ها و تحلیل', 'chart-bar'], ['activity.php', 'سوابق فعالیت‌ها', 'clock'],
+            ['logviewer.php', 'گزارش خطاها', 'folder'],
         ]],
         ['زیرساخت و امنیت', 'shield-halved', [
             ['providers.php', 'موقعیت‌ها و پنل‌ها', 'server'], ['service_health.php', 'سلامت موقعیت‌ها', 'chart-bar'],
             ['inbound.php', 'اینباندها', 'list'], ['seeting_x_ui.php', 'پیکربندی X-UI', 'sliders'],
-            ['operators.php', 'حساب‌های مدیریتی', 'user-shield'], ['logviewer.php', 'گزارش خطاها', 'folder'],
+            ['operators.php', 'حساب‌های مدیریتی', 'user-shield'],
             ['trust_channel.php', 'کانال اعتماد', 'shield-halved'],
         ]],
-        ['تنظیمات ربات و مینی‌اپ', 'gear', [
-            ['settings.php', 'مرکز تنظیمات', 'gear'], ['shopsettings.php', 'قابلیت‌های فروشگاه', 'cart-shopping'],
+        ['ربات و مینی‌اپ', 'gear', [
+            ['settings.php', 'تنظیمات عمومی', 'gear'], ['shopsettings.php', 'قابلیت‌های فروشگاه', 'cart-shopping'],
             ['textbot.php', 'متن‌های ربات', 'text'], ['keyboard.php', 'کیبورد اصلی', 'keyboard'],
             ['account_layout.php', 'چیدمان حساب', 'wallet'], ['service_keyboard.php', 'دکمه‌های اشتراک', 'palette'],
             ['appearance.php', 'ظاهر مینی‌اپ و ربات', 'sparkles'], ['banner.php', 'بنر شروع', 'image'],

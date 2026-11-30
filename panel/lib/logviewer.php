@@ -1,7 +1,7 @@
 <?php
 
 if (!defined('LV_CHUNK')) {
-    define('LV_CHUNK', 524288);
+    define('LV_CHUNK', 65536);
     define('LV_MAX_CHUNK', 2097152);
     define('LV_PAGE_BUDGET', 6291456);
     define('LV_MERGE_FILE_BUDGET', 1048576);

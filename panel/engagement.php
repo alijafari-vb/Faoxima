@@ -6,7 +6,6 @@ use Faoxima\Admin\Web\Pages\PanelEngagement;
 use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\PanelAccess;
-use Faoxima\Admin\Web\Support\PanelConfirmation;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 
 require_once dirname(__DIR__) . '/src/bootstrap.php';
@@ -34,7 +33,6 @@ $rows = [];
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $admin = PanelAccess::current();
-        PanelConfirmation::verify($pdo, $admin, $_POST['confirm_password'] ?? null);
         PanelEngagement::save($pdo, $section, $_POST, $admin, $key, (string) (ServiceSearch::numericId(explode(':', (string) ($APIKEY ?? ''))[0]) ?? ''));
         $_SESSION['panel_engagement_flash'] = ($_POST['action'] ?? '') === 'remove' ? 'مورد انتخاب‌شده حذف شد.' : 'تغییرات ذخیره شد.';
         header('Location: ' . $link, true, 303);
@@ -69,15 +67,14 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $escape($title) ?> | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
-    <link rel="stylesheet" href="css/admin-workspace.css?v=1">
+    <link rel="stylesheet" href="css/admin-workspace.css?v=2">
     <script src="js/theme.js?v=workspace1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <main id="main-content"><div class="wrapper aw">
-    <header class="aw-hero">
-        <div class="aw-hero__identity"><span class="aw-hero__mark"><?= Icons::icon('users') ?></span>
-            <div><h1>عضویت و پشتیبانی</h1><p>الزام عضویت در کانال‌ها و مسیر رسیدگی به تیکت‌ها</p></div></div>
+    <header class="aw-page-title">
+        <h1>عضویت و پشتیبانی</h1>
         <a class="btn btn-outline" href="tickets.php"><?= Icons::icon('comment-dots') ?> تیکت‌ها</a>
     </header>
     <nav class="aw-tabs" aria-label="تنظیمات عضویت و پشتیبانی">
@@ -116,7 +113,6 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
             <?php endif; ?>
         </div>
         <footer>
-            <label class="aw-field">رمز عبور فعلی پنل <input name="confirm_password" type="password" dir="ltr" maxlength="1024" autocomplete="current-password" required></label>
             <button type="submit" name="action" value="save" class="btn btn-primary"><?= Icons::icon('save') ?> ذخیره</button>
         </footer>
     </form>
@@ -127,8 +123,9 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
                 <input type="hidden" name="id" value="<?= $escape($editing['id']) ?>">
                 <input type="hidden" name="revision" value="<?= $escape(PanelEngagement::revision($editing, $key)) ?>">
                 <p class="aw-note"><?= $isChannel ? 'با حذف این کانال، عضویت در آن دیگر الزامی نیست.' : 'این بخش از تیکت‌های جدید حذف می‌شود. سوابق تیکت‌های قبلی در دسترس می‌ماند.' ?></p>
-                <footer><label class="aw-field">رمز عبور فعلی پنل <input name="confirm_password" type="password" dir="ltr" maxlength="1024" autocomplete="current-password" required></label>
-                    <button class="btn btn-outline" type="submit" name="action" value="remove"><?= Icons::icon('trash') ?> حذف</button></footer>
+                <footer>
+                    <button class="btn btn-outline" type="submit" name="action" value="remove"><?= Icons::icon('trash') ?> حذف</button>
+                </footer>
             </form>
         </details>
     <?php endif; ?>

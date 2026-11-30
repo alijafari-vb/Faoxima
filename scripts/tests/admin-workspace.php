@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use Faoxima\Admin\Reporting\PanelReport;
 use Faoxima\Admin\Security\WebAccess;
+use Faoxima\Admin\Web\Pages\FinancePage;
 use Faoxima\Admin\Web\Pages\PanelEngagement;
 use Faoxima\Admin\Web\Pages\PanelSettings;
+use Faoxima\Admin\Web\Support\Logviewer;
 use Faoxima\Admin\Web\Support\PanelAccess;
 use Faoxima\Admin\Web\Support\PanelNavigation;
 
@@ -109,6 +111,66 @@ check(count(PanelEngagement::rows($pdo, 'departments')) === 2
     && (int) $pdo->query("SELECT COUNT(*) FROM fx_activity WHERE source_table = 'panel_settings'")->fetchColumn() === 2,
     'The added department and its activity record are saved together');
 
+$pdo->exec("CREATE TABLE PaySetting (NamePay VARCHAR(150) PRIMARY KEY, ValuePay TEXT NOT NULL)
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+$pdo->exec("INSERT INTO PaySetting VALUES ('cartstatus', 'oncard'), ('cardnumber','1111111111111111'),
+    ('minbalancecart','25000'), ('maxbalancecart','80000'), ('minbalance','20000'), ('maxbalance','1000000'), ('sbv_status','off')");
+$pdo->exec("CREATE TABLE card_number (id INT AUTO_INCREMENT PRIMARY KEY, cardnumber VARCHAR(25) UNIQUE, namecard VARCHAR(160),
+    is_active TINYINT NOT NULL, is_visible TINYINT NOT NULL, created_at INT NOT NULL) ENGINE=InnoDB");
+$pdo->exec("CREATE TABLE card_whitelist (card_id INT, user_id VARCHAR(40)) ENGINE=InnoDB");
+$pdo->exec("INSERT INTO card_number (cardnumber,namecard,is_active,is_visible,created_at)
+    VALUES ('2222222222222222','Existing bank card',1,1,1)");
+$pdo->exec("INSERT INTO card_whitelist (card_id,user_id) VALUES (1,'102')");
+$cardSection = $sections['cards'];
+$cardValues = PanelSettings::values($pdo, $cardSection);
+check($cardValues['Cartstatus'] === 'oncard' && !array_key_exists('cardnumber', $cardValues),
+    'The card payment switch follows the same key lookup as the runtime and omits the unused single-card setting');
+$cards = FinancePage::cards($pdo);
+check(count($cards) === 1 && $cards[0]['cardnumber'] === '2222222222222222' && (int) $cards[0]['allowed_users'] === 1,
+    'The web panel reads cards and restrictions from the checkout tables');
+$revision = PanelSettings::revision($cardValues, $key);
+rejects(static fn () => PanelSettings::save($pdo, 'cards', $cardSection, ['minbalancecart' => '۹۰۰۰۰'], $revision, $key, $admin),
+    'An inconsistent card limit is rejected');
+rejects(static fn () => PanelSettings::save($pdo, 'cards', $cardSection, ['sbv_status' => 'on'], $revision, $key, $admin),
+    'Forapp activation requires its existing API key');
+check(PanelSettings::save($pdo, 'cards', $cardSection, ['Cartstatus' => 'offcard', 'card_display_mode' => 'direct'], $revision, $key, $admin) === 2
+    && $pdo->query("SELECT ValuePay FROM PaySetting WHERE NamePay='cartstatus'")->fetchColumn() === 'offcard',
+    'Settings update the original PaySetting row and initialize the real card selection option');
+$newInput = ['card_id' => '', 'number' => '۳۳۳۳-۳۳۳۳-۳۳۳۳-۳۳۳۳', 'holder' => 'New bank card', 'active' => '0',
+    'revision' => FinancePage::cardRevision(null, $key)];
+$id = FinancePage::saveCard($pdo, $newInput, $admin, $key);
+$created = array_column(FinancePage::cards($pdo), null, 'id')[$id];
+check($created['cardnumber'] === '3333333333333333' && (int) $created['is_active'] === 0,
+    'A card added in the panel is saved in checkout storage with its requested state');
+rejects(static fn () => FinancePage::saveCard($pdo, $newInput, $admin, $key), 'Duplicate card numbers cannot be created');
+$editCard = ['card_id' => $id, 'number' => '4444444444444444', 'holder' => 'Updated bank name', 'active' => '1',
+    'revision' => FinancePage::cardRevision($created, $key)];
+FinancePage::saveCard($pdo, $editCard, $admin, $key);
+rejects(static fn () => FinancePage::saveCard($pdo, $editCard, $admin, $key), 'A stale card form cannot repeat a write');
+$updated = array_column(FinancePage::cards($pdo), null, 'id')[$id];
+check((int) $updated['is_active'] === 1 && $updated['cardnumber'] === $created['cardnumber']
+    && !$pdo->query("SELECT 1 FROM fx_activity WHERE details LIKE '%3333333333333333%'")->fetchColumn(),
+    'Updating card metadata preserves the payment-card identity and keeps the full number out of the audit');
+
+require_once dirname(__DIR__, 2) . '/panel/lib/logviewer.php';
+$log = str_repeat("x\n", 262144) . "latest one\nlatest two\n";
+$logPath = tempnam(sys_get_temp_dir(), 'faoxima-log-');
+try {
+    file_put_contents($logPath, $log);
+    check(iterator_count(Logviewer::lv_parse_chunk($log, 0, false)) === 262146, 'Dense logs are parsed without buffering all rows');
+    $filters = Logviewer::lv_parse_filters([]);
+    $logs = Logviewer::lv_read_page(['abs' => $logPath, 'rel' => 'logs/test.log'], null, 2, $filters, LV_PAGE_BUDGET);
+    check(array_column($logs['events'], 'msg') === ['latest two', 'latest one'] && $logs['next'] === 524288,
+        'Dense log pagination returns the latest matching events in reverse order');
+    $older = Logviewer::lv_read_page(['abs' => $logPath, 'rel' => 'logs/test.log'], $logs['next'], 1, $filters, LV_PAGE_BUDGET);
+    check($older['events'][0]['msg'] === 'x', 'The next cursor leads to older events without skipping or repeating the boundary');
+    file_put_contents($logPath, '');
+    $empty = Logviewer::lv_read_page(['abs' => $logPath, 'rel' => 'logs/test.log'], $logs['next'], 2, $filters, LV_PAGE_BUDGET);
+    check($empty['events'] === [] && $empty['reset'] === true, 'An emptied or rotated file is handled without a read error');
+} finally {
+    unlink($logPath);
+}
+
 $pdo->exec("CREATE TABLE Payment_report (id INT PRIMARY KEY, \x60time\x60 VARCHAR(60), at_updated VARCHAR(60), id_user VARCHAR(30),
     payment_Status VARCHAR(30), Payment_Method VARCHAR(50), price VARCHAR(30)) ENGINE=InnoDB");
 $pdo->exec("INSERT INTO Payment_report VALUES
@@ -127,4 +189,4 @@ $all = PanelReport::load($pdo, PanelReport::filters($paymentDay));
 check((int) $all['all']['net'] === 65000, 'Administrative wallet credit is excluded from external receipts');
 rejects(static fn () => PanelReport::filters(['period' => 'custom', 'from' => '۱۴۰۴/۱۲/۳۱', 'to' => '۱۴۰۴/۱۲/۳۱']), 'Invalid Jalali dates are rejected');
 
-echo "Admin workspace access, credential revocation, guarded settings, support departments and report totals passed.\n";
+echo "Admin workspace access, credential revocation, guarded settings, support departments, payment cards, dense logs and report totals passed.\n";

@@ -2,20 +2,8 @@
 
 namespace Faoxima\Admin\Web\Support;
 
-use Faoxima\Admin\Security\WebAccess;
-use PDO;
-
 final class Logviewer
 {
-    public static function pageCsrf(PDO $pdo, ?string $username, callable $csrf, callable $ipAllowed): ?string
-    {
-        $admin = $username === null ? false : WebAccess::findByUsername($pdo, $username);
-        if (!$admin || !$ipAllowed($admin['iplogin'] ?? null)) {
-            return null;
-        }
-        return $csrf();
-    }
-
     public static function lv_root(): string
 {
     static $root = null;
@@ -427,84 +415,67 @@ final class Logviewer
     return false;
 }
 
-    public static function lv_parse_chunk(string $buf, int $baseOffset, bool $dropLeading, bool $forceStructured = false): array
-{
-    $len = strlen($buf);
-    $lines = [];
-    $pos = 0;
-    while ($pos < $len) {
-        $nl = strpos($buf, "\n", $pos);
-        if ($nl === false) {
-            $end = $len;
-            $next = $len;
-        } else {
-            $end = $nl;
-            $next = $nl + 1;
-        }
-        $t = substr($buf, $pos, $end - $pos);
-        if ($t !== '' && substr($t, -1) === "\r") {
-            $t = substr($t, 0, -1);
-        }
-        $lines[] = [$baseOffset + $pos, $t, $baseOffset + $next];
-        $pos = $next;
-    }
-    $kinds = [];
-    $jsons = [];
-    $structured = $forceStructured;
-    foreach ($lines as $i => $ln) {
-        $j = null;
-        $k = self::lv_line_kind($ln[1], $j);
-        $kinds[$i] = $k;
-        $jsons[$i] = $j;
-        if ($k === 'json' || $k === 'text') {
-            $structured = true;
-        }
-    }
-    $events = [];
-    $cur = null;
-    $flush = function () use (&$events, &$cur) {
-        if ($cur !== null) {
-            $events[] = $cur;
-            $cur = null;
-        }
-    };
-    foreach ($lines as $i => $ln) {
-        $k = $kinds[$i];
-        if ($k === 'blank') {
-            continue;
-        }
-        if ($k === 'json') {
-            $flush();
-            $events[] = ['o' => $ln[0], 'end' => $ln[2], 'lines' => [$ln[1]], 'json' => $jsons[$i], 'bytes' => strlen($ln[1]), 'cut' => false];
-            continue;
-        }
-        if ($k === 'text') {
-            $flush();
-            $cur = ['o' => $ln[0], 'end' => $ln[2], 'lines' => [$ln[1]], 'json' => null, 'bytes' => strlen($ln[1]), 'cut' => false];
-            continue;
-        }
-        if (!$structured) {
-            $events[] = ['o' => $ln[0], 'end' => $ln[2], 'lines' => [$ln[1]], 'json' => null, 'bytes' => strlen($ln[1]), 'cut' => false];
-            continue;
-        }
-        if ($cur !== null) {
-            if (count($cur['lines']) < LV_EVENT_LINES && $cur['bytes'] < LV_EVENT_BYTES) {
-                $cur['lines'][] = $ln[1];
-                $cur['bytes'] += strlen($ln[1]);
-            } else {
-                $cur['cut'] = true;
+    private static function lv_lines(string $buf, int $baseOffset): \Generator
+    {
+        $length = strlen($buf);
+        for ($offset = 0; $offset < $length; $offset = $next) {
+            $newline = strpos($buf, "\n", $offset);
+            $end = $newline === false ? $length : $newline;
+            $next = $newline === false ? $length : $end + 1;
+            $text = rtrim(substr($buf, $offset, $end - $offset), "\r");
+            if ($text !== '') {
+                yield [$baseOffset + $offset, $text, $baseOffset + $next];
             }
-            $cur['end'] = $ln[2];
-            continue;
         }
-        if ($dropLeading && !$events) {
-            continue;
-        }
-        $events[] = ['o' => $ln[0], 'end' => $ln[2], 'lines' => [$ln[1]], 'json' => null, 'bytes' => strlen($ln[1]), 'cut' => false];
     }
-    $flush();
-    return ['events' => $events, 'structured' => $structured];
-}
+
+    public static function lv_parse_chunk(string $buf, int $baseOffset, bool $dropLeading, bool $structured = false): \Generator
+    {
+        if (!$structured) {
+            foreach (self::lv_lines($buf, $baseOffset) as [, $text]) {
+                $json = null;
+                if (in_array(self::lv_line_kind($text, $json), ['json', 'text'], true)) {
+                    $structured = true;
+                    break;
+                }
+            }
+        }
+
+        $current = null;
+        $hadEvent = false;
+        foreach (self::lv_lines($buf, $baseOffset) as [$offset, $text, $end]) {
+            $json = null;
+            $kind = $structured ? self::lv_line_kind($text, $json) : 'cont';
+            if ($current !== null && $kind === 'cont') {
+                if (count($current['lines']) < LV_EVENT_LINES && $current['bytes'] < LV_EVENT_BYTES) {
+                    $current['lines'][] = $text;
+                    $current['bytes'] += strlen($text);
+                } else {
+                    $current['cut'] = true;
+                }
+                $current['end'] = $end;
+                continue;
+            }
+            if ($current !== null) {
+                yield $current;
+                $hadEvent = true;
+                $current = null;
+            }
+            if ($kind === 'cont' && $structured && $dropLeading && !$hadEvent) {
+                continue;
+            }
+            $event = ['o' => $offset, 'end' => $end, 'lines' => [$text], 'json' => $json, 'bytes' => strlen($text), 'cut' => false];
+            if ($kind === 'text') {
+                $current = $event;
+            } else {
+                yield $event;
+                $hadEvent = true;
+            }
+        }
+        if ($current !== null) {
+            yield $current;
+        }
+    }
 
     public static function lv_split_trace(string $s): array
 {
@@ -620,7 +591,7 @@ final class Logviewer
             $msg = (string)$j['msg'];
         } elseif (isset($j['message']) && is_scalar($j['message'])) {
             $msg = (string)$j['message'];
-        } elseif (isset($j['channel'])) {
+        } elseif (isset($j['channel']) && is_scalar($j['channel'])) {
             $msg = (string)$j['channel'] . (isset($j['step']) && is_scalar($j['step']) ? ' › ' . (string)$j['step'] : '');
         } elseif (isset($j['action']) && is_scalar($j['action'])) {
             $msg = (string)$j['action'];
@@ -745,6 +716,14 @@ final class Logviewer
             $file = substr($file, 0, 400) . '…';
         }
     }
+    if ($ctx !== null) {
+        $ctx = self::lv_redact_value($ctx);
+        $contextJson = json_encode($ctx, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if (is_string($contextJson) && strlen($contextJson) > LV_RAW_CAP) {
+            $ctx = ['excerpt' => self::lv_utf8(substr($contextJson, 0, LV_RAW_CAP)) . '…'];
+        }
+    }
+
     return [
         'k' => $fileId . '|' . $ev['o'] . '|' . dechex(crc32(substr($raw, 0, 200))),
         'f' => $fileId,
@@ -756,7 +735,7 @@ final class Logviewer
         'file' => $file,
         'line' => $line,
         'trace' => $trace,
-        'ctx' => $ctx === null ? null : self::lv_redact_value($ctx),
+        'ctx' => $ctx,
         'raw' => $raw,
         'json' => $ev['json'] !== null,
         'cut' => $ev['cut'],
@@ -810,12 +789,11 @@ final class Logviewer
     public static function lv_read_page(array $f, ?int $before, int $limit, array $filt, int $budget): array
 {
     $abs = $f['abs'];
-    clearstatcache(true, $abs);
-    $size = (int)@filesize($abs);
     $fh = @fopen($abs, 'rb');
     if (!$fh) {
         return ['error' => 'permission'];
     }
+    $size = (int) (fstat($fh)['size'] ?? 0);
     $reset = false;
     if ($before === null || $before > $size) {
         $reset = $before !== null;
@@ -862,51 +840,50 @@ final class Logviewer
                 }
             }
         }
-        $parsed = self::lv_parse_chunk($buf, $off, $start > 0, $forced);
-        $evs = $parsed['events'];
-        if ($start > 0 && !$evs) {
-            if ($chunk < LV_MAX_CHUNK) {
-                $chunk = min($chunk * 2, LV_MAX_CHUNK);
-                continue;
-            }
-            $before = $start;
-            $next = $start > 0 ? $start : null;
-            continue;
-        }
-        $chunk = LV_CHUNK;
-        $stopAt = null;
-        for ($i = count($evs) - 1; $i >= 0; $i--) {
-            $ev = $evs[$i];
+        $first = null;
+        $newest = [];
+        $matches = 0;
+        $remaining = $limit - count($found);
+        foreach (self::lv_parse_chunk($buf, $off, $start > 0, $forced) as $ev) {
+            $first ??= $ev['o'];
             $light = self::lv_light($ev, $fmt);
             if (!self::lv_match_light($light, $filt)) {
                 continue;
             }
-            $built = null;
             if ($hasQ) {
                 $probe = self::lv_redact_string(self::lv_utf8(implode("\n", $ev['lines'])));
                 if (!self::lv_match_text($probe, $filt['q'])) {
                     continue;
                 }
             }
-            $built = self::lv_build_event($ev, $light, $f['rel'], $fmt);
-            $found[] = $built;
-            if (count($found) >= $limit) {
-                $stopAt = $ev['o'];
-                break;
-            }
+            $newest[$matches % $remaining] = [$ev, $light];
+            $matches++;
         }
-        if ($stopAt !== null) {
-            $next = $stopAt > 0 ? $stopAt : null;
-            $before = 0;
+        if ($start > 0 && $first === null) {
+            if ($chunk < LV_MAX_CHUNK) {
+                $chunk = min($chunk * 2, LV_MAX_CHUNK);
+                continue;
+            }
+            $before = $start;
+            $next = $start;
+            continue;
+        }
+        $chunk = LV_CHUNK;
+        for ($i = $matches - 1, $last = max(0, $matches - $remaining); $i >= $last; $i--) {
+            [$ev, $light] = $newest[$i % $remaining];
+            $found[] = self::lv_build_event($ev, $light, $f['rel'], $fmt);
+        }
+        if (count($found) >= $limit) {
+            $stopAt = $found[array_key_last($found)]['o'];
             fclose($fh);
-            return self::lv_page_result($found, $next, $size, $scanned, $scannedFrom, $reset);
+            return self::lv_page_result($found, $stopAt > 0 ? $stopAt : null, $size, $scanned, $scannedFrom, $reset);
         }
         if ($start === 0) {
             $before = 0;
             $next = null;
             break;
         }
-        $first = $evs ? $evs[0]['o'] : $start;
+        $first ??= $start;
         $before = $first;
         $next = $first > 0 ? $first : null;
         if ($first === 0) {
@@ -978,6 +955,11 @@ final class Logviewer
     $all = [];
     $fetched = [];
     $t0 = microtime(true);
+    $newestFirst = static function (array $a, array $b): int {
+        $aTime = $a['tse'] ?? $a['mt'];
+        $bTime = $b['tse'] ?? $b['mt'];
+        return ($bTime <=> $aTime) ?: ($b['o'] <=> $a['o']);
+    };
     foreach ($active as $e) {
         $key = $e['key'];
         $cur = $e['cur'];
@@ -995,23 +977,17 @@ final class Logviewer
             $next[$key] = 0;
             continue;
         }
-        $fetched[$key] = $res;
+        $fetched[$key] = ['next' => $res['next'], 'size' => $res['size'], 'count' => count($res['events'])];
         $next[$key] = $res['next'] === null ? 0 : $res['next'];
         foreach ($res['events'] as $ev) {
             $ev['mt'] = $e['mtime'];
             $ev['ck'] = $key;
             $all[] = $ev;
         }
+        usort($all, $newestFirst);
+        $all = array_slice($all, 0, $limit);
     }
-    usort($all, function ($a, $b) {
-        $ka = $a['tse'] !== null ? $a['tse'] : $a['mt'];
-        $kb = $b['tse'] !== null ? $b['tse'] : $b['mt'];
-        if ($ka === $kb) {
-            return $b['o'] <=> $a['o'];
-        }
-        return $kb <=> $ka;
-    });
-    $slice = array_slice($all, 0, $limit);
+    $slice = $all;
     $returnedMin = [];
     $returnedCount = [];
     foreach ($slice as $ev) {
@@ -1022,11 +998,11 @@ final class Logviewer
         }
     }
     foreach ($fetched as $key => $res) {
-        if ($res['next'] === null && ($returnedCount[$key] ?? 0) === count($res['events'])) {
+        if ($res['next'] === null && ($returnedCount[$key] ?? 0) === $res['count']) {
             $next[$key] = 0;
         } elseif (isset($returnedMin[$key])) {
             $next[$key] = $returnedMin[$key];
-        } elseif ($res['events']) {
+        } elseif ($res['count'] > 0) {
             $next[$key] = array_key_exists($key, $cursors) && $cursors[$key] !== null ? $cursors[$key] : $res['size'];
         }
     }
@@ -1080,12 +1056,12 @@ final class Logviewer
             $skipError++;
             continue;
         }
-        $size = (int)@filesize($abs);
-        $forced = self::lv_probe_structured($fh);
+        $size = (int) (fstat($fh)['size'] ?? 0);
+        $forced = $size > 0 && self::lv_probe_structured($fh);
         $start = max(0, $size - LV_STATS_BYTES);
         $readFrom = $start > 0 ? $start - 1 : 0;
         fseek($fh, $readFrom);
-        $buf = (string)fread($fh, $size - $readFrom);
+        $buf = $size > $readFrom ? (string) fread($fh, $size - $readFrom) : '';
         fclose($fh);
         $off = $readFrom;
         if ($start > 0) {
@@ -1102,10 +1078,9 @@ final class Logviewer
                 $off = $readFrom + $p + 1;
             }
         }
-        $parsed = self::lv_parse_chunk($buf, $off, $start > 0, $forced);
         $fmt = self::lv_fmt_of(basename($e['id']));
         $cnt = ['events' => 0, 'error' => 0, 'critical' => 0, 'warning' => 0, 'notice' => 0, 'info' => 0, 'debug' => 0, 'unknown' => 0];
-        foreach ($parsed['events'] as $ev) {
+        foreach (self::lv_parse_chunk($buf, $off, $start > 0, $forced) as $ev) {
             $l = self::lv_light($ev, $fmt);
             $cnt['events']++;
             $cnt[$l['lv']]++;
@@ -1191,36 +1166,4 @@ final class Logviewer
     return $out;
 }
 
-    public static function lv_client_ip(): string
-{
-    return (string)($_SERVER['REMOTE_ADDR'] ?? '');
-}
-
-    public static function lv_admin_allowed(PDO $pdo, string $username): bool
-{
-    $q = $pdo->prepare('SELECT * FROM admin WHERE username = :u LIMIT 1');
-    $q->execute([':u' => $username]);
-    $row = $q->fetch(PDO::FETCH_ASSOC);
-    if (!$row) {
-        return false;
-    }
-    $raw = $row['iplogin'] ?? null;
-    if ($raw === null || $raw === '') {
-        return true;
-    }
-    $dec = json_decode((string)$raw, true);
-    if (is_array($dec)) {
-        if (in_array('*', $dec, true) || in_array('all', $dec, true) || in_array('unlimited', $dec, true)) {
-            return true;
-        }
-        return in_array(self::lv_client_ip(), $dec, true);
-    }
-    if ($raw === '*' || $raw === 'all' || $raw === 'unlimited') {
-        return true;
-    }
-    if (filter_var($raw, FILTER_VALIDATE_IP)) {
-        return self::lv_client_ip() === $raw;
-    }
-    return false;
-}
 }

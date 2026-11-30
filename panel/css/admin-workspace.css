@@ -70,3 +70,68 @@
     .aw-metric__icon { width: 29px; height: 29px; border-radius: 8px; }
     .aw-metric__icon svg { width: 15px; height: 15px; }
 }
+
+.aw-editor { gap: 20px; }
+.aw-page-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.aw-page-title h1 { font-size: clamp(1.37rem, 3vw, 1.92rem); }
+.aw-workbench { display: grid; grid-template-columns: minmax(174px, 210px) minmax(0, 1fr); align-items: start; gap: clamp(14px, 2.4vw, 27px); }
+.aw-workbench__body { display: grid; gap: 14px; min-width: 0; }
+.aw-side-tabs { display: grid; padding: 6px; gap: 3px; border-radius: 12px; border: 1px solid var(--border-mid); background: var(--surface-1); }
+.aw-side-tabs a { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; color: var(--text-muted); line-height: 1.55; }
+.aw-side-tabs a, .aw-subtabs a, .aw-card-list a { text-decoration: none; }
+.aw-side-tabs a:hover, .aw-subtabs a:hover { color: var(--text-main); background: var(--surface-2); }
+.aw-side-tabs a[aria-current], .aw-subtabs a[aria-current] { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-mid); font-weight: 650; }
+.aw-side-tabs svg { flex: 0 0 17px; }
+.aw-side-tabs a.aw-side-tabs__link { margin-block-start: 4px; border-block-start-color: var(--border-mid); border-start-start-radius: 0; border-start-end-radius: 0; }
+.aw-subtabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.aw-subtabs a { padding: .5em .9em; border: 1px solid var(--border-mid); border-radius: 8px; color: var(--text-muted); }
+.aw-sheet { display: grid; gap: 0; min-width: 0; background: var(--surface-1); border: 1px solid var(--border-mid); border-radius: 13px; overflow: clip; }
+.aw-sheet__head, .aw-sheet__group { padding: clamp(14px, 2.5vw, 24px); }
+.aw-sheet__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; background: var(--surface-2); }
+.aw-sheet__head .btn { flex: none; }
+.aw-sheet.aw-form { overflow: visible; }
+.aw-sheet.aw-form > .aw-sheet__head { position: sticky; inset-block-start: var(--header-h); z-index: 1; border-radius: 12px 12px 0 0; }
+.aw-sheet__head p { margin-block-start: 4px; color: var(--text-muted); font-size: .82rem; }
+.aw-sheet__note { padding: 10px clamp(14px, 2.5vw, 24px); color: var(--text-muted); font-size: .8rem; }
+.aw-sheet__group { min-width: 0; border-block-start: 1px solid var(--border-mid); }
+.aw-sheet__group > h3 { margin-block-end: 12px; }
+.aw-sheet__group > summary { cursor: pointer; color: var(--text-muted); font-weight: 650; }
+.aw-sheet__group[open] > summary { margin-block-end: 14px; }
+.aw-edit-grid, .aw-subfields { display: grid; gap: 14px 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.aw-edit-grid .aw-field > span:first-child { color: var(--text-main); }
+.aw-edit-grid .aw-field :is(input:not([type="checkbox"]), select) { background: var(--surface-1); }
+.aw-sheet fieldset.aw-fieldset { grid-column: 1 / -1; padding: 10px 12px 12px; border: 1px solid var(--border-mid); border-radius: 9px; }
+.aw-fieldset legend { padding-inline: 5px; font-size: .84rem; }
+.aw-toggle { display: flex; justify-content: space-between; align-items: center; gap: 9px; padding: 7px 10px; min-height: 41px; border: 1px solid var(--border-mid); border-radius: 8px; }
+.aw-toggle input[type="checkbox"] { position: relative; appearance: none; flex: 0 0 34px; width: 34px; height: 20px; padding: 0; margin: 0; border: 1px solid var(--border-strong); border-radius: 20px; background: var(--surface-2); cursor: pointer; }
+.aw-toggle input[type="checkbox"]::before { content: ''; position: absolute; inset-block-start: 3px; inset-inline-start: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-muted); }
+.aw-toggle input[type="checkbox"]:checked { background: var(--accent-soft); border-color: var(--accent-ink); }
+.aw-toggle input[type="checkbox"]:checked::before { inset-inline-start: 17px; background: var(--accent-ink); }
+.aw-card-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.aw-card-list a { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px clamp(14px, 2.5vw, 24px); border-block-start: 1px solid var(--border-mid); }
+.aw-card-list a:is(:hover, [aria-current]) { background: var(--accent-soft); }
+.aw-card-list__icon { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; background: var(--accent-soft); color: var(--accent-ink); border-radius: 9px; }
+.aw-card-list__identity { display: grid; gap: 3px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.aw-card-list__identity bdi { color: var(--text-muted); text-align: start; justify-self: start; font-size: .79rem; letter-spacing: .07em; font-variant-numeric: tabular-nums; }
+.aw-card-state { font-size: .73rem; padding: 3px 8px; color: var(--text-muted); background: var(--surface-2); border: 1px solid var(--border-mid); border-radius: 16px; }
+.aw-card-state[data-state="active"] { color: var(--color-success, var(--text-main)); }
+.aw-card-state[data-state="limited"] { color: var(--color-warning, var(--text-main)); }
+.aw-payment-cards > :is(.aw-note, .aw-notice) { margin: 12px clamp(14px, 2.5vw, 24px); }
+.aw-card-number { direction: ltr; text-align: left; min-height: 40px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border-mid); border-radius: 8px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.aw-operator-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aw-operator-summary::before { content: '›'; color: var(--text-muted); font-size: 1.15em; line-height: 1; }
+.aw-detail[open] > .aw-operator-summary::before { transform: rotate(90deg); }
+.aw-operator-summary .aw-card-state { margin-inline-start: auto; }
+.aw-payment-cards #card-editor { scroll-margin-block-start: calc(var(--header-h) + 18px); }
+
+@media (max-width: 760px) {
+    .aw-workbench { grid-template-columns: minmax(0, 1fr); }
+    .aw-side-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+    .aw-side-tabs a { flex: none; white-space: nowrap; }
+    .aw-side-tabs a.aw-side-tabs__link { margin-block-start: 0; margin-inline-start: 4px; border-block-start-color: transparent; border-inline-start-color: var(--border-mid); border-radius: 8px; }
+}
+@media (max-width: 510px) {
+    .aw-edit-grid, .aw-subfields { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .aw-card-list a { gap: 8px; }
+    .aw-card-state { max-width: 102px; text-align: center; }
+}

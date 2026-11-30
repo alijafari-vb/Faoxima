@@ -17,24 +17,7 @@ if (!@include_once __DIR__ . '/lib/ad_boot.php') {
 }
 require_once __DIR__ . '/lib/csrf.php';
 
-$sessionUser = $_SESSION['user'] ?? null;
-$lvCsrf = \Faoxima\Admin\Web\Support\Logviewer::pageCsrf(
-    $pdo,
-    is_scalar($sessionUser) ? (string) $sessionUser : null,
-    [\Faoxima\Admin\Web\Support\Csrf::class, 'fx_csrf_token'],
-    static function ($ip): bool {
-        if (\Faoxima\Admin\Web\Support\Csrf::fx_admin_ip_allowed($ip)) {
-            return true;
-        }
-        session_unset();
-        session_destroy();
-        return false;
-    },
-);
-if ($lvCsrf === null) {
-    header('Location: login.php');
-    exit;
-}
+$lvCsrf = \Faoxima\Admin\Web\Support\Csrf::fx_csrf_token();
 header('Cache-Control: no-store');
 ?>
 <!DOCTYPE html>
@@ -43,19 +26,12 @@ header('Cache-Control: no-store');
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="robots" content="noindex,nofollow">
-    <title>مشاهده ارور‌ها | پنل فاکسیما</title>
+    <title>گزارش خطاها | پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
     <link rel="stylesheet" href="css/logviewer.css?v=lv1">
-    <style>
-        #lv .lv-stat,
-        #lv .lv-toolbar,
-        #lv .lv-state {
-            background: radial-gradient(ellipse at 0% 0%, var(--accent-soft), transparent 65%), var(--surface-1);
-        }
-    </style>
     <script src="js/theme.js?v=dark62" defer></script>
-    <script src="js/logviewer.js?v=lv1" defer></script>
+    <script src="js/logviewer.js?v=lv2" defer></script>
 </head>
 <body>
 <section id="container">
@@ -66,15 +42,9 @@ header('Cache-Control: no-store');
                 <div>
                     <div class="page-head__title">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-exclamation', 'svg-icon svg-lg'); ?>
-                        مشاهده ارور‌ها
+                        گزارش خطاها
                     </div>
-                    <div class="page-head__sub">بررسی و مدیریت لاگ‌ها و خطاهای برنامه بدون نیاز به ورود به هاست</div>
-                </div>
-                <div class="lv-head-actions">
-                    <a class="btn btn-outline btn-sm" href="settings.php">
-                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('chevron-right', 'svg-icon svg-sm'); ?>
-                        <span>بازگشت به تنظیمات</span>
-                    </a>
+                    <div class="page-head__sub">جست‌وجو در خطاها و رویدادهای ثبت‌شدهٔ برنامه</div>
                 </div>
             </div>
 
