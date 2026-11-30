@@ -7,7 +7,7 @@ $adminWebPage = 'tickets.php';
 date_default_timezone_set('Asia/Tehran');
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
 require_once __DIR__ . '/lib/search_filter.php';
@@ -254,7 +254,7 @@ unset($adminWebPage);
 
             <?php echo \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_ui('tickets.php', $tkStatusOptions, $tkStatus, array_merge(['q' => $tkQ !== '' ? $tkQ : null], $tkDateKeep)); ?>
 
-            <?php $fxFd = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_parts('tickets.php', $tkFilterParams, $tkFilterActive ? (int)$tkPg['total'] : 0, $tkFilterCriteria); ?>
+            <?php $fxFd = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_parts('tickets.php', $tkFilterParams, $__hdr_can_manage_subscriptions && $tkFilterActive ? (int)$tkPg['total'] : 0, $tkFilterCriteria); ?>
             <?php echo \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_ui('tickets.php', '', ['q' => $tkQ !== '' ? $tkQ : null, 'status' => $tkStatus !== '' ? $tkStatus : null], '', $fxFd['button'], $fxFd['form'], true); ?>
             </details>
 
@@ -267,7 +267,7 @@ unset($adminWebPage);
                     <table id="ticketsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th data-no-sort="1"><input type="checkbox" id="tk-select-all"></th>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th data-no-sort="1"><input type="checkbox" id="tk-select-all"></th><?php endif; ?>
                                 <th>کد پیگیری</th>
                                 <th>کاربر</th>
                                 <th>دپارتمان</th>
@@ -282,7 +282,7 @@ unset($adminWebPage);
                         <?php foreach ($tickets as $tt):
                             [$slabel, $sclass] = \Faoxima\Admin\Web\Pages\TicketsRequestHelpers::tk_status_badge((string)$tt['status']); ?>
                             <tr data-detail-row data-detail-title="تیکت <?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?>">
-                                <td><input type="checkbox" class="tk-row-check" value="<?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?>"></td>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><td><input type="checkbox" class="tk-row-check" value="<?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?>"></td><?php endif; ?>
                                 <td data-label="کد پیگیری" style="direction:ltr; text-align:right;" data-summary="1"><bdi class="invoice-reference"><?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?></bdi></td>
                                 <td data-label="کاربر">
                                     <a href="user.php?id=<?php echo urlencode((string)$tt['iduser']); ?>" class="text-link" style="direction:ltr; display:inline-block;"><?php echo htmlspecialchars((string)$tt['iduser'], ENT_QUOTES, 'UTF-8'); ?></a>
@@ -295,12 +295,12 @@ unset($adminWebPage);
                                 <td data-label="پیام‌ها"><?php echo (int)$tt['cnt']; ?></td>
                                 <td data-label="عملیات" class="cell-actions">
                                     <a href="tickets.php?t=<?php echo urlencode((string)$tt['Tracking']); ?>" class="btn btn-sm btn-soft-purple"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('message', 'svg-icon'); ?> مشاهده</a>
-                                    <form method="POST" style="display:inline" onsubmit="return confirm('کل این تیکت حذف شود؟');">
+                                    <?php if ($__hdr_can_manage_subscriptions): ?><form method="POST" style="display:inline" onsubmit="return confirm('کل این تیکت حذف شود؟');">
                                         <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars($_csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="_action" value="delete">
                                         <input type="hidden" name="t" value="<?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?>">
                                         <button type="submit" class="btn btn-sm btn-soft-danger"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('trash', 'svg-icon'); ?></button>
-                                    </form>
+                                    </form><?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -526,12 +526,12 @@ unset($adminWebPage);
                                 <button type="submit" class="btn btn-soft-warning btn-sm"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('ban', 'svg-icon'); ?> بستن تیکت</button>
                             </form>
                         <?php endif; ?>
-                        <form method="POST" action="tickets.php" onsubmit="return confirm('کل این تیکت حذف شود؟ این کار قابل بازگشت نیست.');">
+                        <?php if ($__hdr_can_manage_subscriptions): ?><form method="POST" action="tickets.php" onsubmit="return confirm('کل این تیکت حذف شود؟ این کار قابل بازگشت نیست.');">
                             <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars($_csrf, ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="_action" value="delete">
                             <input type="hidden" name="t" value="<?php echo htmlspecialchars($viewT, ENT_QUOTES, 'UTF-8'); ?>">
                             <button type="submit" class="btn btn-soft-danger btn-sm tk-btn-delete"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('trash', 'svg-icon'); ?> حذف کامل تیکت</button>
-                        </form>
+                        </form><?php endif; ?>
                     </div>
                 </div>
             </div>

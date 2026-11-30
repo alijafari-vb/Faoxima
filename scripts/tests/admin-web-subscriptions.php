@@ -64,16 +64,20 @@ $pdo = new PDO(
     getenv('FAOXIMA_TEST_DB_PASSWORD') ?: '',
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]
 );
-$pdo->exec("CREATE TEMPORARY TABLE setting (panel_curl_timeout INT, redis_enabled VARCHAR(10))");
+if ($pdo->query('SHOW TABLES')->fetchColumn() !== false) {
+    throw new RuntimeException('Run this test against a fresh, empty database.');
+}
+
+$pdo->exec("CREATE TABLE setting (panel_curl_timeout INT, redis_enabled VARCHAR(10))");
 $pdo->exec("INSERT INTO setting VALUES (5, 'off')");
-$pdo->exec("CREATE TEMPORARY TABLE textbot (id_text VARCHAR(100), text TEXT)");
-$pdo->exec("CREATE TEMPORARY TABLE marzban_panel (
+$pdo->exec("CREATE TABLE textbot (id_text VARCHAR(100), text TEXT)");
+$pdo->exec("CREATE TABLE marzban_panel (
     id INT, name_panel VARCHAR(100), code_panel VARCHAR(20), type VARCHAR(30), url_panel VARCHAR(250), api_key VARCHAR(50), subvip VARCHAR(10))");
 $pdo->exec("INSERT INTO marzban_panel VALUES (1, 'main', 'main-p', 'rebecca', 'http://127.0.0.1:43498', 'fixture-key', 'off'),
     (2, 'elsewhere', 'other-p', 'Manualsale', '', '', 'off')");
-$pdo->exec("CREATE TEMPORARY TABLE user (id VARCHAR(40) PRIMARY KEY, username VARCHAR(32), Balance INT)");
+$pdo->exec("CREATE TABLE user (id VARCHAR(40) PRIMARY KEY, username VARCHAR(32), Balance INT)");
 $pdo->exec("INSERT INTO user VALUES ('100', 'real_owner', 9000), ('46', 'other_owner', 0)");
-$pdo->exec("CREATE TEMPORARY TABLE invoice (
+$pdo->exec("CREATE TABLE invoice (
     id_invoice VARCHAR(200) PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(100), Status VARCHAR(40),
     time_sell VARCHAR(30), Service_location VARCHAR(100), name_product VARCHAR(100), price_product VARCHAR(20),
     notifctions TEXT, uuid TEXT, user_info TEXT, invalidated_at INT UNSIGNED NULL) DEFAULT COLLATE=utf8mb4_unicode_ci");
@@ -86,7 +90,7 @@ $insert->execute(['unpaid-order', '100', 'unpaid', 'unpaid', 'main', null, '{}']
 $insert->execute(['newer-depleted', '100', 'depleted', 'removebyuser', 'main', null, '{}']);
 $insert->execute(['exhausted-alias', '100', 'legacy-limited', 'limited', 'main', null, '{}']);
 $pdo->exec("UPDATE invoice SET time_sell = '1990000000' WHERE id_invoice = 'newer-depleted'");
-$pdo->exec("CREATE TEMPORARY TABLE service_other (
+$pdo->exec("CREATE TABLE service_other (
     id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(100), value VARCHAR(1000),
     type VARCHAR(50), time VARCHAR(40), price INT, output TEXT, status VARCHAR(30))");
 
@@ -243,7 +247,7 @@ check(SubscriptionsPage::snapshot($pdo, $provider, SubscriptionsPage::find($pdo,
 
 $pdo->exec('ALTER TABLE setting ADD cron_status TEXT');
 $pdo->exec("UPDATE setting SET cron_status = '{\"volume\":false,\"day\":false,\"remove\":false,\"remove_volume\":false}'");
-$pdo->exec("CREATE TEMPORARY TABLE topicid (report VARCHAR(30), idreport VARCHAR(30))");
+$pdo->exec("CREATE TABLE topicid (report VARCHAR(30), idreport VARCHAR(30))");
 $pdo->exec("INSERT INTO topicid VALUES ('reportcron', 'fixture')");
 $pdo->exec("INSERT INTO textbot VALUES ('text_Purchased_services', 'اشتراک‌های من')");
 $pdo->exec('ALTER TABLE user ADD status_cron INT DEFAULT 0');

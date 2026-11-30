@@ -145,7 +145,9 @@ final class UserRequest
                     $delivery = sendmessage($targetUid, $messagetext, null, 'HTML');
                     \Faoxima\Admin\Activity\ActivityHistory::recordAdminMessage($pdo, $targetUid, $delivery);
                     if (strlen($setting['Channel_Report']) > 0) {
-                        $textmsg = "📌 پیام مدیریت ارسال شد\n\n<blockquote>🪪 ادمین : {$_SESSION['user']}</blockquote>\n<blockquote>👤 گیرنده : {$targetUid}</blockquote>\n<blockquote>متن : {$message}</blockquote>";
+                        $author = htmlspecialchars((string) $_SESSION['user'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                        $body = htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                        $textmsg = "📌 پیام مدیریت ارسال شد\n\n<blockquote>🪪 ادمین : {$author}</blockquote>\n<blockquote>👤 گیرنده : {$targetUid}</blockquote>\n<blockquote>متن : {$body}</blockquote>";
                         telegram('sendmessage', [
                             'chat_id'           => $setting['Channel_Report'],
                             'message_thread_id' => $otherservice,

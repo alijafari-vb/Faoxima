@@ -6,7 +6,7 @@ $adminWebPage = 'service.php';
 // legacy runtime bootstrap (global scope): session settings, config.php, ad_boot.php and library loads
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
 require_once __DIR__ . '/../jdf.php';
@@ -107,7 +107,7 @@ $serviceEscape = static fn ($value): string => htmlspecialchars((string) $value,
 
             <?php echo \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_ui('service.php', $svcTypeOptions, $svcStatus, array_merge(['q' => $svcQ !== '' ? $svcQ : null], $svcDateKeep, $stateFilter), 'status', 'فیلتر بر اساس نوع عملیات'); ?>
 
-            <?php $fxFd = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_parts('service.php', $svcFilterParams, $svcFilterActive ? (int)$pg['total'] : 0, $svcFilterCriteria); ?>
+            <?php $fxFd = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_parts('service.php', $svcFilterParams, $__hdr_can_manage_subscriptions && $svcFilterActive ? (int)$pg['total'] : 0, $svcFilterCriteria); ?>
             <?php echo \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_ui('service.php', '', ['q' => $svcQ !== '' ? $svcQ : null, 'status' => $svcStatus !== '' ? $svcStatus : null] + $stateFilter, '', $fxFd['button'], $fxFd['form'], true); ?>
             </details>
 
@@ -120,7 +120,7 @@ $serviceEscape = static fn ($value): string => htmlspecialchars((string) $value,
                     <table id="servicesTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
                                 <th>شناسه</th>
                                 <th>شناسهٔ تلگرام کاربر</th>
                                 <th>نام اشتراک</th>
@@ -149,7 +149,7 @@ $serviceEscape = static fn ($value): string => htmlspecialchars((string) $value,
                             $price = ($list['price'] == 0) ? 'رایگان' : number_format($list['price']);
                         ?>
                             <tr data-detail-row data-detail-title="عملیات #<?php echo $list['id']; ?>">
-                                <td><?php if (!in_array($list['type'], ['admin_subscription_status', 'change_location', 'transfertouser'], true) && !in_array($list['status'], ['pending', 'review', 'processing'], true)): ?><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label><?php endif; ?></td>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><td><?php if (!in_array($list['type'], ['admin_subscription_status', 'change_location', 'transfertouser'], true) && !in_array($list['status'], ['pending', 'review', 'processing'], true)): ?><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label><?php endif; ?></td><?php endif; ?>
                                 <td data-label="شناسه" data-summary="1"><bdi class="invoice-reference">#<?= $list['type'] === 'change_location' ? \Faoxima\Services\Subscriptions\SubscriptionRelocation::tracking((int) $list['id']) : ($list['type'] === 'transfertouser' ? 'FXT-' . (int) $list['id'] : (int) $list['id']) ?></bdi></td>
                                 <td data-label="شناسهٔ تلگرام کاربر">
                                     <a href="user.php?id=<?php echo $list['id_user']; ?>" class="text-link">
@@ -174,7 +174,7 @@ $serviceEscape = static fn ($value): string => htmlspecialchars((string) $value,
                                     <?php if (in_array($list['type'], ['change_location', 'transfertouser'], true)):
                                         $move = json_decode((string) $list['value'], true);
                                         if (!empty($move['invoice_id'])): ?>
-                                            <br><a class="text-link" href="subscriptions.php?id=<?= rawurlencode($move['invoice_id']) ?>">مشاهدهٔ اشتراک</a>
+                                            <?php if ($__hdr_can_manage_subscriptions): ?><br><a class="text-link" href="subscriptions.php?id=<?= rawurlencode($move['invoice_id']) ?>">مشاهدهٔ اشتراک</a><?php endif; ?>
                                             <?php if (($move['old_panel'] ?? '') !== '' && ($move['new_panel'] ?? '') !== ''): ?>
                                                 <br><small><?= $serviceEscape($move['old_panel']) ?> ← <?= $serviceEscape($move['new_panel']) ?></small>
                                             <?php endif; ?>

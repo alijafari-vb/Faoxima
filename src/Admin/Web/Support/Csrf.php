@@ -77,6 +77,14 @@ final class Csrf
             header('Location: login.php', true, 302);
             exit;
         }
+        $admin = PanelAccess::current();
+        if ($admin !== null) {
+            if ($roles !== null && !WebAccess::allowsRole($admin, $roles, $installationOwner)) {
+                http_response_code(403);
+                exit('دسترسی غیرمجاز');
+            }
+            return $admin;
+        }
         $row = self::fx_admin_find_by_username($pdo, $_SESSION['user']);
         if (!is_array($row) || !$row) {
             session_unset();

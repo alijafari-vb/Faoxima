@@ -33,7 +33,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: mysqli, pdo_mysql, curl, mbstring, intl, gd, zip
+          extensions: &php-test-extensions mysqli, pdo_mysql, curl, mbstring, intl, gd, zip
           coverage: none
       - name: Check project syntax
         run: |
@@ -44,7 +44,7 @@ jobs:
         env:
           MYSQL_PWD: ci-local-password
         shell: bash
-        run: |
+        run: &php-fixture-regressions |
           set -euo pipefail
           export FAOXIMA_TEST_PANEL_STATE="$(mktemp -d)/panel.json"
           php -S 127.0.0.1:43497 scripts/tests/service-search.php >/tmp/faoxima-service.log 2>&1 &
@@ -84,24 +84,28 @@ jobs:
         env:
           MYSQL_ROOT_PASSWORD: ci-local-password
           MYSQL_ROOT_HOST: '%'
-          MYSQL_DATABASE: faoxima_activity
         ports:
           - 3306:3306
         options: >-
           --health-cmd="mysqladmin ping --host=127.0.0.1 --silent"
           --health-interval=5s --health-timeout=3s --health-retries=20
     env:
-      FAOXIMA_ACTIVITY_TEST_DSN: "mysql:host=127.0.0.1;dbname=faoxima_activity;charset=utf8mb4"
       FAOXIMA_TEST_DB_USER: root
       FAOXIMA_TEST_DB_PASSWORD: ci-local-password
+      FAOXIMA_TEST_USER: root
+      FAOXIMA_TEST_PASSWORD: ci-local-password
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mysqli, pdo_mysql, mbstring
+          extensions: *php-test-extensions
           coverage: none
-      - run: php scripts/tests/admin-activity.php
+      - name: Run fixture-backed regressions
+        env:
+          MYSQL_PWD: ci-local-password
+        shell: bash
+        run: *php-fixture-regressions
 
   miniapp:
     runs-on: ubuntu-latest

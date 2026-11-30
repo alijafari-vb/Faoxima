@@ -7,7 +7,7 @@ $adminWebPage = 'banner.php';
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.cookie_samesite', 'Lax');
     ini_set('session.cookie_httponly', '1');
-    session_start();
+    \Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 }
 
 require_once __DIR__ . '/../config.php';

@@ -28,6 +28,12 @@ final class TicketActions
 
         if (isset($_GET['ajax']) && $_GET['ajax'] === 'mark_ticket_seen') {
             header('Content-Type: application/json; charset=utf-8');
+            if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+                header('Allow: POST');
+                http_response_code(405);
+                exit(json_encode(['ok' => false, 'error' => 'method']));
+            }
+            \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
             try {
                 $maxId = (int)$pdo->query("SELECT COALESCE(MAX(id),0) FROM support_message")->fetchColumn();
                 $st = $pdo->prepare("UPDATE admin SET last_ticket_seen = ? WHERE username = ?");
@@ -82,6 +88,7 @@ final class TicketActions
 
         if (isset($_GET['ajax']) && $_GET['ajax'] === 'bulk_delete') {
             header('Content-Type: application/json; charset=utf-8');
+            \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $GLOBALS['adminnumber'] ?? null);
             try {
                 if (!isset($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], (string)($_POST['_csrf'] ?? ''))) {
                     echo json_encode(['ok' => false, 'error' => 'csrf']); exit;

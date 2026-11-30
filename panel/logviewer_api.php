@@ -9,7 +9,7 @@ if (!defined('FAOXIMA_SKIP_BOTAPI_ROUTER')) {
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
 ini_set('display_errors', '0');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 
 
 

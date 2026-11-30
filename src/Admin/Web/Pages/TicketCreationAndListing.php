@@ -171,6 +171,7 @@ final class TicketCreationAndListing
             $tkFilterParams = array_merge(['q' => $tkQ !== '' ? $tkQ : null, 'status' => $tkStatusActive ? $tkStatus : null], $tkDateKeep);
             $tkFilterCriteria = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_criteria($tkStatusActive ? $tkStatusOptions[$tkStatus] : '', $tkDf, $tkQ);
             if (\Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_requested()) {
+                \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $GLOBALS['adminnumber'] ?? null);
                 $fdMatched = 0;
                 $fdDeleted = 0;
                 if ($tkFilterActive) {

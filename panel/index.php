@@ -8,11 +8,6 @@ if (!defined('FAOXIMA_SKIP_BOTAPI_ROUTER')) {
     define('FAOXIMA_SKIP_BOTAPI_ROUTER', true);
 }
 
-
-if (!defined('FAOXIMA_SKIP_BOTAPI_ROUTER')) {
-    define('FAOXIMA_SKIP_BOTAPI_ROUTER', true);
-}
-
 register_shutdown_function(static function () {
     $err = error_get_last();
     if (!$err) return;
@@ -27,14 +22,10 @@ register_shutdown_function(static function () {
         http_response_code(500);
         header('Content-Type: text/html; charset=utf-8');
     }
-    $msg = htmlspecialchars(
-        $err['message'] . ' @ ' . basename((string)$err['file']) . ':' . (int)$err['line'],
-        ENT_QUOTES, 'UTF-8'
-    );
     echo '<!DOCTYPE html><html lang="fa" dir="rtl" data-theme="dark"><meta charset="utf-8">'
        . '<title>خطای سرور</title>'
        . '<body style="font-family:sans-serif;background:#1B1B1D;color:#F4F4F5;padding:32px;">'
-       . '<h2>خطای داخلی سرور</h2><pre style="white-space:pre-wrap">' . $msg . '</pre>'
+       . '<h2>خطای داخلی سرور</h2>'
        . '<p><a style="color:#3b82f6" href="login.php">بازگشت به ورود</a></p>'
        . '</body></html>';
 });
@@ -44,25 +35,20 @@ ini_set('session.cookie_httponly', '1');
 if ((!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {
     ini_set('session.cookie_secure', '1');
 }
-session_start();
-
-if (empty($_SESSION['_session_regenerated'])) {
-    session_regenerate_id(true);
-    $_SESSION['_session_regenerated'] = true;
-}
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
 require_once __DIR__ . '/lib/csrf.php';
 require_once __DIR__ . '/../jdf.php';
 
-if (\Faoxima\Admin\Web\Pages\IndexRequest::handle(
-        pdo: $pdo ?? null,
-        result: $result
-    ) !== true) {
-    unset($adminWebPage);
+$result = \Faoxima\Admin\Web\Support\PanelAccess::current();
+if (!\Faoxima\Admin\Security\WebAccess::allowsRole($result, ['administrator'], $adminnumber ?? null)
+    && !in_array($_GET['ajax'] ?? null, ['chart', 'search'], true)) {
+    require __DIR__ . '/lib/staff_overview.php';
     return;
 }
+
 if (\Faoxima\Admin\Web\Pages\DashboardCharts::handle(
         adminWebPage: $adminWebPage ?? null,
         installationOwner: $adminnumber ?? null,

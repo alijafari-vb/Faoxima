@@ -57,6 +57,27 @@ $subjectLabel = $subscription !== null ? 'اشتراک هنگام اقدام' : 
             </dl>
         </section>
 
+        <?php if ($entry['source_table'] === 'panel_settings'):
+            $saved = json_decode((string) $entry['details'], true)['settings'] ?? [];
+        ?>
+            <?php if (is_array($saved) && $saved !== []): ?>
+                <section class="fx-activity__record-section fx-activity__record-section--changes">
+                    <h3>تغییرات تنظیمات</h3>
+                    <dl>
+                        <?php foreach ($saved as $item): if (!is_array($item) || !is_string($item['label'] ?? null)) continue; ?>
+                            <div class="fx-activity__change"><dt><?= $escapeActivity($item['label']) ?></dt><dd>
+                                <?php if (($item['updated'] ?? false) === true): ?>به‌روزرسانی شد
+                                <?php else: ?>
+                                    <span><small>قبل</small> <bdi><?= $showActivityValue(is_scalar($item['before'] ?? null) ? $item['before'] : null) ?></bdi></span>
+                                    <span><small>بعد</small> <bdi><?= $showActivityValue(is_scalar($item['after'] ?? null) ? $item['after'] : null) ?></bdi></span>
+                                <?php endif; ?>
+                            </dd></div>
+                        <?php endforeach; ?>
+                    </dl>
+                </section>
+            <?php endif; ?>
+        <?php endif; ?>
+
         <?php if ($changes !== [] || $details !== []): ?>
             <section class="fx-activity__record-section fx-activity__record-section--changes" aria-label="تغییرات و مقادیر">
                 <h3>تغییرات و مقادیر</h3>

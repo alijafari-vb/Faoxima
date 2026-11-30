@@ -4,7 +4,7 @@ require_once __DIR__ . '/../src/bootstrap.php';
 
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
 require_once __DIR__ . '/lib/bulk_delete.php';
@@ -22,6 +22,7 @@ if (!(isset($_GET['ajax']) && $_GET['ajax'] === 'fail2ban_check')) {
 $_csrf = \Faoxima\Admin\Web\Support\Csrf::fx_csrf_token();
 
 if (($_GET['ajax'] ?? null) === 'fail2ban_check') {
+    \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(\Faoxima\Admin\Web\Pages\ProductPage::fail2ban($pdo, trim((string) ($_GET['panel'] ?? ''))));
     exit;
@@ -84,8 +85,9 @@ if (is_string($nameProduct)) {
                         <svg class="svg-icon svg-lg" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11.0287 2.53961C11.6327 2.20402 12.3672 2.20402 12.9713 2.5396L20.4856 6.71425C20.8031 6.89062 21 7.22524 21 7.5884V15.8232C21 16.5495 20.6062 17.2188 19.9713 17.5715L12.9713 21.4604C12.3672 21.796 11.6327 21.796 11.0287 21.4604L4.02871 17.5715C3.39378 17.2188 3 16.5495 3 15.8232V7.5884C3 7.22524 3.19689 6.89062 3.51436 6.71425L11.0287 2.53961Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 4.5L16.5 9.5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 12.3281L9 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7L12 12M12 12L21 7M12 12V21.5" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
                         لیست محصولات
                     </div>
-                    <div class="page-head__sub">مدیریت محصولات و پنل‌های مرزبان</div>
+                    <div class="page-head__sub">قیمت، شرایط فروش و گروه‌های خریدار</div>
                 </div>
+                <?php if ($__hdr_can_manage_subscriptions): ?>
                 <div class="chip-row">
                     <button onclick="openModal('modal-add-product')" class="btn btn-primary btn-sm">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('plus', 'svg-icon'); ?> افزودن محصول
@@ -105,6 +107,7 @@ if (is_string($nameProduct)) {
                         </div>
                     </details>
                 </div>
+                <?php endif; ?>
             </div>
 
             <?php echo \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_flash_html(); ?>
@@ -128,7 +131,7 @@ if (is_string($nameProduct)) {
                     <table id="productsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
                                 <th>شناسه</th>
                                 <th>نام پلن</th>
                                 <th>قیمت و عرضه</th>
@@ -136,12 +139,12 @@ if (is_string($nameProduct)) {
                                 <th>زمان (روز)</th>
                                 <th>لوکیشن</th>
                                 <th>دسته‌بندی</th>
-                                <th>عملیات</th>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th>عملیات</th><?php endif; ?>
                             </tr>
                         </thead>
                         <tbody>
                         <?php if ($listinvoice === []): ?>
-                            <tr class="mdt-empty-row"><td colspan="9" class="mdt-empty">محصولی با این مشخصات پیدا نشد.</td></tr>
+                            <tr class="mdt-empty-row"><td colspan="<?= $__hdr_can_manage_subscriptions ? 9 : 7 ?>" class="mdt-empty">محصولی با این مشخصات پیدا نشد.</td></tr>
                         <?php endif; ?>
                         <?php foreach ($listinvoice as $list):
                             $categoryItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['category'] ?? '')))));
@@ -149,7 +152,7 @@ if (is_string($nameProduct)) {
                             $groups = \Faoxima\Orders\Pricing\PlanPrices::audience($list['agent'] ?? null);
                         ?>
                             <tr data-detail-row data-detail-title="<?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?>">
-                                <td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label></td>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label></td><?php endif; ?>
                                 <td data-label="شناسه" data-summary="1"><bdi class="product-id">#<?php echo (int)$list['id']; ?></bdi></td>
                                 <td data-label="نام پلن" data-summary="1"><span class="product-name"><?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?></span></td>
                                 <td data-label="قیمت و عرضه" data-summary="1" class="product-prices-cell">
@@ -185,6 +188,7 @@ if (is_string($nameProduct)) {
                                         echo \Faoxima\Admin\Web\Support\CompactBadges::faoxima_render_compact_badges($categoryBadgesHtml);
                                     ?>
                                 </td>
+                                <?php if ($__hdr_can_manage_subscriptions): ?>
                                 <td data-label="عملیات" class="cell-actions">
                                     <div class="product-actions">
                                         <a href="productedit.php?id=<?php echo $list['id']; ?>" class="btn btn-sm btn-soft-info" title="ویرایش" aria-label="ویرایش محصول">
@@ -214,6 +218,7 @@ if (is_string($nameProduct)) {
                                         </button>
                                     </div>
                                 </td>
+                                <?php endif; ?>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
@@ -233,6 +238,7 @@ if (is_string($nameProduct)) {
 </section>
 
 
+<?php if ($__hdr_can_manage_subscriptions): ?>
 <div id="modal-add-product" class="modal-overlay">
     <div class="modal-box" style="max-width:560px;">
         <div class="modal-head">
@@ -588,5 +594,6 @@ function faoximaDeleteProduct(id) {
     }
   }
 </script>
+<?php endif; ?>
 </body>
 </html>

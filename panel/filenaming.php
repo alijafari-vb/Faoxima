@@ -10,7 +10,7 @@ if (!defined('FAOXIMA_SKIP_BOTAPI_ROUTER')) {
 
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
 require_once __DIR__ . '/lib/csrf.php';
@@ -62,7 +62,7 @@ unset($adminWebPage);
                     <div class="page-head__sub">نام فایل و کپشن سفارشی برای کانفیگ‌هایی که ربات برای کاربران ارسال می‌کند</div>
                 </div>
                 <div class="fn-head-actions">
-                    <a class="btn btn-outline btn-sm" href="miscsettings.php">
+                    <a class="btn btn-outline btn-sm" href="settings.php">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('chevron-right', 'svg-icon svg-sm'); ?>
                         <span>بازگشت به تنظیمات</span>
                     </a>

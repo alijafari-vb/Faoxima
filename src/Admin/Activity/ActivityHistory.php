@@ -42,6 +42,7 @@ final class ActivityHistory
             'terms' => 'تغییر وضعیت پذیرش قوانین', 'ticket' => 'تیکت پشتیبانی', 'referral' => 'معرفی کاربر',
             'reward_points' => 'تغییر امتیاز', 'card_block' => 'مسدودکردن کارت', 'card_unblock' => 'رفع مسدودی کارت',
             'agent_request' => 'درخواست نمایندگی', 'admin_message' => 'پیام مدیر به کاربر', 'admin_role' => 'دسترسی مدیریت',
+            'admin_settings' => 'تغییر تنظیمات مدیریت',
         ]],
     ];
 
@@ -56,6 +57,7 @@ final class ActivityHistory
         'payment_fulfillment' => 'اجرای پرداخت', 'renewal_operation' => 'اجرای تمدید', 'queued_renewal' => 'رزرو تمدید',
         'cancel_service' => 'درخواست بازگشت وجه', 'support_message' => 'پشتیبانی', 'Requestagent' => 'درخواست نمایندگی',
         'Discount' => 'هدیه', 'DiscountSell' => 'تخفیف', 'Giftcodeconsumed' => 'مصرف کد', 'admin' => 'مدیریت دسترسی',
+        'panel_settings' => 'تنظیمات پنل مدیریت',
         'test_account_user_override' => 'سهمیهٔ تست', 'user_card_block' => 'محدودیت کارت', 'affiliate_referral_claims' => 'معرفی کاربر',
     ];
     public const PHASES = ['i' => 'ایجاد', 'u' => 'تغییر یا اقدام', 'd' => 'حذف', 'b' => 'ورود سابقهٔ پیشین'];
@@ -255,6 +257,14 @@ final class ActivityHistory
     public static function recordRotation(PDO $pdo, array $invoice): void
     {
         self::record($pdo, (string) $invoice['id_user'], 'rotate_link', 'done', (string) $invoice['id_invoice']);
+    }
+
+    public static function recordAdminSettings(PDO $pdo, string $actor, string $section, array $changes): void
+    {
+        $statement = $pdo->prepare("INSERT INTO fx_activity
+            (user_id, occurred_at, kind, state, actor_kind, actor_id, channel, source_table, source_id, phase, details)
+            VALUES (?, UNIX_TIMESTAMP(), 'admin_settings', 'done', 'admin', ?, 'web', 'panel_settings', ?, 'u', ?)");
+        $statement->execute([$actor, $actor, $section, json_encode(['settings' => $changes], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
     }
 
     public static function recordAdminMessage(PDO $pdo, string $user, mixed $response): void

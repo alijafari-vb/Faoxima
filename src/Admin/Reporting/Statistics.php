@@ -182,7 +182,7 @@ final class Statistics
     {
         $purchase = self::rx_stats_sales_summary($pdo);
         $totals = [
-            'purchase' => ['count' => $purchase['sales_count'], 'amount' => $purchase['amount']],
+            'purchase' => ['count' => $purchase['count'], 'amount' => $purchase['amount']],
             'extend_user' => ['count' => 0, 'amount' => 0.0],
             'extra_user' => ['count' => 0, 'amount' => 0.0],
             'extra_time_user' => ['count' => 0, 'amount' => 0.0],

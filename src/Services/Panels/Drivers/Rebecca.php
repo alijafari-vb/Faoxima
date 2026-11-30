@@ -144,7 +144,7 @@ final class Rebecca
     ];
 }
 
-    public static function rebeccaTestConnection($baseUrl, $apiKey)
+    public static function rebeccaTestConnection($baseUrl, $apiKey, bool $requireJson = false)
 {
     $apiKey = trim((string) $apiKey);
     $normalizedBaseUrl = self::rebeccaGetBaseUrl($baseUrl);
@@ -166,8 +166,11 @@ final class Rebecca
         'api_key' => $apiKey,
     ];
 
-    $response = self::rebeccaApiRequest($panelConfig, 'GET', '/api/system');
-    $decoded = self::rebeccaDecodeResponse($response);
+    $response = self::rebeccaApiRequest($panelConfig, 'GET', '/api/system', redactUrl: $requireJson, timeout: $requireJson ? 8 : null);
+    $code = (int) ($response['status'] ?? 0);
+    $decoded = $requireJson && ($code < 200 || $code >= 300)
+        ? ['status' => false, 'msg' => 'Unexpected HTTP status']
+        : self::rebeccaDecodeResponse($response, $requireJson);
 
     if ($decoded['status'] === false) {
         $message = $decoded['msg'] ?? 'Unable to connect to Rebecca';

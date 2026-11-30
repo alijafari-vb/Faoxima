@@ -1,0 +1,216 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Faoxima\Admin\Reporting;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use Faoxima\Admin\Activity\ActivityHistory;
+use Faoxima\Services\Subscriptions\ServiceSearch;
+use InvalidArgumentException;
+use PDO;
+
+final class PanelReport
+{
+    public const TABS = [
+        'sales' => 'فروش اشتراک', 'payments' => 'پرداخت‌ها', 'wallet' => 'کیف پول',
+        'users' => 'عضویت کاربران', 'activity' => 'رویدادها',
+    ];
+    public const PRESETS = ['7' => '۷ روز اخیر', '30' => '۳۰ روز اخیر', '90' => '۹۰ روز اخیر', 'custom' => 'بازهٔ دلخواه'];
+    private const SALE_LABELS = [
+        'purchase' => 'خرید اولیه', 'extend_user' => 'تمدید اشتراک', 'extra_user' => 'حجم اضافه',
+        'extra_time_user' => 'زمان اضافه', 'refund' => 'عودت وجه تأییدشده',
+    ];
+    private const ROLES = ['f' => 'مشتری', 'n' => 'نماینده', 'n2' => 'نمایندهٔ پیشرفته'];
+
+    public static function filters(array $input): array
+    {
+        $tab = self::choice($input['tab'] ?? null, self::TABS, 'sales');
+        $preset = self::choice($input['period'] ?? null, self::PRESETS, '30');
+        $zone = new DateTimeZone('Asia/Tehran');
+        $today = new DateTimeImmutable('today', $zone);
+        $start = $preset === 'custom' ? self::day($input['from'] ?? null, $zone) : $today->modify('-' . ((int) $preset - 1) . ' days');
+        $end = $preset === 'custom' ? self::day($input['to'] ?? null, $zone) : $today;
+
+        if ($start === null || $end === null || $start > $end || $end > $today || $start->diff($end)->days > 365) {
+            throw new InvalidArgumentException('یک بازهٔ معتبر تا امروز و حداکثر ۳۶۶ روز انتخاب کنید.');
+        }
+
+        $dimension = $input['dimension'] ?? '';
+        $kind = $input['kind'] ?? '';
+        if (!is_string($dimension) || mb_strlen($dimension) > 250 || !is_string($kind) || mb_strlen($kind) > 200) {
+            throw new InvalidArgumentException('مقدار فیلتر معتبر نیست.');
+        }
+
+        return [
+            'tab' => $tab, 'period' => $preset, 'from' => $start, 'to' => $end,
+            'start' => $start->getTimestamp(), 'end' => $end->modify('+1 day')->getTimestamp(),
+            'dimension' => trim($dimension), 'kind' => trim($kind),
+        ];
+    }
+
+    private static function choice(mixed $value, array $choices, string $fallback): string
+    {
+        return is_string($value) && isset($choices[$value]) ? $value : $fallback;
+    }
+
+    private static function day(mixed $value, DateTimeZone $zone): ?DateTimeImmutable
+    {
+        if (!is_string($value) || !preg_match('/\A([0-9]{4})[-\/]([0-9]{1,2})[-\/]([0-9]{1,2})\z/', ServiceSearch::asciiDigits(trim($value)), $parts)) {
+            return null;
+        }
+        [$year, $month, $day] = array_map('intval', array_slice($parts, 1));
+        if ($year >= 1300 && $year <= 1499 && $month >= 1 && $month <= 12 && $day >= 1 && $day <= 31) {
+            [$gy, $gm, $gd] = jalali_to_gregorian($year, $month, $day);
+            if (gregorian_to_jalali($gy, $gm, $gd) !== [$year, $month, $day]) {
+                return null;
+            }
+            [$year, $month, $day] = [$gy, $gm, $gd];
+        }
+        return $year >= 2000 && checkdate($month, $day, $year)
+            ? new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day), $zone) : null;
+    }
+
+    public static function load(PDO $pdo, array $filter): array
+    {
+        [$source, $labels, $amountLabel, $dimensionLabel] = self::source($pdo, $filter['tab']);
+        $region = 'event_at >= ? AND event_at < ?';
+        $range = [$filter['start'], $filter['end']];
+        $options = self::rows($pdo, "SELECT dimension, COUNT(*) AS quantity FROM ($source) report_events
+            WHERE $region AND dimension IS NOT NULL GROUP BY BINARY dimension, dimension ORDER BY quantity DESC, dimension LIMIT 120", $range);
+        $kinds = self::rows($pdo, "SELECT kind FROM ($source) report_events
+            WHERE $region GROUP BY BINARY kind, kind ORDER BY COUNT(*) DESC, kind LIMIT 60", $range);
+        $kindOptions = $labels;
+        foreach ($kinds as $item) {
+            $kindOptions[$item['kind']] ??= $item['kind'];
+        }
+        $where = $region;
+        $params = $range;
+        foreach (['dimension', 'kind'] as $field) {
+            if ($filter[$field] !== '') {
+                $where .= " AND BINARY $field = ?";
+                $params[] = $filter[$field];
+            }
+        }
+        $kindLabel = match ($filter['tab']) {
+            'sales' => 'نوع فروش', 'payments' => 'وضعیت پرداخت', 'wallet' => 'جهت گردش',
+            'users' => 'نوع حساب', 'activity' => 'نوع انجام‌دهنده',
+        };
+        $all = self::rows($pdo, "SELECT COUNT(*) AS quantity, COUNT(DISTINCT member_id) AS members,
+            COALESCE(SUM(amount),0) AS net, COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END),0) AS incoming,
+            COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END),0) AS outgoing
+            FROM ($source) report_events WHERE $where", $params)[0];
+        $groups = self::rows($pdo, "SELECT kind, COUNT(*) AS quantity, COALESCE(SUM(amount),0) AS amount FROM ($source) report_events
+            WHERE $where GROUP BY BINARY kind, kind ORDER BY quantity DESC, kind LIMIT 60", $params);
+        $details = self::rows($pdo, "SELECT dimension, COUNT(*) AS quantity, COALESCE(SUM(amount),0) AS amount FROM ($source) report_events
+            WHERE $where GROUP BY BINARY dimension, dimension ORDER BY quantity DESC, dimension LIMIT 30", $params);
+        foreach ($groups as &$group) {
+            $group['label'] = $labels[$group['kind']] ?? $group['kind'];
+        }
+        unset($group);
+        $trend = self::rows($pdo, "SELECT DATE(FROM_UNIXTIME(event_at)) AS bucket, COUNT(*) AS quantity,
+            COALESCE(SUM(ABS(amount)),0) AS amount FROM ($source) report_events WHERE $where GROUP BY bucket ORDER BY bucket", $params);
+
+        return compact('all', 'groups', 'details', 'options', 'trend', 'amountLabel', 'dimensionLabel', 'kindLabel', 'kindOptions');
+    }
+
+    public static function downloadCsv(array $filter, array $report): never
+    {
+        $filename = 'faoxima-' . $filter['tab'] . '-' . $filter['from']->format('Y-m-d') . '.csv';
+        $output = fopen('php://output', 'wb');
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        fwrite($output, "\xef\xbb\xbf");
+        fputcsv($output, ['گزارش', 'از تاریخ', 'تا تاریخ', 'عنوان', 'تعداد', 'مبلغ (تومان)'], ',', '"', '');
+        $dates = [$filter['from']->format('Y-m-d'), $filter['to']->format('Y-m-d')];
+        $line = static function (string $section, string $label, mixed $count, mixed $amount) use ($output, $dates): void {
+            if (preg_match('/\A[\p{Z}\x00-\x20]*(?:[=+@-]|[\t\r\n])/u', $label)) {
+                $label = "'" . $label;
+            }
+            fputcsv($output, [$section, ...$dates, $label, $count, $amount], ',', '"', '');
+        };
+        $line(self::TABS[$filter['tab']], 'جمع', $report['all']['quantity'], $report['amountLabel'] === '' ? '' : $report['all']['net']);
+        foreach ([['تفکیک گزارش', 'groups', 'label'], [$report['dimensionLabel'], 'details', 'dimension'],
+            ['روند روزانه (گردش مبلغ)', 'trend', 'bucket']] as [$title, $key, $label]) {
+            foreach ($report[$key] as $entry) {
+                $line($title, $entry[$label] ?? 'ثبت‌نشده', $entry['quantity'], $report['amountLabel'] === '' ? '' : $entry['amount']);
+            }
+        }
+        fclose($output);
+        exit;
+    }
+
+    private static function rows(PDO $pdo, string $sql, array $params): array
+    {
+        $query = $pdo->prepare($sql);
+        $query->execute($params);
+        return $query->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private static function number(string $column): string
+    {
+        return "CASE WHEN $column REGEXP '^-?[0-9]{1,16}([.][0-9]{1,2})?$' THEN CAST($column AS DECIMAL(20,2)) ELSE 0 END";
+    }
+
+    private static function eventTime(string $column): string
+    {
+        return "CASE WHEN $column REGEXP '^[0-9]{9,10}$' THEN CAST($column AS UNSIGNED)
+            WHEN $column REGEXP '^[0-9]{4}[-/][0-9]{2}[-/][0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'
+            THEN UNIX_TIMESTAMP(REPLACE($column, '/', '-')) END";
+    }
+
+    private static function source(PDO $pdo, string $tab): array
+    {
+        if ($tab === 'sales') {
+            $purchase = Statistics::rx_stats_sales_source($pdo);
+            $saleTime = self::eventTime('s.time_sell');
+            $extraTime = self::eventTime('o.time');
+            $refundTime = self::eventTime('r.resolved_at');
+            $invoiceReference = "CASE WHEN JSON_VALID(o.value) THEN JSON_UNQUOTE(JSON_EXTRACT(o.value, '$.invoice_id')) END";
+            $sql = "SELECT $saleTime AS event_at, s.id_user AS member_id, 'purchase' AS kind,
+                    NULLIF(i.Service_location,'') AS dimension, " . self::number('s.price_product') . " AS amount
+                FROM $purchase s LEFT JOIN invoice i ON i.id_invoice = s.id_invoice AND BINARY i.id_invoice = BINARY s.id_invoice
+                UNION ALL
+                SELECT $extraTime, o.id_user, o.type, NULLIF(i.Service_location,''), " . self::number('o.price') . "
+                FROM service_other o LEFT JOIN invoice i ON i.id_invoice = $invoiceReference AND BINARY i.id_invoice = BINARY ($invoiceReference)
+                WHERE (o.type = 'extend_user' AND o.status = 'paid') OR (o.type IN ('extra_user','extra_time_user') AND o.status IN ('done','paid'))
+                UNION ALL
+                SELECT $refundTime, r.id_user, 'refund', NULLIF(i.Service_location,''), -r.refund_amount
+                FROM cancel_service r LEFT JOIN invoice i ON i.id_invoice = r.id_invoice AND BINARY i.id_invoice = BINARY r.id_invoice
+                WHERE r.status = 'accept' AND r.refund_amount IS NOT NULL";
+            return [$sql, self::SALE_LABELS, 'فروش خالص اشتراک', 'موقعیت فعلی اشتراک'];
+        }
+        if ($tab === 'payments') {
+            $paid = Statistics::rx_stats_real_payment_predicate('p');
+            $created = self::eventTime('p.time');
+            $updated = self::eventTime('p.at_updated');
+            return ["SELECT CASE WHEN p.payment_Status = 'paid' THEN COALESCE($updated, $created) ELSE $created END AS event_at,
+                    p.id_user AS member_id, COALESCE(NULLIF(LOWER(p.payment_Status), ''),'unknown') AS kind,
+                    NULLIF(p.Payment_Method,'') AS dimension, CASE WHEN $paid THEN " . self::number('p.price') . " ELSE 0 END AS amount
+                FROM Payment_report p WHERE p.Payment_Method NOT IN ('add balance by admin','low balance by admin')",
+                ['paid' => 'پرداخت‌شده', 'waiting' => 'در انتظار بررسی', 'unpaid' => 'پرداخت‌نشده',
+                    'reject' => 'ردشده', 'processing' => 'در حال پردازش', 'unknown' => 'نامشخص', 'cancelled' => 'لغوشده'],
+                'دریافت ثبت‌شده', 'روش پرداخت'];
+        }
+        if ($tab === 'wallet') {
+            return ["SELECT UNIX_TIMESTAMP(w.created_at) AS event_at, w.id_user AS member_id,
+                w.direction AS kind, NULLIF(w.category,'') AS dimension, CASE WHEN w.direction = 'debit' THEN -w.amount ELSE w.amount END AS amount
+                FROM wallet_ledger w", ['credit' => 'افزایش موجودی', 'debit' => 'کاهش موجودی'], 'تغییر خالص موجودی', 'نوع گردش کیف پول'];
+        }
+        if ($tab === 'users') {
+            return ["SELECT " . self::eventTime('u.register') . " AS event_at, u.id AS member_id,
+                CASE WHEN u.agent IN ('n','n2') THEN u.agent ELSE 'f' END AS kind,
+                CASE WHEN u.agent = 'n' THEN 'نماینده' WHEN u.agent = 'n2' THEN 'نمایندهٔ پیشرفته' ELSE 'مشتری' END AS dimension,
+                0 AS amount FROM user u", self::ROLES, '', 'گروه کاربری فعلی'];
+        }
+        $channels = ActivityHistory::CHANNELS;
+        $channelCases = '';
+        foreach ($channels as $key => $label) {
+            $channelCases .= ' WHEN ' . $pdo->quote($key) . ' THEN ' . $pdo->quote($label);
+        }
+        return ["SELECT occurred_at AS event_at, user_id AS member_id, actor_kind AS kind,
+            CASE channel $channelCases ELSE 'نامشخص' END AS dimension, 0 AS amount FROM fx_activity",
+            ActivityHistory::ACTORS, '', 'مسیر ثبت رویداد'];
+    }
+}

@@ -6,6 +6,7 @@ use Faoxima\Admin\Activity\ActivityActor;
 use Faoxima\Admin\Activity\ActivityContext;
 use Faoxima\Admin\Activity\ActivityHistory;
 use Faoxima\Admin\Activity\ActivitySchema;
+use Faoxima\Services\Fulfillment\Purchase;
 use Faoxima\Services\Renewal\ReservationStore;
 
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
@@ -184,22 +185,47 @@ check(in_array('fx_activity_wallet_ledger_i_v2', $triggerNames, true) && in_arra
     && !in_array('fx_activity_wallet_ledger_i', $triggerNames, true) && !in_array(ActivityContext::LEGACY_TRIGGER, $triggerNames, true),
     'Both old trigger definitions are retired.');
 
-$pdo->exec("INSERT INTO invoice VALUES ('84d4499b', '42', 'mixed-order', 'main', 'unpaid', 'Thirty', '130000',
+$pdo->exec("ALTER TABLE user ADD maxbuyagent VARCHAR(20) NULL");
+$pdo->exec("ALTER TABLE wallet_ledger ADD description VARCHAR(500) NULL");
+$pdo->exec("INSERT INTO user (id, Balance, User_Status, agent, maxbuyagent) VALUES ('46', 10000, 'Active', 'n2', '0')");
+$pdo->exec("INSERT INTO invoice VALUES ('84d4499b', '46', 'mixed-order', 'main', 'unpaid', 'Thirty', '130000',
     UNIX_TIMESTAMP(), '20', 'GB', '30', NULL, 0, NULL, NULL)");
-$pdo->exec("INSERT INTO wallet_ledger (id_user, direction, amount, balance_after, category, id_order, ref_table, ref_id)
-    VALUES ('42','debit',130000,-120000,'purchase','84d4499b','invoice','84d4499b')");
-$debits = $history('42', '84d4499b', ['activity_kind' => 'wallet_entry']);
+ActivityActor::identify($pdo, 'telegram', 'user', '46');
+$fund = static fn (): array => Purchase::fundWalletInvoice(
+    $pdo, ['id' => '46', 'Balance' => 10000, 'agent' => 'n2', 'maxbuyagent' => '0'], '84d4499b', 'main',
+    'mixed-order', 130000, '', 'fixture purchase', 'telegram:fixture', ['delivery' => []]
+);
+check(!empty($fund()['ok']) && $fund()['reason'] === 'invoice_already_claimed',
+    'A credit-backed purchase succeeds with the audit triggers and cannot charge twice.');
+$debits = $history('46', '84d4499b', ['activity_kind' => 'wallet_entry']);
 check($debits['total'] === 1 && (int) $debits['items'][0]['amount'] === -130000
     && (int) json_decode($debits['items'][0]['details'], true)['balance'] === -120000,
     'Mixed-character invoice references and negative reseller balances remain auditable after the upgrade.');
+
+$provider = new class {
+    public function createUser(): array
+    {
+        return ['no_mutation' => true, 'msg' => 'Fixture rejected creation before writing'];
+    }
+};
+$provision = Purchase::provisionFunded($pdo, '46', '84d4499b', $provider, ['name_panel' => 'main', 'type' => 'Manualsale'],
+    ['code_product' => 'fixture'], 'mixed-order', []);
+check(!$provision['uncertain'], 'A confirmed provider rejection permits a refund.');
+$refund = static fn (): string => Purchase::refundWalletInvoice($pdo, '46', '84d4499b', 130000, '', 'fixture refund');
+check($refund() === 'refunded' && $refund() === 'already_refunded', 'A rejected purchase restores the balance once.');
+$refunds = $history('46', '84d4499b', ['activity_kind' => 'wallet_refund']);
+check($refunds['total'] === 1 && (int) $refunds['items'][0]['amount'] === 130000
+    && (int) $pdo->query("SELECT Balance FROM user WHERE id = '46'")->fetchColumn() === 10000,
+    'The refunded purchase restores the recorded starting balance and keeps one refund event.');
+
 $pdo->exec("INSERT INTO service_other (id_user, username, value, type, time, price, status)
-    VALUES ('42','mixed-order','{\"invoice_id\":\"84d4499b\"}','extra_user',UNIX_TIMESTAMP(),'10','done')");
+    VALUES ('46','mixed-order','{\"invoice_id\":\"84d4499b\"}','extra_user',UNIX_TIMESTAMP(),'10','done')");
 $operationId = $pdo->lastInsertId();
 $ledger = $pdo->prepare("INSERT INTO wallet_ledger (id_user, direction, amount, category, ref_table, ref_id)
-    VALUES ('42','debit',10,'service_action','service_other',?)");
+    VALUES ('46','debit',10,'service_action','service_other',?)");
 $ledger->execute([$operationId]);
 $ledger->execute(['84d4499b']);
-check($history('42', '84d4499b', ['activity_kind' => 'wallet_entry'])['total'] === 2,
+check($history('46', '84d4499b', ['activity_kind' => 'wallet_entry'])['total'] === 2,
     'Numeric operation references still resolve, while malformed operation references remain unlinked.');
 
 ActivitySchema::stop($pdo);

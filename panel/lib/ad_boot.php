@@ -9,3 +9,8 @@ if(!method_exists(\Faoxima\Admin\Web\Support\AdRedirect::class, '_ax_domain')){
     require_once __DIR__.'/ad/r.php';
 }
 \Faoxima\Admin\Web\Support\AdBoot::fx_ad_gate();
+\Faoxima\Admin\Web\Support\PanelAccess::protect(
+    ($pdo ?? null) instanceof PDO ? $pdo : null,
+    strtolower(basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''))),
+    $adminnumber ?? null
+);

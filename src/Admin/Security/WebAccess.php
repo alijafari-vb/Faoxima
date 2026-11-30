@@ -59,9 +59,14 @@ final class WebAccess
             return true;
         }
         $entries = is_array($raw) ? $raw : ($decode((string) $raw) ?? [(string) $raw]);
+        $binaryIp = filter_var($currentIp, FILTER_VALIDATE_IP) ? inet_pton($currentIp) : false;
         foreach ($entries as $entry) {
-            $value = trim((string) $entry);
-            if (in_array(strtolower($value), ['*', 'all', 'unlimited'], true) || ($value !== '' && $value === $currentIp)) {
+            if (!is_string($entry)) {
+                continue;
+            }
+            $value = trim($entry);
+            if (in_array(strtolower($value), ['*', 'all', 'unlimited'], true)
+                || ($binaryIp !== false && filter_var($value, FILTER_VALIDATE_IP) && $binaryIp === inet_pton($value))) {
                 return true;
             }
         }

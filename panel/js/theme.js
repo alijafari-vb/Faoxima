@@ -200,9 +200,7 @@
             if (path === href ||
                 (path.indexOf('useredit') !== -1 && href.indexOf('users.php') !== -1) ||
                 (path === 'user.php' && href === 'users.php') ||
-                (path === 'productedit.php' && href === 'product.php') ||
-                (path === 'logviewer.php' && href === 'miscsettings.php') ||
-                (path === 'filenaming.php' && href === 'miscsettings.php')) {
+                (path === 'productedit.php' && href === 'product.php')) {
                 links[j].classList.add('active');
             }
         }
@@ -218,10 +216,11 @@
                 if (!btn) return;
                 btn.addEventListener('click', function (ev) {
                     ev.stopPropagation();
-                    grp.classList.toggle('open');
+                    btn.setAttribute('aria-expanded', String(grp.classList.toggle('open')));
                 });
                 if (grp.querySelector('.sidebar-menu a.active')) {
                     grp.classList.add('open');
+                    btn.setAttribute('aria-expanded', 'true');
                 }
             })(groups[g]);
         }

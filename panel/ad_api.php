@@ -12,7 +12,7 @@ ini_set('display_errors', '0');
 if ((!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {
     ini_set('session.cookie_secure', '1');
 }
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 
 
 

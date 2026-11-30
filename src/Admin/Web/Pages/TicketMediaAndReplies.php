@@ -112,6 +112,7 @@ final class TicketMediaAndReplies
                 exit;
             }
             if ($act === 'delete') {
+                \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $GLOBALS['adminnumber'] ?? null);
                 $idStmt = $pdo->prepare("SELECT id FROM support_message WHERE Tracking = ?");
                 $idStmt->execute([$T]);
                 $ids = array_map(function ($r) { return (int)$r['id']; }, $idStmt->fetchAll(PDO::FETCH_ASSOC));

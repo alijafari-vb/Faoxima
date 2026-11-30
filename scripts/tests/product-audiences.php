@@ -25,14 +25,18 @@ function check(bool $outcome, string $message): void
     }
 }
 
-$pdo->exec("CREATE TEMPORARY TABLE product (id INT PRIMARY KEY AUTO_INCREMENT, name_product VARCHAR(100), code_product VARCHAR(80),
+if ($pdo->query('SHOW TABLES')->fetchColumn() !== false) {
+    throw new RuntimeException('Run this test against a fresh, empty database.');
+}
+
+$pdo->exec("CREATE TABLE product (id INT PRIMARY KEY AUTO_INCREMENT, name_product VARCHAR(100), code_product VARCHAR(80),
     price_product VARCHAR(100), Volume_constraint VARCHAR(50), Service_time VARCHAR(50), Location VARCHAR(200), agent VARCHAR(20),
     data_limit_reset VARCHAR(20), note TEXT, category VARCHAR(100), hide_panel TEXT, one_buy_status VARCHAR(10), ip_limit VARCHAR(10),
     hwid_limit VARCHAR(10), symbolic_limit_enabled VARCHAR(10), symbolic_limit_users VARCHAR(10), position INT DEFAULT 0)");
-$pdo->exec("CREATE TEMPORARY TABLE setting (redis_enabled VARCHAR(20))");
+$pdo->exec("CREATE TABLE setting (redis_enabled VARCHAR(20))");
 $pdo->exec("INSERT INTO setting VALUES ('off')");
-$pdo->exec("CREATE TEMPORARY TABLE category (id INT AUTO_INCREMENT PRIMARY KEY, remark VARCHAR(100), position INT DEFAULT 0)");
-$pdo->exec("CREATE TEMPORARY TABLE marzban_panel (name_panel VARCHAR(100), type VARCHAR(30), shop_features TEXT, status VARCHAR(20), position INT DEFAULT 0)");
+$pdo->exec("CREATE TABLE category (id INT AUTO_INCREMENT PRIMARY KEY, remark VARCHAR(100), position INT DEFAULT 0)");
+$pdo->exec("CREATE TABLE marzban_panel (name_panel VARCHAR(100), type VARCHAR(30), shop_features TEXT, status VARCHAR(20), position INT DEFAULT 0)");
 $pdo->exec("INSERT INTO marzban_panel VALUES ('east', 'rebecca', '{\"showprice\":\"1\"}', 'active', 0)");
 
 $base = ['price_product' => '180000', 'namepanel_csv' => 'east', 'volume_product' => '20', 'time_product' => '45',
