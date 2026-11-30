@@ -9,7 +9,6 @@ use Faoxima\Admin\Web\Support\PanelConfirmation;
 use Faoxima\Core\Cron\Crontab;
 use Faoxima\Core\Database\SelectCache;
 use Faoxima\Payments\Fulfillment\Store;
-use Faoxima\Payments\Crypto\Bep20;
 use Faoxima\Payments\Crypto\ManualCrypto;
 use Faoxima\Payments\Gateways\Credentials;
 use Faoxima\Services\Subscriptions\ServiceSearch;
@@ -154,11 +153,10 @@ final class PanelSettings
             'schedule' => ['یادآوری و پایش', 'آستانه‌های عمومی و کارهای دوره‌ای ربات', 'setting', $routine],
             'cards' => ['کارت‌به‌کارت', 'انتخاب کارت، تأیید رسید و مبلغ واریز', 'payment', $cards],
             'payments' => ['درگاه‌ها', 'روش‌هایی که در پرداخت به کاربر پیشنهاد می‌شوند', 'payment', $gateways],
-            'crypto' => ['واریز مستقیم رمزارز', 'واریز به نشانی دریافت شما و پیگیری پرداخت در شبکه', 'payment', [
+            'crypto' => ['واریز مستقیم رمزارز', 'واریز به نشانی دریافت شما و پیگیری با هش تراکنش', 'payment', [
                 'digistatus' => $switch('نمایش در ربات و مینی‌اپ', 'ondigi', 'offdigi'),
                 'minbalancedigitaltron' => $limit('حداقل مبلغ واریز (تومان)', 0, 1000000000),
                 'maxbalancedigitaltron' => $limit('حداکثر مبلغ واریز (تومان)', 0, 1000000000),
-                'bep20_auto' => $switch('تأیید خودکار تتر روی BEP20'),
             ]],
             'limits' => ['سقف و کف مبلغ', 'حدود شارژ کیف پول بر اساس گروه کاربر و روش پرداخت', 'payment', $limits],
             'keys' => ['کلیدهای اتصال', 'کلیدهای درگاه و سرویس‌های پرداخت', 'payment', $credentials],
@@ -217,7 +215,7 @@ final class PanelSettings
             $result[$keyName] = $stored;
         }
         if ($store === 'payment') {
-            $result += array_intersect_key(['sbv_api_key' => null, 'card_display_mode' => null, 'bep20_auto' => null], $fields);
+            $result += array_intersect_key(['sbv_api_key' => null, 'card_display_mode' => null], $fields);
         }
         if ($store === 'topic' && $result !== []) {
             $result['__report_group'] = $reportGroup;
@@ -285,7 +283,7 @@ final class PanelSettings
                 [$table, $column, $value] = self::TABLES[$store];
                 $query = $pdo->prepare("UPDATE `$table` SET `$value` = ? WHERE `$column` = ?");
                 foreach ($change as $field => $stored) {
-                    if (in_array($field, ['sbv_api_key', 'card_display_mode', 'bep20_auto'], true) && $values[$field] === null) {
+                    if (in_array($field, ['sbv_api_key', 'card_display_mode'], true) && $values[$field] === null) {
                         $pdo->prepare('INSERT INTO PaySetting (NamePay, ValuePay) VALUES (?, ?)')->execute([$field, $stored]);
                     } else {
                         $query->execute([$stored, $field]);
@@ -406,12 +404,6 @@ final class PanelSettings
         }
         if ($key === 'crypto' && ($change['digistatus'] ?? null) === 'ondigi' && ManualCrypto::crypto_active_wallets($pdo) === []) {
             throw new InvalidArgumentException('پیش از فعال‌سازی، دست‌کم یک کیف پول قابل دریافت ذخیره و فعال کنید.');
-        }
-        if ($key === 'crypto' && ($change['bep20_auto'] ?? null) === '1') {
-            $wallet = $pdo->query("SELECT wallet_address FROM crypto_wallets WHERE currency='USDT_BEP20' AND enabled=1 LIMIT 1")->fetchColumn();
-            if (!is_string($wallet) || !Bep20::ready(Bep20::stream($pdo, trim($wallet)))) {
-                throw new InvalidArgumentException('کیف پول BEP20 را فعال کنید و صبر کنید تا هر دو اتصال شبکه در بخش پایش تأیید شوند.');
-            }
         }
         if (in_array($key, ['limits', 'cards', 'crypto'], true)) {
             $effective = $change + $old;

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Faoxima\Api\Handlers;
 
 use Faoxima\Payments\Crypto\ManualCrypto;
-use Faoxima\Payments\Crypto\Bep20;
 
 final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
 {
@@ -36,15 +35,11 @@ final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
         $currencies = [];
         $hasAuto = false;
         $hasManual = false;
-        $hasChainWatch = false;
-        $pdo = \Faoxima\Api\Runtime\Db::pdo();
         foreach ($activeWallets as $w) {
             $code = strtoupper((string)($w['currency'] ?? ''));
             if ($code === '' || !isset($supported[$code])) continue;
-            $chainWatch = $code === Bep20::CURRENCY && Bep20::enabled($pdo);
-            $isManual = !$chainWatch && isset($manualSupported[$code]);
-            $hasChainWatch = $hasChainWatch || $chainWatch;
-            if ($isManual) { $hasManual = true; } elseif (!$chainWatch) { $hasAuto = true; }
+            $isManual = isset($manualSupported[$code]);
+            if ($isManual) { $hasManual = true; } else { $hasAuto = true; }
 
             $meta = self::CURRENCY_META[$code] ?? [
                 'icon_key' => 'coin',
@@ -62,7 +57,7 @@ final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'network'           => $supported[$code]['network'] ?? $meta['network'],
                 'wallet_address'    => (string)($w['wallet_address'] ?? ''),
                 'memo_required'     => (bool)$meta['memo'],
-                'verification_mode' => $chainWatch ? 'chain_watch' : ($isManual ? 'manual' : 'automated'),
+                'verification_mode' => $isManual ? 'manual' : 'automated',
                 'is_manual'         => $isManual,
                 'receipt_required'  => $isManual,
             ];
@@ -77,10 +72,7 @@ final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
         } elseif ($hasAuto) {
             $hint = 'پس از پرداخت، فقط هش (Hash / TxID) تراکنش کافی است — نیازی به ارسال عکس نیست.';
         } else {
-            $hint = $hasChainWatch ? '' : 'کیف پولی برای واریز مستقیم در دسترس نیست.';
-        }
-        if ($hasChainWatch) {
-            $hint = trim($hint . ' برای تتر روی BEP20، مبلغ دقیق را بفرستید. تأیید پس از قطعی‌شدن شبکه انجام می‌شود.');
+            $hint = 'کیف پولی برای واریز مستقیم در دسترس نیست.';
         }
 
         \Faoxima\Api\Runtime\Response::ok([

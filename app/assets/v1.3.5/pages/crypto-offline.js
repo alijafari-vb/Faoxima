@@ -2,7 +2,7 @@ import { call } from '../api.js?v=0.0.53';
 import { escapeHtml, copyToClipboard, toast, blobToDataUrl } from '../utils.js?v=0.0.52';
 import { icon } from '../icons.js?v=0.0.52';
 import { hapticImpact, hapticNotify, showConfirm } from '../telegram.js?v=0.0.52';
-import { startGatewayWatch } from './gateway-watch.js?v=6';
+import { startGatewayWatch } from './gateway-watch.js?v=4';
 import { getToken } from '../state.js';
 
 
@@ -194,7 +194,7 @@ export function renderCryptoOffline(view, opts = {}) {
                 view.innerHTML = `
                     <div class="empty">
                         ${icon('clock', 'class="ico ico-xxl ico-warn"')}
-                        <h3>${active.chain_watch ? 'فاکتور فعال BEP20' : 'فاکتور فعال تترامیناتور'}</h3>
+                        <h3>فاکتور فعال تترامیناتور</h3>
                         <p class="muted">${escapeHtml(active.message || '')}</p>
                         <a class="btn btn-primary mt-md" href="#/watch/${encodeURIComponent(String(active.order_id || ''))}">ادامه یا انصراف از پرداخت قبلی</a>
                     </div>`;
@@ -221,7 +221,6 @@ export function renderCryptoOffline(view, opts = {}) {
 
     function renderInvoiceView() {
         const inv = state.invoice;
-        const chainWatch = inv.chain_watch === true;
         const isManual = !!(state.currency && state.currency.is_manual);
         const apiUrl = (window.__APP_CONFIG__ || {}).apiUrl || '/api';
         const qrPayload = inv.wallet_to;
@@ -239,11 +238,8 @@ export function renderCryptoOffline(view, opts = {}) {
                     <p class="section-title">${isManual ? icon('wrench', 'class="ico ico-accent"') : exchangeIcon('ico-accent')} جزئیات پرداخت — ${escapeHtml(state.currency.name)}${isManual ? ' (بررسی دستی)' : ''}</p>
                     <p class="muted" style="font-size:13px">
                         مبلغ روبه‌رو را به آدرس زیر روی شبکه‌ی <b>${escapeHtml(inv.network)}</b> ارسال کنید.
-                        ${chainWatch ? 'کل مبلغ دقیق باید در یک انتقال به مقصد برسد. در برداشت صرافی مبلغ دریافتی پس از کسر کارمزد را بررسی کنید.' : 'مبلغ دقیق نمایش‌داده‌شده را از کیف پول یا صرافی ارسال کنید.'}
+                        مقدار دقیق رو با ۲ رقم اعشار از کیف‌پول یا صرافی ارسال کنید.
                     </p>
-
-                    ${chainWatch ? `<p class="crypto-helper">تأیید پس از قطعی‌شدن شبکه انجام می‌شود. در صورت پرداخت، برای پیگیری دوباره واریز نکنید.</p>
-                        <p class="muted" id="bep20-deadline">مهلت واریز تا <time>${escapeHtml(new Date(inv.expires_at * 1000).toLocaleTimeString('fa-IR', {hour:'2-digit', minute:'2-digit', timeZone:'Asia/Tehran'}))}</time> به وقت تهران</p>` : ''}
 
                     ${isManual ? `
                         <div class="callout mt-md" style="background:var(--gold-soft, rgba(212,184,120,.12));border-color:var(--gold)">
@@ -268,7 +264,7 @@ export function renderCryptoOffline(view, opts = {}) {
                     <div class="sub-link-box mt-sm">
                         <div class="label">${icon('coin')} <span>مبلغ دقیق ${escapeHtml(state.currency.code)}</span></div>
                         <button type="button" class="crypto-copy-value crypto-exact-value" id="copy-amount" aria-label="کپی مبلغ دقیق رمزارز"><span dir="ltr">${escapeHtml(inv.crypto_amount)}</span>${icon('copy')}</button>
-                        <div class="muted" style="font-size:12px;text-align:center;margin-top:4px">(${chainWatch ? 'ارزش فاکتور ' : 'معادل '}${escapeHtml(Number(inv.amount_toman_final || inv.amount_toman || 0).toLocaleString('en-US'))} تومان)</div>
+                        <div class="muted" style="font-size:12px;text-align:center;margin-top:4px">(معادل ${escapeHtml(Number(inv.amount_toman_final || inv.amount_toman || 0).toLocaleString('en-US'))} تومان)</div>
                     </div>
 
                     ${inv.wallet_memo ? `
@@ -281,8 +277,8 @@ export function renderCryptoOffline(view, opts = {}) {
                         </div>` : ''}
 
                     <div class="kv mt-md">
-                        <span class="kv-label">${icon('hourglass')} روش تأیید</span>
-                        <span class="kv-value mono">${chainWatch ? 'خودکار از روی شبکه' : (isManual ? 'بررسی دستی ادمین' : 'بررسی هش تراکنش')}</span>
+                        <span class="kv-label">${icon('hourglass')} ${isManual ? 'روش تایید' : 'پس از ارسال هش'}</span>
+                        <span class="kv-value mono">${isManual ? 'بررسی دستی ادمین' : '۳۰ دقیقه برای تایید'}</span>
                     </div>
                     <div class="kv">
                         <span class="kv-label">${icon('fileText')} کد فاکتور</span>
@@ -291,16 +287,11 @@ export function renderCryptoOffline(view, opts = {}) {
 
                     <button type="button" class="btn btn-primary btn-block mt-md" id="goto-hash">
                         ${icon('check', 'class="ico ico-leading"')}
-                        <span>${chainWatch ? 'پیگیری وضعیت پرداخت' : 'پرداخت کردم — ارسال هش'}</span>
+                        <span>پرداخت کردم — ارسال هش</span>
                     </button>
                 </div>
             </article>`;
         setupBack(() => {
-            if (chainWatch) {
-                if (typeof opts.onBack === 'function') opts.onBack();
-                else window.location.hash = '#/account';
-                return;
-            }
             (async () => {
                 const ok = await showConfirm('فاکتور لغو شود؟ این فاکتور به‌صورت خودکار باطل می‌شود و نمی‌توانید با همان مبلغ مجدداً پرداخت کنید.');
                 if (!ok) return;
@@ -343,29 +334,7 @@ export function renderCryptoOffline(view, opts = {}) {
             });
         });
 
-        view.querySelector('#goto-hash').addEventListener('click', () => chainWatch ? step5Watch() : step4Hash());
-        if (chainWatch) {
-            const deadline = view.querySelector('#bep20-deadline');
-            window.setTimeout(() => {
-                if (deadline.isConnected && view.contains(deadline)) step5Watch();
-            }, Math.max(0, inv.expires_at * 1000 - Date.now()));
-            const cancel = document.createElement('button');
-            cancel.type = 'button';
-            cancel.className = 'btn btn-ghost btn-block mt-sm';
-            cancel.textContent = 'لغو فاکتور';
-            view.querySelector('#goto-hash').after(cancel);
-            cancel.addEventListener('click', async () => {
-                if (!await showConfirm('اگر هنوز پولی نفرستاده‌اید، می‌توانید فاکتور را لغو کنید. فاکتور لغو شود؟')) return;
-                cancel.disabled = true;
-                try {
-                    await call('crypto_cancel_invoice', {method:'POST', body:{order_id:inv.order_id}});
-                    window.location.hash = '#/account';
-                } catch (error) {
-                    toast(error.message || 'لغو فاکتور انجام نشد.', 'error');
-                    step5Watch();
-                }
-            });
-        }
+        view.querySelector('#goto-hash').addEventListener('click', () => step4Hash());
     }
 
 
@@ -563,13 +532,11 @@ export function renderCryptoOffline(view, opts = {}) {
         if (state.cleanup) { try { state.cleanup(); } catch (_) {} state.cleanup = null; }
 
         const watchMode = state.purchaseUsername ? 'direct_buy' : (state.pendingKind ? 'pending_action' : 'recharge');
-        const chainWatch = inv.chain_watch === true;
 
         state.cleanup = startGatewayWatch(view, {
             orderId: inv.order_id,
-            title: chainWatch ? 'در انتظار واریز قطعی BEP20' : 'در حال بررسی هش تراکنش…',
-            subtitle: chainWatch ? 'فاکسیما شبکه را بررسی می‌کند. می‌توانید این صفحه را ببندید و از بخش حساب پیگیری کنید.' : 'ربات هر ۱-۲ دقیقه یک‌بار شبکه را چک می‌کند. تا تایید شدن منتظر بمانید.',
-            method: chainWatch ? 'bep20 auto' : '',
+            title: 'در حال بررسی هش تراکنش…',
+            subtitle: 'ربات هر ۱-۲ دقیقه یک‌بار شبکه را چک می‌کند. تا تایید شدن منتظر بمانید.',
             isCrypto: true,
             mode: watchMode,
             timeoutSec: 1800,
@@ -639,7 +606,7 @@ export function renderCryptoOffline(view, opts = {}) {
                                 کد فاکتور: <span class="mono">${escapeHtml(statusObj.order_id)}</span>
                             </p>
                             <div class="row-spread mt-md stack-on-mobile" style="gap:10px">
-                                ${chainWatch ? '<a href="#/tickets" class="btn btn-primary btn-block">پشتیبانی</a>' : '<button type="button" class="btn btn-primary btn-block" id="retry-hash" style="flex:1">ارسال هش جدید</button>'}
+                                <button type="button" class="btn btn-primary btn-block" id="retry-hash" style="flex:1">ارسال هش جدید</button>
                                 <a href="#/" class="btn btn-ghost btn-block" style="flex:1">بازگشت به خانه</a>
                             </div>
                         </div>
@@ -656,7 +623,7 @@ export function renderCryptoOffline(view, opts = {}) {
                                 ${icon('clock', 'class="ico ico-xxl ico-warn"')}
                             </div>
                             <h2 style="margin:6px 0;font-size:18px">زمان انتظار تمام شد</h2>
-                            <p class="muted">${chainWatch ? 'نتیجهٔ قطعی هنوز ثبت نشده است. اگر واریز کرده‌اید دوباره پرداخت نکنید و کد فاکتور را برای پشتیبانی بفرستید.' : '۳۰ دقیقه گذشت و تراکنش تایید نشد. اگر مبلغ از حساب شما کسر شده، با پشتیبانی تماس بگیرید.'}</p>
+                            <p class="muted">۳۰ دقیقه گذشت و تراکنش تایید نشد. اگر مبلغ از حساب شما کسر شده، با پشتیبانی تماس بگیرید.</p>
                             <p class="muted mt-sm" style="font-size:12px">کد فاکتور: <span class="mono">${escapeHtml(state.invoice.order_id)}</span></p>
                             <div class="row-spread mt-md stack-on-mobile" style="gap:10px">
                                 <a href="#/recharge" class="btn btn-primary btn-block" style="flex:1">تلاش مجدد</a>
@@ -668,17 +635,6 @@ export function renderCryptoOffline(view, opts = {}) {
         });
     }
 
-
-    if (opts.resume?.chain_watch) {
-        const resumed = opts.resume;
-        state.currency = {name:'تتر روی BEP20', code:'USDT_BEP20'};
-        state.purchaseUsername = resumed.flow === 'direct_buy' ? true : null;
-        state.pendingKind = resumed.flow === 'pending_action' ? (resumed.pending_action || 'pending') : null;
-        state.invoice = {...resumed, amount_toman: resumed.amount, crypto_amount: String(resumed.crypto_amount || '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')};
-        if (resumed.payment_status === 'Unpaid' && Number(resumed.expires_at) > Date.now() / 1000) renderInvoiceView();
-        else step5Watch();
-        return;
-    }
 
     if (state.amount <= 0) {
         view.innerHTML = `

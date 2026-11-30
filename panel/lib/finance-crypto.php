@@ -5,7 +5,6 @@ use Faoxima\Admin\Web\Pages\PanelSettings;
 use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Payments\Crypto\ManualCrypto;
-use Faoxima\Payments\Crypto\Bep20;
 
 $networks = DirectCryptoSettings::networks();
 ?>
@@ -25,8 +24,7 @@ $networks = DirectCryptoSettings::networks();
             <details class="aw-sheet__group aw-sheet__group--advanced">
                 <summary>
                     <span><?= $escape($wallet['label'] ?: $code) ?></span>
-                    <span> · <?= $status ?> · <?= $code === Bep20::CURRENCY && ($values['bep20_auto'] ?? '') === '1'
-                        ? (Bep20::ready($bep20Stream) ? 'تأیید خودکار' : 'پایش در دسترس نیست') : ($manual ? 'بررسی دستی' : 'بررسی با هش') ?></span>
+                    <span> · <?= $status ?> · <?= $manual ? 'بررسی دستی' : 'بررسی خودکار' ?></span>
                 </summary>
                 <?php if ($editable): ?>
                     <form class="aw-form" method="post" action="<?= $escape($sectionUrl) ?>" autocomplete="off">
@@ -45,7 +43,7 @@ $networks = DirectCryptoSettings::networks();
                                 <input type="checkbox" role="switch" name="enabled" value="1" <?= $walletEnabled ? 'checked' : '' ?>>
                             </label>
                         </div>
-                        <?php if ($manual && ($code !== Bep20::CURRENCY || ($values['bep20_auto'] ?? '') !== '1')): ?><p class="aw-sheet__note">مشتری هش و تصویر رسید را می‌فرستد و مدیر پرداخت را بررسی می‌کند.</p><?php endif; ?>
+                        <?php if ($manual): ?><p class="aw-sheet__note">مشتری هش و تصویر رسید را می‌فرستد و مدیر پرداخت را بررسی می‌کند.</p><?php endif; ?>
                         <?php if (trim((string) $wallet['wallet_memo']) !== ''): ?><p class="aw-sheet__note">این نشانی یادداشت پرداخت دارد. تغییر نشانی یا یادداشت از تنظیمات ربات انجام می‌شود.</p><?php endif; ?>
                         <button type="submit" class="btn btn-primary"><?= Icons::icon('save') ?> ذخیرهٔ کیف پول</button>
                     </form>

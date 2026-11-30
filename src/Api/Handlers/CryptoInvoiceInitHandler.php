@@ -11,9 +11,6 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     private const REASON_FA = [
         'payment-disabled'       => 'واریز مستقیم رمزارز غیرفعال است.',
-        'bep20-unavailable'      => 'پایش BEP20 موقتاً در دسترس نیست. کمی بعد دوباره تلاش کنید.',
-        'bep20-amounts-exhausted' => 'برای این مبلغ فاکتور جدید در دسترس نیست. مبلغ را تغییر دهید یا روش دیگری انتخاب کنید.',
-        'bep20-rate-limit'        => 'سقف ساخت فاکتور BEP20 در یک ساعت پر شده است. کمی بعد دوباره تلاش کنید.',
         'currency-not-supported' => 'این ارز پشتیبانی نمی‌شود',
         'wallet-not-configured'  => 'کیف‌پول این ارز روی سرور تنظیم نشده',
         'rate-unavailable'       => 'نرخ ارز در دسترس نیست، لطفاً چند دقیقه بعد تلاش کنید',
@@ -86,12 +83,6 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
 
 
         if ($ck !== null) {
-            $pdo = \Faoxima\Api\Runtime\Db::pdo();
-            if ($currency === \Faoxima\Payments\Crypto\Bep20::CURRENCY && \Faoxima\Payments\Crypto\Bep20::enabled($pdo)
-                && ($orderId = \Faoxima\Payments\Crypto\Bep20::openOrder($pdo, (string) $this->user['id'])) !== null) {
-                \Faoxima\Api\Runtime\Response::ok(['kind' => 'active_invoice', 'order_id' => $orderId,
-                    'chain_watch' => true, 'message' => 'برای BEP20 یک فاکتور باز دارید. همان فاکتور را ادامه دهید.']);
-            }
             $ck = $this->validateCheckoutForPayment($ck, 'crypto_' . strtolower($currency));
         }
 
@@ -133,8 +124,7 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
                 $currency,
                 $invoiceMeta,
                 false,
-                'miniapp',
-                $ck === null ? null : (string) $ck['checkout_id']
+                'miniapp'
             );
         } catch (Throwable $e) {
             \Faoxima\Api\Runtime\Logger::exception($e, 'crypto_create_invoice threw', [
@@ -146,10 +136,6 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
         if (!is_array($result) || empty($result['ok'])) {
             $err = is_array($result) ? (string)($result['error'] ?? '') : 'unknown';
             if ($err === 'invoice-pending') {
-                if (!empty($result['chain_watch'])) {
-                    \Faoxima\Api\Runtime\Response::ok(['kind' => 'active_invoice', 'order_id' => (string) $result['order_id'],
-                        'chain_watch' => true, 'message' => 'برای BEP20 یک فاکتور باز دارید. همان فاکتور را ادامه دهید.']);
-                }
                 \Faoxima\Api\Runtime\Response::fail(409, '⏳ برای این پرداخت فاکتور فعال دارید. از همان فاکتور ادامه دهید.', ['code' => 'invoice_pending', 'order_id' => (string) $result['order_id']]);
             }
             if ($err === 'invoice-busy') {
@@ -167,13 +153,12 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::fail(422, $msg);
         }
 
-        $chainWatch = !empty($result['chain_watch']);
-        if ($ck !== null && !$chainWatch) {
+        if ($ck !== null) {
             \Faoxima\Orders\Checkout\Checkout::attachPayment(\Faoxima\Api\Runtime\Db::pdo(), (string) $ck['checkout_id'], (string) $result['order_id'], 'crypto_' . strtolower($currency));
         }
 
         $displayDecimals = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_display_decimals') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_display_decimals($currency) : 2;
-        $formattedAmount = $chainWatch ? $result['amount_exact'] : number_format((float)$result['amount_coin'], $displayDecimals, '.', '');
+        $formattedAmount = number_format((float)$result['amount_coin'], $displayDecimals, '.', '');
 
         if (strpos($formattedAmount, '.') !== false) {
             $formattedAmount = rtrim(rtrim($formattedAmount, '0'), '.');
@@ -186,7 +171,6 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
             'wallet_to'          => (string)$result['wallet'],
             'wallet_memo'        => (string)($result['wallet_memo'] ?? ''),
             'crypto_amount'      => $formattedAmount,
-            'chain_watch'        => $chainWatch,
             'amount_toman'       => $amount,
             'amount_toman_final' => (int)($result['final_amount_irt'] ?? $amount),
             'rate'               => (float)($result['rate'] ?? 0),

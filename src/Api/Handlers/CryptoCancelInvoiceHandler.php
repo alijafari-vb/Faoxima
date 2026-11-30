@@ -44,12 +44,6 @@ final class CryptoCancelInvoiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             return;
         }
         $cancellable = ['arze digital offline', 'plisio', 'nowpayment', 'digitaltron', 'cart to cart', 'carttocart_pv', 'iranpay2', 'tonpay', 'cubepay', 'blupal', 'variza', 'abangateway', 'atlaspay'];
-        if ($method === \Faoxima\Payments\Crypto\Bep20::METHOD) {
-            if (!\Faoxima\Payments\Crypto\Bep20::cancel(\Faoxima\Api\Runtime\Db::pdo(), $orderId, (string) $this->user['id'])) {
-                \Faoxima\Api\Runtime\Response::fail(409, 'وضعیت فاکتور تغییر کرده است. وضعیت پرداخت را تازه‌سازی کنید.');
-            }
-            \Faoxima\Api\Runtime\Response::ok(['kind' => 'cancelled', 'message' => 'فاکتور لغو شد. اگر پرداخت کرده‌اید با پشتیبانی تماس بگیرید.']);
-        }
         if (!in_array($method, $cancellable, true)) {
             \Faoxima\Api\Runtime\Response::fail(422, 'این فاکتور قابل لغو از این طریق نیست');
         }

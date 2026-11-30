@@ -94,9 +94,7 @@ final class ManualCrypto
                                    FROM crypto_wallets
                                   WHERE enabled = 1 AND TRIM(wallet_address) <> ''
                                   ORDER BY id ASC");
-            return array_values(array_filter($stmt->fetchAll(PDO::FETCH_ASSOC), static fn (array $wallet): bool =>
-                self::crypto_wallet_usable($wallet) && ($wallet['currency'] !== Bep20::CURRENCY || !Bep20::enabled($pdo)
-                    || Bep20::ready(Bep20::stream($pdo, trim($wallet['wallet_address']))))));
+            return array_values(array_filter($stmt->fetchAll(PDO::FETCH_ASSOC), [self::class, 'crypto_wallet_usable']));
         } catch (Throwable $e) {
             error_log('[crypto] active wallet list: ' . $e::class . ' ' . $e->getCode());
             return [];
@@ -651,7 +649,7 @@ final class ManualCrypto
         return ($baseUnits + $bump) / $scale;
     }
 
-    public static function crypto_create_invoice($userId, int $amountIrt, string $currency, string $invoiceMeta = '', bool $iranianMode = false, ?string $source = null, ?string $checkoutId = null): array
+    public static function crypto_create_invoice($userId, int $amountIrt, string $currency, string $invoiceMeta = '', bool $iranianMode = false, ?string $source = null): array
     {
         if (!self::crypto_payment_enabled()) {
             return ['ok' => false, 'error' => 'payment-disabled'];
@@ -678,16 +676,7 @@ final class ManualCrypto
         }
         global $connect, $pdo;
         $userIdStr = (string) $userId;
-        $isBep20 = in_array($currency, [Bep20::CURRENCY, 'USDT_BSC'], true);
-        if ($currency === Bep20::CURRENCY && Bep20::enabled($pdo)) {
-            try {
-                return Bep20::create($pdo, $userIdStr, $amountIrt, $rate, $invoiceMeta, $source, $checkoutId);
-            } catch (Throwable $error) {
-                error_log('[bep20 invoice] ' . $error::class . ' ' . $error->getCode());
-                return ['ok' => false, 'error' => 'db-write-failed'];
-            }
-        }
-        $lockName = $isBep20 ? Bep20::LOCK : 'faoxima_crypto_init_' . substr(hash('sha256', $userIdStr . '|' . $currency), 0, 40);
+        $lockName = 'faoxima_crypto_init_' . substr(hash('sha256', $userIdStr . '|' . $currency), 0, 40);
         $methodLabel = 'arze digital offline';
         $network = $currencies[$currency]['network'];
         $locked = false;
@@ -695,9 +684,6 @@ final class ManualCrypto
         try {
             $locked = \Faoxima\Payments\Settlement\PendingInvoices::acquireCreationLock($pdo, $lockName);
             if (!$locked) {
-                return ['ok' => false, 'error' => 'invoice-busy'];
-            }
-            if ($currency === Bep20::CURRENCY && Bep20::enabled($pdo)) {
                 return ['ok' => false, 'error' => 'invoice-busy'];
             }
             $active = \Faoxima\Payments\Settlement\PendingInvoices::findRecentInvoice($pdo, $userIdStr, $methodLabel, null, 30, $invoiceMeta, $amountIrt, $currency);
@@ -719,10 +705,6 @@ final class ManualCrypto
             );
             $amountIrtStr = (string) $amountIrt;
             $coinStr = number_format($finalCoin, $currencies[$currency]['decimals'], '.', '');
-            if ($isBep20 && Bep20::reserved($pdo, $wallet['wallet_address'], $coinStr)) {
-                $stmt->close();
-                return ['ok' => false, 'error' => 'bep20-amounts-exhausted'];
-            }
             $iranianModeStr = '0';
             $rateStr = (string) $rate;
             $sourceStr = ($source !== null && $source !== '') ? $source : null;
@@ -886,20 +868,11 @@ final class ManualCrypto
         if (!($pdo instanceof PDO)) {
             return ['ok' => false, 'error' => 'no-db'];
         }
-        $locked = false;
         try {
-            $invoice = $pdo->prepare('SELECT crypto_currency, Payment_Method FROM Payment_report WHERE id_order = ? LIMIT 1');
+            $invoice = $pdo->prepare('SELECT crypto_currency FROM Payment_report WHERE id_order = ? LIMIT 1');
             $invoice->execute([$orderId]);
-            $row = $invoice->fetch(PDO::FETCH_ASSOC);
-            if (($row['Payment_Method'] ?? '') === Bep20::METHOD) {
-                return ['ok' => false, 'error' => 'bep20-automatic'];
-            }
             $legacyHash = $hash;
-            if (in_array($row['crypto_currency'] ?? '', [Bep20::CURRENCY, 'USDT_BSC'], true)) {
-                $locked = \Faoxima\Payments\Settlement\PendingInvoices::acquireCreationLock($pdo, Bep20::LOCK);
-                if (!$locked) {
-                    return ['ok' => false, 'error' => 'db-update-failed'];
-                }
+            if (in_array($invoice->fetchColumn(), ['USDT_BEP20', 'USDT_BSC'], true)) {
                 if (!preg_match('/\A(?:0x)?([0-9a-f]{64})\z/', $hash, $matches)) {
                     return ['ok' => false, 'error' => 'invalid-hash'];
                 }
@@ -930,10 +903,6 @@ final class ManualCrypto
         } catch (Throwable $e) {
             error_log('[crypto] attach_hash: ' . $e->getMessage());
             return ['ok' => false, 'error' => 'db-update-failed'];
-        } finally {
-            if ($locked) {
-                \Faoxima\Payments\Settlement\PendingInvoices::releaseCreationLock($pdo, Bep20::LOCK);
-            }
         }
     }
 

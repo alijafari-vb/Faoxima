@@ -14,31 +14,6 @@ use PDO;
 
 final class DirectCryptoSettings
 {
-    public static function reviewTransfer(PDO $pdo, array $input, array $admin): void
-    {
-        $hash = $input['tx_hash'] ?? null;
-        $index = $input['log_index'] ?? null;
-        $note = is_string($input['note'] ?? null) ? trim($input['note']) : '';
-        if (!is_string($hash) || !preg_match('/\A0x[0-9a-f]{64}\z/', $hash)
-            || !is_string($index) || !preg_match('/\A[0-9]{1,10}\z/', $index) || (int) $index > 4294967295
-            || $note === '' || !mb_check_encoding($note, 'UTF-8') || mb_strlen($note) > 500) {
-            throw new InvalidArgumentException('انتقال انتخاب‌شده یا یادداشت بررسی معتبر نیست.');
-        }
-        Store::tx($pdo, static function () use ($pdo, $admin, $hash, $index, $note): void {
-            PanelConfirmation::requireCurrent($pdo, $admin);
-            $update = $pdo->prepare("UPDATE fx_bep20_transfer SET reviewed_at=?, reviewed_by=?, review_note=?
-                WHERE tx_hash=? AND log_index=? AND reviewed_at IS NULL AND state NOT IN ('accepted','delivered')");
-            $update->execute([time(), (string) $admin['id_admin'], $note, $hash, (int) $index]);
-            if ($update->rowCount() !== 1) {
-                throw new InvalidArgumentException('انتقال پیش‌تر بررسی شده یا وضعیت آن تغییر کرده است.');
-            }
-            ActivityHistory::recordAdminSettings($pdo, (string) $admin['id_admin'], 'bep20:review', [
-                'transfer' => ['label' => 'انتقال BEP20', 'after' => $hash . ':' . $index],
-                'review' => ['label' => 'نتیجهٔ بررسی', 'after' => $note],
-            ]);
-        });
-    }
-
     public static function wallets(PDO $pdo): array
     {
         $stored = $pdo->query('SELECT currency, network, label, wallet_address, wallet_memo, enabled, verification_mode

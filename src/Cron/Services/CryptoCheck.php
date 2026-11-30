@@ -85,7 +85,6 @@ final class CryptoCheck
                    FROM Payment_report
                   WHERE {$this->invoiceWindow} AND payment_Status = 'Unpaid'
                     AND crypto_currency IS NOT NULL
-                    AND COALESCE(Payment_Method,'') <> 'bep20 auto'
                     AND time < :cutoff
                   LIMIT 50"
             );

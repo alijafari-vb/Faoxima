@@ -43,7 +43,7 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
                              AND payment_Status = 'cancelled' AND tonpay_remote_status = 'pending'))
                     AND (Payment_Method <> 'rialit' OR COALESCE(rialit_abandoned_at, 0) = 0)
                     AND (Payment_Method <> 'tetraminator' OR COALESCE(tetraminator_abandoned_at, 0) = 0)
-                     AND Payment_Method IN ('plisio','nowpayment','digitaltron','arze digital offline','bep20 auto','cart to cart','carttocart_pv','iranpay2','tonpay','rialit','tetraminator','cubepay','blupal','variza','abangateway','atlaspay'))
+                     AND Payment_Method IN ('plisio','nowpayment','digitaltron','arze digital offline','cart to cart','carttocart_pv','iranpay2','tonpay','rialit','tetraminator','cubepay','blupal','variza','abangateway','atlaspay'))
 
                   ORDER BY tracking_status IS NULL, id DESC
                   LIMIT 30",
@@ -127,8 +127,6 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
                 case 'arze digital offline':
                 case 'crypto_offline':
                     return \Faoxima\Payments\Crypto\ManualCrypto::crypto_payment_label($labels['textnowpaymenttron'] ?? null);
-                case 'bep20 auto':
-                    return 'تتر روی BEP20';
                 case 'star telegram':
                 case 'startelegrams':
                     return !empty($labels['text_star_telegram']) ? $labels['text_star_telegram'] : 'Telegram Stars';
@@ -187,9 +185,6 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
 
             $status = (string)($r['payment_Status'] ?? '');
             $windowSec = $this->methodWindow($method, false);
-            if ($methodLc === 'bep20 auto') {
-                $windowSec = \Faoxima\Payments\Crypto\Bep20::TTL;
-            }
             $expiresAt = isset($sbvMap[(string) $r['id_order']]) ? (int) $sbvMap[(string) $r['id_order']]['expires_at'] : $createdAt + $windowSec;
             if ($methodLc === 'tonpay' && $status !== 'expire' && method_exists(\Faoxima\Payments\Gateways\Tonpay\BotRuntime::class, 'tonpayCustomFetchReport')) {
                 $customRow = \Faoxima\Payments\Gateways\Tonpay\PaymentOrders::fetchReport(\Faoxima\Api\Runtime\Db::pdo(), (string) $r['id_order']);
@@ -247,7 +242,7 @@ final class PendingPaymentsHandler extends \Faoxima\Api\Handlers\BaseHandler
                     && strtolower(trim((string) ($r['tetraminator_status'] ?? ''))) !== 'paid';
                 $tetraminatorAwaitingResult = !$tetraminatorLinkAvailable;
             }
-            if ($status !== 'expire' && $expiresAt < $now && !in_array($methodLc, ['rialit', 'tetraminator', 'bep20 auto'], true)) {
+            if ($status !== 'expire' && $expiresAt < $now && $methodLc !== 'rialit' && $methodLc !== 'tetraminator') {
                 continue;
             }
 

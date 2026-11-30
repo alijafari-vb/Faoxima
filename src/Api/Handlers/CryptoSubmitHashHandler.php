@@ -43,9 +43,6 @@ final class CryptoSubmitHashHandler extends \Faoxima\Api\Handlers\BaseHandler
         if ($report === null) {
             \Faoxima\Api\Runtime\Response::notFound('Payment not found');
         }
-        if (($report['Payment_Method'] ?? '') === \Faoxima\Payments\Crypto\Bep20::METHOD) {
-            \Faoxima\Api\Runtime\Response::fail(409, 'این فاکتور از روی شبکه پیگیری می‌شود.');
-        }
         if (trim((string)($report['Payment_Method'] ?? '')) !== 'arze digital offline') {
             \Faoxima\Api\Runtime\Response::fail(422, 'این فاکتور از نوع ارز آفلاین نیست');
         }

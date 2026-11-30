@@ -10,9 +10,6 @@ $value = $values[$field];
 if ($field === 'card_display_mode') {
     $value ??= 'random';
 }
-if ($field === 'bep20_auto') {
-    $value ??= '0';
-}
 ?>
 <?php if ($type === 'flags' || $type === 'role_money'): ?>
     <fieldset class="aw-fieldset">

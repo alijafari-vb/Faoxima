@@ -3,7 +3,7 @@
 use Faoxima\Admin\Web\Pages\PanelSettings;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['save_card'])
-    && !isset($_POST['save_crypto_wallet']) && !isset($_POST['review_bep20_transfer'])) {
+    && !isset($_POST['save_crypto_wallet'])) {
     try {
         if (!is_array($_POST['settings'] ?? null) || !is_string($_POST['revision'] ?? null)) {
             throw new InvalidArgumentException('فرم ارسال‌شده معتبر نیست.');

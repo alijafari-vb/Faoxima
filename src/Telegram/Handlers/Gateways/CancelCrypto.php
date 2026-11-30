@@ -22,13 +22,6 @@ final class CancelCrypto
                     $pdo = \Faoxima\Core\Database\Db::getDatabaseConnection();
                     if ($pdo instanceof \PDO) {
                         try {
-                            $method = $pdo->prepare('SELECT Payment_Method FROM Payment_report WHERE id_order=? AND id_user=? LIMIT 1');
-                            $method->execute([$orderId, (string) $from_id]);
-                            if ($method->fetchColumn() === \Faoxima\Payments\Crypto\Bep20::METHOD) {
-                                $cancelled = \Faoxima\Payments\Crypto\Bep20::cancel($pdo, $orderId, (string) $from_id);
-                                sendmessage((string) $from_id, $cancelled ? 'فاکتور لغو شد. اگر پرداخت کرده‌اید با پشتیبانی تماس بگیرید.' : 'این فاکتور دیگر قابل لغو نیست.', $keyboard, 'HTML');
-                                return true;
-                            }
                             if (method_exists(\Faoxima\Payments\Settlement\SettlementRuntime::class, 'rx_release_unpaid_discount')) {
                                 $rxRep = $pdo->prepare("SELECT time FROM Payment_report WHERE id_order = :o AND id_user = :u AND payment_Status IN ('Unpaid','AwaitingHash') LIMIT 1");
                                 $rxRep->execute([':o' => $orderId, ':u' => (string) $from_id]);

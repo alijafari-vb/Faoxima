@@ -9,7 +9,6 @@ use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\PanelAccess;
 use Faoxima\Payments\Crypto\ManualCrypto;
-use Faoxima\Payments\Crypto\Bep20;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 
 require_once dirname(__DIR__) . '/src/bootstrap.php';
@@ -33,10 +32,6 @@ $cardError = '';
 $cryptoError = '';
 $cryptoWallets = [];
 $cryptoReady = false;
-$bep20Stream = null;
-$bep20Transfers = [];
-$bep20Review = ($_GET['transfers'] ?? null) === 'review';
-$bep20Page = isset($_GET['page']) && is_string($_GET['page']) && ctype_digit($_GET['page']) ? min(10000, max(1, (int) $_GET['page'])) : 1;
 $cards = [];
 $editing = null;
 $cardParam = $_GET['card'] ?? null;
@@ -75,12 +70,6 @@ if ($selected === 'cards') {
 }
 if ($selected === 'crypto') {
     try {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['review_bep20_transfer'])) {
-            DirectCryptoSettings::reviewTransfer($pdo, $_POST, $admin);
-            $_SESSION[$flashKey] = 'نتیجهٔ بررسی انتقال ثبت شد.';
-            header('Location: ' . $sectionUrl . '&transfers=review#bep20-monitor', true, 303);
-            exit;
-        }
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_crypto_wallet'])) {
             DirectCryptoSettings::save($pdo, $_POST, $sessionKey, $admin);
             $_SESSION[$flashKey] = 'تنظیمات کیف پول ذخیره شد.';
@@ -98,8 +87,6 @@ if ($selected === 'crypto') {
     try {
         $cryptoWallets = DirectCryptoSettings::wallets($pdo);
         $cryptoReady = ManualCrypto::crypto_active_wallets($pdo) !== [];
-        $bep20Stream = Bep20::stream($pdo, trim((string) ($cryptoWallets[Bep20::CURRENCY]['wallet_address'] ?? '')));
-        $bep20Transfers = Bep20::recentTransfers($pdo, $bep20Review, $bep20Page);
     } catch (Throwable $exception) {
         error_log('[panel crypto wallet list] ' . $exception::class . ' ' . $exception->getCode());
         $cryptoError = 'خواندن کیف پول‌ها ممکن نشد.';
@@ -163,7 +150,6 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
             <?php require __DIR__ . '/lib/settings-sheet.php'; ?>
             <?php if ($selected === 'crypto'): ?>
                 <?php require __DIR__ . '/lib/finance-crypto.php'; ?>
-                <?php require __DIR__ . '/lib/finance-bep20.php'; ?>
             <?php endif; ?>
         </div>
     </div>

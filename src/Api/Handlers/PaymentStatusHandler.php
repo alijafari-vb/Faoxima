@@ -109,11 +109,7 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
         $hashAt = (int)($report['crypto_hash_at'] ?? 0);
         $isCrypto = trim((string)($report['crypto_currency'] ?? '')) !== '';
 
-        $chainWatch = ($report['Payment_Method'] ?? '') === \Faoxima\Payments\Crypto\Bep20::METHOD;
-        if ($chainWatch) {
-            $bep20Invoice = \Faoxima\Payments\Crypto\Bep20::invoice($pdo, $orderId);
-            $expiresAt = (int) ($bep20Invoice['expires_at'] ?? 0);
-        } elseif ($isCrypto && $hashAt > 0) {
+        if ($isCrypto && $hashAt > 0) {
             $expiresAt = $hashAt + 1800;
         } elseif ($isCrypto) {
             $expiresAt = 0;
@@ -247,9 +243,6 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
             'created_at'       => $createdAt,
             'expires_at'       => $expiresAt,
             'hash_at'          => $hashAt > 0 ? $hashAt : null,
-            'chain_watch'      => $chainWatch,
-            'chain_delivery_done' => $chainWatch && (int) ($report['direct_payment_done'] ?? 0) === 1,
-            'network'          => (string) ($report['crypto_network'] ?? ''),
             'flow'             => $flow,
             'pending_action'   => $pendingActionTag !== '' ? $pendingActionTag : null,
             'currency_code'    => trim((string)($report['crypto_currency'] ?? '')) ?: null,
