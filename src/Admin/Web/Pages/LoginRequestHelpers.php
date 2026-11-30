@@ -32,7 +32,9 @@ final class LoginRequestHelpers
     public static function fx_login_verify_password(PDO $pdo, $result, string $password): bool
 {
     $passwordOk = false;
-    if ($result) {
+    if (!$result) {
+        password_verify($password, '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.');
+    } else {
         $storedHash = (string)($result["password_hash"] ?? '');
         if ($storedHash !== '' && password_verify($password, $storedHash)) {
             $passwordOk = true;
@@ -42,7 +44,7 @@ final class LoginRequestHelpers
             }
         } elseif ($storedHash === '' && (string)$password === (string)($result["password"] ?? '') && $password !== '') {
             $passwordOk = true;
-            $migrate = $pdo->prepare("UPDATE admin SET password_hash = :h WHERE id_admin = :id");
+            $migrate = $pdo->prepare("UPDATE admin SET password_hash = :h, password = '' WHERE id_admin = :id");
             $migrate->execute([':h' => password_hash($password, PASSWORD_DEFAULT), ':id' => $result['id_admin']]);
         }
     }

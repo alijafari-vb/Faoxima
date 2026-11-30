@@ -10,6 +10,8 @@ use Faoxima\Core\Database\SelectCache;
 use Faoxima\Payments\Fulfillment\Store;
 use Faoxima\Services\Fulfillment\SubscriptionRefunds;
 use PDO;
+use RuntimeException;
+use Throwable;
 
 final class SubscriptionTransfer
 {
@@ -30,16 +32,28 @@ final class SubscriptionTransfer
         if (!SubscriptionInvoice::holdChange($pdo, $id)) {
             return 'عملیات دیگری روی این اشتراک در حال انجام است.';
         }
+        try {
+            return self::moveLocked($pdo, $provider, $invoice, $owner, $target, $panel, $name, $id);
+        } finally {
+            SubscriptionInvoice::releaseChange($pdo, $id);
+        }
+    }
+
+    private static function moveLocked(PDO $pdo, object $provider, array $invoice, string $owner, string $target,
+        string $panel, string $name, string $id): string
+    {
         $remote = $provider->DataUser($panel, $name, 'links', $id);
-        if (!in_array($remote['status'] ?? '', ['active', 'on_hold'], true)) {
+        if (!in_array($remote['status'] ?? '', ['active', 'on_hold'], true)
+            || ($remote['username'] ?? $name) !== $name) {
             return 'وضعیت اشتراک روی پنل اجازهٔ انتقال نمی‌دهد.';
         }
         $panelRow = Db::select('marzban_panel', '*', 'name_panel', $panel, 'select');
         $rotateAccess = ($panelRow['type'] ?? '') === 'rebecca';
+        $panelId = null;
         if ($rotateAccess) {
-            $liveId = ServiceSearch::livePanelUserId($pdo, $invoice, $remote['panel_user_id'] ?? null);
+            $panelId = ServiceSearch::livePanelUserId($pdo, $invoice, $remote['panel_user_id'] ?? null);
             $expected = ServiceSearch::cachedPanelUserId($invoice);
-            if ($liveId === null || ($expected !== null && $expected !== $liveId)) {
+            if ($panelId === null || ($expected !== null && $expected !== $panelId)) {
                 return 'هویت اشتراک در ربکا تأیید نشد. از پشتیبانی پیگیری کنید.';
             }
             SubscriptionAccess::ensureTokenColumn($pdo);
@@ -47,74 +61,155 @@ final class SubscriptionTransfer
         SubscriptionRefunds::ensureSchema($pdo);
         Statistics::rx_stats_ensure_sales_history($pdo);
 
-        $error = Store::tx($pdo, static function (PDO $pdo) use ($id, $owner, $target, $panel, $name, $provider, $rotateAccess): string {
+        $entry = Store::tx($pdo, static function (PDO $pdo) use ($id, $owner, $target, $panel, $name, $rotateAccess, $panelId): array {
             $current = SubscriptionRefunds::invoice($pdo, $id, $owner, true);
             if ($current === null || !SubscriptionRefunds::eligible($current)
                 || $current['Service_location'] !== $panel || $current['username'] !== $name) {
-                return 'وضعیت اشتراک تغییر کرده است. دوباره از فهرست اشتراک‌ها باز کنید.';
+                return ['error' => 'وضعیت اشتراک تغییر کرده است. دوباره از فهرست اشتراک‌ها باز کنید.'];
             }
-            $find = $pdo->prepare("SELECT 1 FROM user WHERE id = ? AND COALESCE(User_Status, '') <> 'block'");
-            $find->execute([$target]);
-            if ($find->fetchColumn() === false) {
-                return 'کاربر مقصد پیدا نشد یا امکان دریافت اشتراک ندارد.';
+            if (!self::canReceive($pdo, $target)) {
+                return ['error' => 'کاربر مقصد پیدا نشد یا امکان دریافت اشتراک ندارد.'];
             }
-
-            $find = $pdo->prepare("SELECT 1 FROM cancel_service WHERE id_invoice = ? AND status IN ('waiting', 'processing') LIMIT 1");
-            $find->execute([$id]);
-            if ($find->fetchColumn() !== false) {
-                return 'برای این اشتراک درخواست بازگشت وجه باز است.';
-            }
-            $find = $pdo->prepare("SELECT 1 FROM service_other WHERE id_user = ? AND BINARY username = ?
-                AND status IN ('pending', 'review') AND type IN ('wallet_renewal', 'extra_user', 'extra_time_user', 'change_location') LIMIT 1");
-            $find->execute([$owner, $name]);
-            if ($find->fetchColumn() !== false) {
-                return 'اشتراک در حال تغییر است. بعد از پایان عملیات دوباره تلاش کنید.';
-            }
-            $find = $pdo->prepare("SELECT 1 FROM Payment_report WHERE id_user = ?
-                AND payment_Status IN ('waiting', 'pending', 'processing', 'reconciling', 'manual_review')
-                AND SUBSTRING_INDEX(id_invoice, '|', 1) IN ('getextenduser', 'getextravolumeuser', 'getextratimeuser')
-                AND BINARY SUBSTRING_INDEX(SUBSTRING_INDEX(id_invoice, '|', -1), '%', 1) = ? LIMIT 1");
-            $find->execute([$owner, $name]);
-            if ($find->fetchColumn() !== false) {
-                return 'پرداخت یکی از سفارش‌های این اشتراک در حال بررسی است.';
-            }
-            $find = $pdo->prepare("SELECT 1 FROM queued_renewal WHERE id_invoice = ? AND status IN ("
-                . \Faoxima\Services\Renewal\ReservationStore::unresolvedSql() . ') LIMIT 1');
-            $find->execute([$id]);
-            if ($find->fetchColumn() !== false) {
-                return 'پیش از انتقال، وضعیت تمدید رزرو شده را مشخص کنید.';
-            }
-
-            Statistics::snapshotPurchase($pdo, $id);
+            $prior = null;
             if ($rotateAccess) {
-                $revoke = $provider->Revoke_sub($panel, $name);
-                if (($revoke['status'] ?? '') !== 'successful') {
-                    return 'تعویض لینک قبلی تأیید نشد. اشتراک هنوز در فهرست شماست.';
+                $read = $pdo->prepare("SELECT id, output, value FROM service_other
+                    WHERE id_user = ? AND BINARY username = ? AND type = 'transfertouser'
+                    AND status IN ('pending', 'review')
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.invoice_id')) = ?
+                    LIMIT 1 FOR UPDATE");
+                $read->execute([$owner, $name, $id]);
+                $prior = $read->fetch(PDO::FETCH_ASSOC) ?: null;
+                if ($prior !== null) {
+                    $meta = json_decode((string) $prior['value'], true);
+                    if (($meta['recipient'] ?? null) !== $target || ($meta['panel'] ?? null) !== $panel
+                        || ($meta['panel_user_id'] ?? null) !== $panelId) {
+                        return ['error' => 'انتقال قبلی هنوز در حال بررسی است. شمارهٔ پیگیری FXT-' . $prior['id']];
+                    }
                 }
-                $proxyToken = SubscriptionAccess::newToken();
-                $write = $pdo->prepare('UPDATE invoice SET id_user = ?, subscription_token = ?, user_info = ?
-                    WHERE id_invoice = ? AND id_user = ?');
-                // Preserve the panel identity and quota while dropping the previous connection links.
-                $info = json_decode((string) ($current['user_info'] ?? ''), true);
-                $info = is_array($info) ? array_intersect_key($info, array_flip(['username', 'panel_user_id', 'expire', 'data_limit', 'used_traffic'])) : [];
-                $write->execute([$target, $proxyToken, json_encode($info, JSON_THROW_ON_ERROR), $id, $owner]);
-            } else {
-                $write = $pdo->prepare('UPDATE invoice SET id_user = ? WHERE id_invoice = ? AND id_user = ?');
-                $write->execute([$target, $id, $owner]);
             }
-            if ($write->rowCount() !== 1) {
-                return 'انتقال اشتراک انجام نشد. دوباره تلاش کنید.';
+            $reason = SubscriptionInvoice::pendingMutation($pdo, $current, $prior === null ? null : (int) $prior['id']);
+            if ($reason !== null) {
+                return ['error' => $reason];
+            }
+
+            if ($prior !== null) {
+                return ['reference' => (int) $prior['id'], 'phase' => $prior['output']];
+            }
+            Statistics::snapshotPurchase($pdo, $id);
+            if (!$rotateAccess) {
+                self::writeOwner($pdo, $current, $target, false);
             }
             $history = $pdo->prepare("INSERT INTO service_other (id_user, username, value, type, time, price, output, status)
-                VALUES (?, ?, ?, 'transfertouser', ?, '0', '', 'done')");
-            $history->execute([$owner, $name, json_encode(['invoice_id' => $id, 'recipient' => $target], JSON_THROW_ON_ERROR), date('Y/m/d H:i:s')]);
-            return '';
+                VALUES (?, ?, ?, 'transfertouser', ?, '0', ?, ?)");
+            $history->execute([$owner, $name, json_encode([
+                'invoice_id' => $id, 'recipient' => $target, 'panel' => $panel, 'panel_user_id' => $panelId,
+            ], JSON_THROW_ON_ERROR), date('Y/m/d H:i:s'), $rotateAccess ? 'rotation_requested' : '', $rotateAccess ? 'pending' : 'done']);
+            return ['reference' => (int) $pdo->lastInsertId()];
         });
-
-        if ($error === '') {
-            SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $id);
-            SubscriptionStatus::invalidate($panel, $name, $id);
+        if (isset($entry['error'])) {
+            return $entry['error'];
         }
-        return $error;
+
+        if ($rotateAccess) {
+            $reference = $entry['reference'];
+            $phase = $entry['phase'] ?? 'rotation_requested';
+            try {
+                if ($phase !== 'rotation_confirmed') {
+                    $revoke = $provider->Revoke_sub($panel, $name);
+                    if (($revoke['status'] ?? '') !== 'successful') {
+                        $phase = 'rotation_unconfirmed';
+                        throw new RuntimeException($phase);
+                    }
+                    $phase = 'rotation_confirmed';
+                    $pdo->prepare("UPDATE service_other SET output = ?, status = 'pending' WHERE id = ? AND status IN ('pending', 'review')")
+                        ->execute([$phase, $reference]);
+                }
+                self::finalize($pdo, $id, $owner, $target, $panel, $name, $reference);
+            } catch (Throwable $error) {
+                $pdo->prepare("UPDATE service_other SET status = 'review', output = ? WHERE id = ? AND status = 'pending'")
+                    ->execute([$phase, $reference]);
+                return 'تکمیل انتقال نیاز به بررسی دارد. شمارهٔ پیگیری FXT-' . $reference . ' را به پشتیبانی بدهید.';
+            }
+        }
+        SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $id);
+        SubscriptionStatus::invalidate($panel, $name, $id);
+        return '';
     }
+
+    public static function reconcile(PDO $pdo, object $provider, int $reference): string
+    {
+        $select = $pdo->prepare("SELECT id_user, username, value FROM service_other
+            WHERE id = ? AND type = 'transfertouser' AND status IN ('pending', 'review') AND output = 'rotation_confirmed'");
+        $select->execute([$reference]);
+        $entry = $select->fetch(PDO::FETCH_ASSOC);
+        $meta = json_decode((string) ($entry['value'] ?? ''), true);
+        if (!$entry || empty($meta['invoice_id']) || empty($meta['panel_user_id']) || empty($meta['panel']) || empty($meta['recipient'])) {
+            return 'تغییر لینک یا هویت اشتراک هنوز تأیید نشده است. بررسی دستی لازم است.';
+        }
+
+        $id = $meta['invoice_id'];
+        if (!SubscriptionInvoice::holdChange($pdo, $id)) {
+            return 'عملیات دیگری روی این اشتراک در حال انجام است.';
+        }
+        try {
+            $remote = $provider->DataUser($meta['panel'], $entry['username'], 'links', $id);
+            if (!in_array($remote['status'] ?? '', ['active', 'on_hold'], true)
+                || ($remote['username'] ?? '') !== $entry['username']
+                || ServiceSearch::numericId($remote['panel_user_id'] ?? null) !== $meta['panel_user_id']) {
+                return 'هویت اشتراک روی پنل تأیید نشد.';
+            }
+            self::finalize($pdo, $id, $entry['id_user'], $meta['recipient'], $meta['panel'], $entry['username'], $reference);
+            SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $id);
+            SubscriptionStatus::invalidate($meta['panel'], $entry['username'], $id);
+            return 'انتقال اشتراک به گیرندهٔ ثبت‌شده تکمیل شد.';
+        } catch (Throwable $error) {
+            error_log('[transfer] reconciliation failed for FXT-' . $reference . ': ' . $error::class);
+            return 'تکمیل انتقال تأیید نشد. وضعیت مالک و گیرنده را بررسی کنید.';
+        } finally {
+            SubscriptionInvoice::releaseChange($pdo, $id);
+        }
+    }
+
+    private static function canReceive(PDO $pdo, string $target): bool
+    {
+        $find = $pdo->prepare("SELECT 1 FROM user WHERE id = ? AND COALESCE(User_Status, '') <> 'block'");
+        $find->execute([$target]);
+        return $find->fetchColumn() !== false;
+    }
+
+    private static function finalize(PDO $pdo, string $id, string $owner, string $target, string $panel, string $name, int $reference): void
+    {
+        Store::tx($pdo, static function (PDO $pdo) use ($id, $owner, $target, $panel, $name, $reference): void {
+            $current = SubscriptionRefunds::invoice($pdo, $id, $owner, true);
+            if (!$current || !SubscriptionRefunds::eligible($current) || $current['Service_location'] !== $panel
+                || $current['username'] !== $name || !self::canReceive($pdo, $target)) {
+                throw new RuntimeException('transfer_identity_changed');
+            }
+            $finish = $pdo->prepare("UPDATE service_other SET status = 'done' WHERE id = ? AND type = 'transfertouser'
+                AND status IN ('pending', 'review') AND output = 'rotation_confirmed'");
+            $finish->execute([$reference]);
+            if ($finish->rowCount() !== 1) {
+                throw new RuntimeException('transfer_state_changed');
+            }
+            self::writeOwner($pdo, $current, $target, true);
+        });
+    }
+
+    private static function writeOwner(PDO $pdo, array $current, string $target, bool $rotateAccess): void
+    {
+        $where = ' WHERE id_invoice = ? AND id_user = ?';
+        if ($rotateAccess) {
+            $write = $pdo->prepare('UPDATE invoice SET id_user = ?, subscription_token = ?, user_info = ?' . $where);
+            $info = json_decode((string) ($current['user_info'] ?? ''), true);
+            $info = is_array($info) ? array_intersect_key($info, array_flip(['username', 'panel_user_id', 'expire', 'data_limit', 'used_traffic'])) : [];
+            $write->execute([$target, SubscriptionAccess::newToken(), json_encode($info, JSON_THROW_ON_ERROR), $current['id_invoice'], $current['id_user']]);
+        } else {
+            $write = $pdo->prepare('UPDATE invoice SET id_user = ?' . $where);
+            $write->execute([$target, $current['id_invoice'], $current['id_user']]);
+        }
+        if ($write->rowCount() !== 1) {
+            throw new RuntimeException('transfer_owner_changed');
+        }
+    }
+
 }

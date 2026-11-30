@@ -1,5 +1,5 @@
 import { call, callForm, callBlob } from '../api.js?v=0.0.53';
-import { escapeHtml, skeletonList, toast, fmtNumber, copyToClipboard, blobToDataUrl } from '../utils.js?v=0.0.52';
+import { escapeHtml, skeletonList, toast, fmtNumber, copyToClipboard, blobToDataUrl } from '../utils.js?v=0.0.53';
 import { icon } from '../icons.js?v=0.0.52';
 import { showBackButton } from '../telegram.js?v=0.0.52';
 
@@ -263,14 +263,17 @@ export async function tickets(view) {
     await load();
 }
 
-export async function ticketNew(view) {
+export async function ticketNew(view, encodedOrder = '') {
+    let order = '';
+    try { order = decodeURIComponent(encodedOrder); } catch (_) { /* An invalid route opens the generic form. */ }
     const cleanup = showBackButton(() => { window.location.hash = '#/tickets'; });
 
     view.innerHTML = `
         <a href="#/tickets" class="page-back">${icon('chevronLeft', 'class="ico"')}<span>بازگشت</span></a>
         <article class="support-page">
             <div class="support-content">
-                <header class="support-form-heading"><span>${icon('send')}</span><div><h1>تیکت جدید</h1><p>موضوع را کوتاه و مشکلت را واضح بنویس.</p></div></header>
+                <header class="support-form-heading"><span>${icon('send')}</span><div><h1>تیکت جدید</h1><p>موضوع و شرح مشکل را بنویسید.</p></div></header>
+                ${order ? `<p>شمارهٔ سفارش مرتبط <bdi>${escapeHtml(order)}</bdi></p>` : ''}
                 <div class="form-row mt-sm">
                     <label for="tk-dep" class="muted" style="font-size:12px;display:block;margin-bottom:4px">بخش پشتیبانی</label>
                     <select id="tk-dep" style="width:100%;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:11px 12px;font:inherit"></select>
@@ -298,6 +301,7 @@ export async function ticketNew(view) {
 
     const $dep = view.querySelector('#tk-dep');
     const $subj = view.querySelector('#tk-subj');
+    if (order) $subj.value = 'مشکل در اشتراک';
     const $text = view.querySelector('#tk-text');
     const $submit = view.querySelector('#tk-submit');
     const $label = $submit.querySelector('.tk-submit-label');
@@ -329,6 +333,7 @@ export async function ticketNew(view) {
                 department_id: $dep.value || '0',
                 subject,
                 text,
+                ...(order ? { order_id: order } : {}),
             }, files);
             toast(res?.obj?.message || 'تیکت ثبت شد', 'success', 2500);
             const tracking = res?.obj?.tracking || '';

@@ -20,14 +20,18 @@ final class InvoiceDeletion
                 AND o.username = invoice.username AND o.status IN ('paid', 'pending', 'done'))";
     }
 
-    public static function selected(PDO $pdo, array $ids): int
+    public static function selected(PDO $pdo, array $ids, ?string $owner = null): int
     {
         $ids = array_values(array_unique(array_filter($ids, static fn($id) => is_string($id) && $id !== '' && strlen($id) <= 200)));
         if ($ids === []) {
             return 0;
         }
         $marks = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $pdo->prepare("DELETE FROM invoice WHERE id_invoice IN ($marks) AND " . self::eligible());
+        $scope = $owner === null ? '' : ' AND invoice.id_user = ?';
+        $stmt = $pdo->prepare("DELETE FROM invoice WHERE id_invoice IN ($marks)$scope AND " . self::eligible());
+        if ($owner !== null) {
+            $ids[] = $owner;
+        }
         $stmt->execute($ids);
         return $stmt->rowCount();
     }

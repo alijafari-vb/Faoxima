@@ -67,7 +67,7 @@ final class AccountRoutes
             (bool) ($user['step'] == "getcodesellDiscountvolume") => 'traffic_discount',
             (bool) (preg_match('/confirmaextra(discount)?-(\w+)/', $datain, $dataget)) => 'traffic_confirm',
             (bool) (preg_match('/^changeloc_([A-Za-z0-9_-]+)$/D', $datain, $dataget)) => 'location_start',
-            (bool) (preg_match('/changelocselectlo-(\w+)/', $datain, $dataget)) => 'location_select',
+            (bool) (preg_match('/^changelocselectlo-([A-Za-z0-9_-]+)$/D', $datain, $dataget)) => 'location_select',
             (bool) (preg_match('/^confirmchangeloccha_([A-Za-z0-9_-]+)$/D', $datain, $dataget)) => 'location_confirm',
             (bool) (preg_match('/^disorder-([A-Za-z0-9_-]+)$/D', $datain, $dataget)) => 'dispute_start',
             (bool) ($user['step'] == "getdesdisorder") => 'dispute_description',

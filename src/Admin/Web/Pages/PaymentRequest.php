@@ -30,20 +30,12 @@ final class PaymentRequest
         &$result,
         &$v
     ) {
-        $query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-        $query->bindParam("username", $_SESSION["user"], PDO::PARAM_STR);
-        $query->execute();
-        $result = $query->fetch(PDO::FETCH_ASSOC);
-
-        if (!isset($_SESSION["user"]) || !$result) {
-            header('Location: login.php');
-            return;
-        }
+        $result = \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $GLOBALS['adminnumber'] ?? null);
 
         \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
 
         if (!empty($_POST['action']) && $_POST['action'] === 'bulk_delete') {
-            $requestedIds = $_POST['ids'] ?? [];
+            $requestedIds = \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_string_ids($_POST['ids'] ?? []);
             $deletedCount = \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_ids($pdo, 'Payment_report', 'id', $requestedIds);
             \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_redirect('payment.php', count($requestedIds), $deletedCount);
         }

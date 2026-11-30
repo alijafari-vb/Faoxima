@@ -22,7 +22,7 @@ final class Settlement
         if (\Faoxima\Payments\Settlement\CallbackClaims::claimTronado($connect, $paymentId, $dedupeKey) > 0) {
             return true;
         }
-        $stmt = $connect->prepare('SELECT direct_payment_done FROM Payment_report WHERE id_order = ? LIMIT 1');
+        $stmt = $connect->prepare("SELECT direct_payment_done FROM Payment_report WHERE id_order = ? AND payment_Status = 'paid' LIMIT 1");
         $stmt->bind_param('s', $paymentId);
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
@@ -162,7 +162,7 @@ final class Settlement
         }
         }
 
-    public static function hold($runtimePdo, array $report, $reason, array $evaluation = [])
+    public static function hold($runtimePdo, array $report, $reason, array $evaluation = [], bool $legacyCancelled = false)
     {
         $pdo = $runtimePdo;
         if (!($pdo instanceof PDO)) {
@@ -170,12 +170,13 @@ final class Settlement
         }
         $orderId = (string) $report['id_order'];
         $paidToman = isset($evaluation['paid_toman']) ? (int) $evaluation['paid_toman'] : null;
+        $scope = $legacyCancelled ? "payment_Status = 'cancelled'" : 'payment_processing_version >= ' . RX_PAYMENT_PROCESSING_VERSION;
         try {
             $stmt = $pdo->prepare(
                 "UPDATE Payment_report
                 SET tronado_local_state = 'manual_review', tronado_review_reason = ?, tronado_paid_toman = ?
               WHERE id_order = ?
-                AND payment_processing_version >= " . RX_PAYMENT_PROCESSING_VERSION . "
+                AND $scope
                 AND payment_Status <> 'paid'
                 AND (tronado_local_state IS NULL OR tronado_local_state NOT IN ('manual_review','dispute_review'))"
             );

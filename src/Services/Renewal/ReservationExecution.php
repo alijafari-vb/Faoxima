@@ -202,6 +202,12 @@ final class ReservationExecution
             return ['outcome' => 'busy', 'reason' => $rxReservationLockReason, 'row' => $row];
         }
         try {
+            if ($invoiceId !== '' && \Faoxima\Services\Subscriptions\SubscriptionInvoice::hasOpenTransfer($runtimePdo, $invoiceId)) {
+                self::reservationTransition($runtimePdo, $id, $token, $from, [
+                    'next_attempt_at' => $now + 300, 'last_error' => 'subscription_transfer_in_progress',
+                ]);
+                return ['outcome' => 'busy', 'reason' => 'subscription_transfer_in_progress', 'row' => $row];
+            }
             return self::reservationExecute($runtimePdo, $managePanel, $row, $panel, $from, $token, $serviceKey, $now);
         } catch (Throwable $e) {
             \Faoxima\Payments\Fulfillment\PaymentPolicy::log('RESERVATION_EXCEPTION', $e->getMessage(), ['reservation_id' => $id, 'file' => $e->getFile(), 'line' => $e->getLine()]);

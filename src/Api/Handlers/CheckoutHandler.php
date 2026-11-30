@@ -68,7 +68,7 @@ final class CheckoutHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::ok([
                 'kind'     => 'checkout_confirmed',
                 'checkout' => $this->checkoutPayload($fresh ?? $res['checkout']),
-                'message'  => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_ck_confirmed', '✅ پرداخت تایید شد.'),
+                'message'  => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_ck_confirmed', 'مبلغ‌ها ثبت شد. پرداخت را ادامه دهید.'),
             ]);
         }
         $code = (string) ($res['code'] ?? 'error');

@@ -15,6 +15,10 @@ final class Csrf
         }
         ini_set('session.cookie_samesite', 'Lax');
         ini_set('session.cookie_httponly', '1');
+        ini_set('session.use_strict_mode', '1');
+        if ((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') || (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443) {
+            ini_set('session.cookie_secure', '1');
+        }
         session_start();
     }
 

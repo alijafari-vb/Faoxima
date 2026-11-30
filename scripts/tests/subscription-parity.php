@@ -87,7 +87,7 @@ $provider = new class () {
     public function DataUser(string $panel, string $username): array
     {
         return isset($this->locations["$panel/$username"])
-            ? ['status'=>'active','username'=>$username,'expire'=>2000000000,'data_limit'=>1073741824,'used_traffic'=>0]
+            ? ['status'=>'active','username'=>$username,'uuid'=>'fixture-' . $panel . '-' . $username,'expire'=>2000000000,'data_limit'=>1073741824,'used_traffic'=>0]
             : ['status'=>'Unsuccessful','msg'=>'User not found','http_code'=>404];
     }
 
@@ -142,6 +142,16 @@ expect(SubscriptionInvoice::find($pdo, '20', 'unique', 'unique')['Service_locati
     'Unconfirmed removal cannot mark the migration complete');
 expect((int) $pdo->query("SELECT COUNT(*) FROM service_other WHERE type='change_location' AND status='review'")->fetchColumn() === 1,
     'Ambiguous change has one durable review item');
+$moveId = (int) $pdo->query("SELECT id FROM service_other WHERE type='change_location' AND status='review'")->fetchColumn();
+SubscriptionRelocation::reconcile($pdo, $provider, $moveId);
+expect(isset($provider->locations['west/unique']), 'Background reconciliation never removes the source');
+$provider->dropFails = false;
+SubscriptionRelocation::reconcile($pdo, $provider, $moveId, resume: true);
+expect(SubscriptionInvoice::find($pdo, '20', 'unique', 'unique')['Service_location'] === 'east',
+    'Reconciliation completes only after the same destination remains and source is absent');
+expect((int) $pdo->query("SELECT limitchangeloc FROM user WHERE id='20'")->fetchColumn() === 1,
+    'Reconciliation consumes one move without a second debit');
+
 
 $pdo->exec("INSERT INTO support_message (Tracking,iduser,idsupport,name_departman,status) VALUES ('case-1','10','99','support','close')");
 expect(TicketReplies::record($pdo, 'case-1', '10', 'Late') === 'closed', 'Reply cannot reopen a closed ticket');

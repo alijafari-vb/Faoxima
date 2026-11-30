@@ -24,7 +24,24 @@ final class ServiceRequest
         &$svcTypeOptions
     ) {
         \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
-        $deletable = "(type IS NULL OR type <> 'admin_subscription_status')";
+        $openOnly = ($_GET['state'] ?? '') === 'open';
+        if (isset($_POST['reconcile_move']) || isset($_POST['resume_move']) || isset($_POST['reconcile_transfer'])) {
+            \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $GLOBALS['adminnumber'] ?? null);
+            \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
+            $reference = $_POST['resume_move'] ?? $_POST['reconcile_move'] ?? $_POST['reconcile_transfer'];
+            if (!is_string($reference) || !preg_match('/^[1-9][0-9]{0,9}$/D', $reference)) {
+                http_response_code(400);
+                exit('شمارهٔ پیگیری عملیات معتبر نیست.');
+            }
+            require_once dirname(__DIR__, 4) . '/panels.php';
+            $provider = new \ManagePanel();
+            $_SESSION['service_reconciliation'] = isset($_POST['reconcile_move']) || isset($_POST['resume_move'])
+                ? \Faoxima\Services\Subscriptions\SubscriptionRelocation::reconcile($pdo, $provider, (int) $reference, isset($_POST['resume_move']))
+                : \Faoxima\Services\Subscriptions\SubscriptionTransfer::reconcile($pdo, $provider, (int) $reference);
+            header('Location: service.php?state=open', true, 303);
+            exit;
+        }
+        $deletable = "(type IS NULL OR type NOT IN ('admin_subscription_status', 'change_location', 'transfertouser')) AND COALESCE(status, '') NOT IN ('pending', 'review', 'processing')";
 
         if (!empty($_POST['action']) && $_POST['action'] === 'bulk_delete') {
             \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
@@ -55,9 +72,12 @@ final class ServiceRequest
         [$whereSql, $whereParams] = \Faoxima\Admin\Web\Pages\ServiceRequestHelpers::fx_service_history_filters($svcQ, $df, $svcStatus, $svcTypeOptions);
 
         $svcStatusActive = $svcStatus !== '' && isset($svcTypeOptions[$svcStatus]);
+        if ($openOnly) {
+            $whereSql .= " AND status IN ('pending', 'review', 'processing')";
+        }
         $svcFilterActive = $svcQ !== '' || $df['active'] || $svcStatusActive;
         $svcDateKeep = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_date_params('', $df['active']);
-        $svcFilterParams = array_merge(['q' => $svcQ !== '' ? $svcQ : null, 'status' => $svcStatusActive ? $svcStatus : null], $svcDateKeep);
+        $svcFilterParams = array_merge(['q' => $svcQ !== '' ? $svcQ : null, 'status' => $svcStatusActive ? $svcStatus : null], $svcDateKeep, $openOnly ? ['state' => 'open'] : []);
         $svcFilterCriteria = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_criteria($svcStatusActive ? $svcTypeOptions[$svcStatus] : '', $df, $svcQ, 'نوع خدمت');
         if (\Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_requested()) {
             [$fdMatched, $fdDeleted, $fdFailed] = $svcFilterActive

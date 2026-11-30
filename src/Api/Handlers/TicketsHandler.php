@@ -274,6 +274,17 @@ final class TicketsHandler extends \Faoxima\Api\Handlers\BaseHandler
         $this->requireMethod('POST');
         $uid = $this->uid();
 
+        $order = \Faoxima\Api\Runtime\Input::string($this->data, 'order_id');
+        $linked = null;
+        if ($order !== '') {
+            $linked = \Faoxima\Api\Runtime\Db::fetchOne(
+                'SELECT id_invoice, username, Service_location FROM invoice WHERE id_user = ? AND BINARY id_invoice = ?',
+                [$uid, $order]
+            );
+            if ($linked === null) {
+                \Faoxima\Api\Runtime\Response::notFound('اشتراک مرتبط با این تیکت پیدا نشد.');
+            }
+        }
         $depId = \Faoxima\Api\Runtime\Input::int($this->data, 'department_id');
         $subject = trim(\Faoxima\Api\Runtime\Input::string($this->data, 'subject'));
         $text = \Faoxima\Api\Runtime\Input::string($this->data, 'text');
@@ -299,7 +310,9 @@ final class TicketsHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $T = bin2hex(random_bytes(4));
         $subjToken = $subject !== '' ? "[[subj:$subject]]\n" : '';
-        $body = trim($subjToken . $text . $this->mediaTokens($mediaArr));
+        $context = $linked === null ? '' : sprintf("شمارهٔ سفارش %s\nاشتراک %s\nموقعیت %s\n\n",
+            $linked['id_invoice'], $linked['username'], $linked['Service_location']);
+        $body = trim($subjToken . $context . $text . $this->mediaTokens($mediaArr));
         $time = date('Y/m/d H:i:s');
 
         \Faoxima\Api\Runtime\Db::execute(
@@ -308,7 +321,7 @@ final class TicketsHandler extends \Faoxima\Api\Handlers\BaseHandler
             [':t' => $T, ':s' => $idsupport, ':u' => $uid, ':n' => (string)$dep['name_departman'], ':x' => $body, ':tm' => $time]
         );
 
-        $report = "🎫 تیکت جدید پشتیبانی (مینی‌اپ)\n\nکاربر : <a href=\"tg://user?id=$uid\">$uid</a>\nدپارتمان : " . (string)$dep['name_departman'] . "\nموضوع : " . ($subject !== '' ? $subject : '—') . "\nکد پیگیری : <code>$T</code>\nزمان : " . jdate('Y/m/d H:i:s') . "\n\nمتن : " . $text;
+        $report = "🎫 تیکت جدید پشتیبانی (مینی‌اپ)\n\nکاربر : <a href=\"tg://user?id=$uid\">$uid</a>\nدپارتمان : " . (string)$dep['name_departman'] . "\nموضوع : " . ($subject !== '' ? $subject : '—') . "\nکد پیگیری : <code>$T</code>\nزمان : " . jdate('Y/m/d H:i:s') . "\n\nمتن : " . htmlspecialchars($context . $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->notifyAdmins($idsupport, $report, $mediaArr, $uploadTarget, $T);
 
         \Faoxima\Api\Runtime\Response::ok(['tracking' => $T, 'message' => '✅ تیکت شما ثبت شد و پس از بررسی پاسخ داده می‌شود.']);

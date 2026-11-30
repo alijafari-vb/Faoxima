@@ -11,10 +11,17 @@ final class ServiceRequestHelpers
     $whereSql = '1=1';
     $whereParams = [];
     if ($svcQ !== '') {
-        $svcLike = '%' . $svcQ . '%';
-        $whereSql .= ' AND (id_user LIKE :l1 OR username LIKE :l2)';
-        $whereParams[':l1'] = $svcLike;
-        $whereParams[':l2'] = $svcLike;
+        $term = \Faoxima\Services\Subscriptions\ServiceSearch::asciiDigits($svcQ);
+        if (preg_match('/^FX([MT])-([1-9][0-9]{0,9})$/iD', $term, $id)) {
+            $whereSql .= " AND id = :operation AND type = :operation_type";
+            $whereParams[':operation'] = $id[2];
+            $whereParams[':operation_type'] = strtoupper($id[1]) === 'M' ? 'change_location' : 'transfertouser';
+        } else {
+            $svcLike = '%' . $term . '%';
+            $whereSql .= ' AND (id_user LIKE :l1 OR username LIKE :l2)';
+            $whereParams[':l1'] = $svcLike;
+            $whereParams[':l2'] = $svcLike;
+        }
     }
     $whereSql .= \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_sql_mixed_named('time', $df['from'], $df['to'], $whereParams, 'd');
     $whereSql .= \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_sql('type', $svcStatus, $svcTypeOptions, $whereParams, ':typeVal');

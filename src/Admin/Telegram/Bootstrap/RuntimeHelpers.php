@@ -11,6 +11,7 @@ final class RuntimeHelpers
         if ($cronState === 'success') {
             $cronSectionText = "➖➖➖➖➖➖➖➖➖➖➖➖\n✅ تابع exec فعال است و Cron Job با موفقیت به‌صورت خودکار تنظیم شد.";
         } else {
+            $cronEntry = htmlspecialchars(escapeshellarg(dirname(__DIR__, 4) . '/cron/cron.php'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             if ($cronState === 'disabled') {
                 $cronReasonText = "⚠️ افزونه/تابع <b>exec</b> در PHP این هاست غیرفعال است، به همین دلیل کرون‌جاب به‌صورت خودکار تنظیم نشد.";
             } elseif ($cronState === 'no_binary') {
@@ -30,7 +31,7 @@ final class RuntimeHelpers
 فقط <b>یک کرون</b> کافی است — بقیه فرآیندها به‌صورت خودکار از همین کرون اجرا می‌شوند:
 
 <b>⏱ هر ۱ دقیقه یک بار</b>
-<code>curl -s https://{$domainhostsEscaped}/cron/cron.php &gt;/dev/null 2&gt;&amp;1</code>
+<code>php {$cronEntry} &gt;/dev/null 2&gt;&amp;1</code>
 HTML;
         }
 

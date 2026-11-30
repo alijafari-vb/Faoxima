@@ -725,7 +725,6 @@ try {
         \Faoxima\Core\Database\Db::addFieldToTable("setting", "auto_remove_reply_keyboard", "on", "VARCHAR(20)");
         \Faoxima\Core\Database\Db::addFieldToTable("setting", "user_rich_buttons_enabled", "off", "VARCHAR(20)");
         \Faoxima\Core\Database\Db::addFieldToTable("setting", "user_rich_sections", null, "TEXT");
-        \Faoxima\Core\Database\Db::addFieldToTable("user", "ui_section", null, "VARCHAR(24)");
         \Faoxima\Core\Database\Db::addFieldToTable("setting", "volumewarn", "2", "VARCHAR(200)");
         \Faoxima\Core\Database\Db::addFieldToTable("setting", "statusagentrequest", "onrequestagent", "VARCHAR(600)");
         \Faoxima\Core\Database\Db::addFieldToTable("setting", "statusnewuser", "onnewuser", "VARCHAR(600)");
@@ -792,7 +791,7 @@ try {
         last_ticket_seen INT(11) NULL DEFAULT 0,
         ad_modal_hidden_until INT(11) NULL DEFAULT 0)");
         $stmt->execute();
-        $randomString = bin2hex(random_bytes(5));
+        $randomString = bin2hex(random_bytes(16));
 
 
         $stmt = $pdo->prepare("INSERT INTO admin (id_admin, rule, username, password, password_hash) VALUES (:id, :rule, :username, :password, :password_hash)");
@@ -800,7 +799,7 @@ try {
             ':id'            => (string) $adminnumber,
             ':rule'          => 'administrator',
             ':username'      => 'admin',
-            ':password'      => $randomString,
+            ':password'      => '',
             ':password_hash' => password_hash($randomString, PASSWORD_DEFAULT),
         ]);
     } else {
@@ -4150,6 +4149,11 @@ try {
     rxSafeAddIndex($connect, "invoice",         "idx_invoice_time_cron", "time_cron");
     rxSafeAddCompositeIndex($connect, "Payment_report", "idx_pr_status_method", ["payment_Status", "Payment_Method"]);
     rxSafeAddUniqueIndex($connect, "invoice", "uniq_invoice_username", ["username"], ["username" => 191]);
+    $invoiceNameIndex = $connect->query("SHOW INDEX FROM invoice WHERE Key_name = 'uniq_invoice_username'");
+    if (!$invoiceNameIndex || $invoiceNameIndex->num_rows === 0) {
+        error_log('[table.php] invoice username uniqueness is not installed; review legacy duplicates before rebuilding the index.');
+    }
+
     rxSafeAddIndex($connect, "user",            "idx_user_checkstatus", "checkstatus");
     rxSafeAddIndex($connect, "support_message", "idx_sm_tracking",      "Tracking");
     rxSafeAddIndex($connect, "support_message", "idx_sm_iduser",        "iduser");
@@ -4306,3 +4310,48 @@ if ($rxRenewalIdentifierProblems !== []) {
     throw new RuntimeException('renewal identifier upgrade failed: ' . implode('; ', $rxRenewalIdentifierProblems));
 }
 
+
+// These migrations depend on tables created by the earlier installation stages.
+rxSafeAddColumn($connect, 'user', 'ui_section', 'VARCHAR(24) NULL');
+rxSafeAddColumn($connect, 'invoice', 'inboundid', 'TEXT NULL');
+rxSafeAddColumn($connect, 'invoice', 'notice_days', 'SMALLINT UNSIGNED NULL');
+rxSafeAddColumn($connect, 'invoice', 'notice_gb', 'SMALLINT UNSIGNED NULL');
+rxSafeAddColumn($connect, 'service_other', 'recheck_after', 'INT UNSIGNED NOT NULL DEFAULT 0');
+rxSafeAddCompositeIndex($connect, 'service_other', 'idx_service_other_recheck', ['recheck_after', 'id']);
+foreach (['user' => ['ui_section'], 'invoice' => ['inboundid', 'notice_days', 'notice_gb'], 'service_other' => ['recheck_after']] as $rxTable => $rxColumns) {
+    foreach ($rxColumns as $rxColumn) {
+        if (!\Faoxima\Core\Database\Db::rxTableColumnPresent($pdo, $rxTable, $rxColumn)) {
+            throw new RuntimeException("{$rxTable}.{$rxColumn} upgrade failed");
+        }
+    }
+}
+try {
+    \Faoxima\Admin\Activity\ActivitySchema::install($pdo, false);
+} catch (Throwable $error) {
+    // Some managed databases grant table access separately from the TRIGGER privilege.
+    error_log('[table.php activity setup] ' . $error->getMessage());
+}
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS admin_login_attempt (
+    client_key CHAR(64) COLLATE utf8mb4_bin NOT NULL,
+    window_started INT UNSIGNED NOT NULL,
+    attempts SMALLINT UNSIGNED NOT NULL,
+    PRIMARY KEY (client_key, window_started),
+    KEY idx_admin_login_window (window_started)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+
+// Repair databases that have already run the preview migration with an ASCII key.
+$rxLoginKey = $pdo->query("SHOW FULL COLUMNS FROM admin_login_attempt WHERE Field = 'client_key'")->fetch(PDO::FETCH_ASSOC);
+if (($rxLoginKey['Collation'] ?? '') !== 'utf8mb4_bin') {
+    $pdo->exec('ALTER TABLE admin_login_attempt CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_bin');
+}
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS panel_health (
+    panel_code VARCHAR(191) NOT NULL PRIMARY KEY,
+    checked_at INT UNSIGNED NOT NULL,
+    successful_at INT UNSIGNED NULL,
+    reachable TINYINT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+$pdo->exec(\Faoxima\Api\Runtime\Auth::sessionTableDefinition());
+\Faoxima\Admin\Security\WebAccess::migrateCredentials($pdo);

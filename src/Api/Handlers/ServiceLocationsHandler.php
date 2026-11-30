@@ -17,44 +17,24 @@ final class ServiceLocationsHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $invoice = $this->subscriptionInvoice($username);
 
-        $currentPanel = (string)($invoice['Service_location'] ?? '');
-        $agent = (string)($this->user['agent'] ?? 'f');
-
-        $rows = \Faoxima\Api\Runtime\Db::fetchAll(
-            "SELECT * FROM marzban_panel
-              WHERE status = 'active'
-                AND type != 'jovadpanel'
-                AND (agent = :agent OR agent = 'all')
-                AND name_panel != :current ORDER BY (position = 0) ASC, position ASC, id ASC",
-            [':agent' => $agent, ':current' => $currentPanel]
-        );
-
-        $list = [];
-        foreach ((is_array($rows) ? $rows : []) as $row) {
-            if (($row['changeloc'] ?? '') === 'offchangeloc') continue;
-
-            $hide = $this->decodeJsonField($row['hide_user'] ?? null);
-            if (!empty($hide) && in_array((string)$this->user['id'], array_map('strval', $hide), true)) {
-                continue;
-            }
-
-            $list[] = [
-                'id'    => (string)$row['code_panel'],
-                'name'  => (string)$row['name_panel'],
-                'price' => (int)($row['priceChangeloc'] ?? 0),
-            ];
+        $source = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'name_panel', $invoice['Service_location'], 'select', ['cache' => false]);
+        if (!is_array($source) || $source === []) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'پنل فعلی اشتراک پیدا نشد.');
         }
-
-        $limitJson = json_decode((string)($this->setting['limitnumber'] ?? ''), true);
-        $limitAll = (int)($limitJson['all'] ?? 0);
-        $limitFreeMax = (int)($limitJson['free'] ?? 0);
-        $limitEnforced = (int)($this->setting['statuslimitchangeloc'] ?? 0) === 1;
-        $userLimitUsed = (int)($this->user['limitchangeloc'] ?? 0);
-
+        $policy = \Faoxima\Services\Subscriptions\RelocationPolicy::class;
+        $limit = $policy::quote($this->setting, $this->user, []);
+        $destinations = $limit['limit_left'] === 0 ? []
+            : $policy::destinations(\Faoxima\Api\Runtime\Db::pdo(), $source, $this->user, true);
+        $panels = array_map(fn (array $row): array => [
+            'id' => (string) $row['code_panel'],
+            'name' => (string) $row['name_panel'],
+            'price' => $policy::quote($this->setting, $this->user, $row)['price'],
+        ], $destinations);
         \Faoxima\Api\Runtime\Response::ok([
-            'panels'      => $list,
-            'is_free'     => !$limitEnforced || $userLimitUsed < $limitFreeMax,
-            'limit_left'  => $limitEnforced ? max(0, $limitAll - $userLimitUsed) : null,
+            'panels' => $panels,
+            'source_panel' => $source['name_panel'],
+            'is_free' => $limit['free_left'] > 0,
+            'limit_left' => $limit['limit_left'],
         ]);
     }
 }

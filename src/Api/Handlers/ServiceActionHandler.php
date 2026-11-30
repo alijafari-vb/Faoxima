@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Faoxima\Api\Handlers;
 
 use Faoxima\Services\Fulfillment\SubscriptionRefunds;
+use Faoxima\Services\Subscriptions\RelocationPolicy;
+use Faoxima\Services\Subscriptions\SubscriptionRelocation;
 use ManagePanel;
 use Throwable;
 
@@ -65,7 +67,7 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
             if ($targetPanel === '') {
                 \Faoxima\Api\Runtime\Response::fail(422, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_select_new_location', '❌ موقعیت جدید را انتخاب کنید.'));
             }
-            $this->performChangeLocation($invoice, $targetPanel);
+            $this->performChangeLocation($invoice, $targetPanel, $payload['expected_price'] ?? null, $payload['expected_source'] ?? null);
             return;
         }
 
@@ -241,133 +243,43 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
         ]);
     }
 
-    private function performChangeLocation(array $invoice, string $targetPanelCode): void
+    private function performChangeLocation(array $invoice, string $targetPanelCode, mixed $expectedPrice, mixed $expectedSource): void
     {
-        $svcUsername = (string)($invoice['username'] ?? '');
-        $oldPanelName = (string)($invoice['Service_location'] ?? '');
-        if ($svcUsername === '' || $oldPanelName === '') {
-            \Faoxima\Api\Runtime\Response::fail(422, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_incomplete_service_info', '❌ اطلاعات اشتراک ناقص است.'));
+        $db = \Faoxima\Api\Runtime\Db::pdo();
+        $svcUsername = (string) $invoice['username'];
+        $oldPanelName = (string) $invoice['Service_location'];
+        $oldPanel = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'name_panel', $oldPanelName, 'select', ['cache' => false]);
+        $newPanel = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'code_panel', $targetPanelCode, 'select', ['cache' => false]);
+        if (!is_array($oldPanel) || !is_array($newPanel) || !RelocationPolicy::allows($oldPanel, $newPanel, $this->user, true)) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'این موقعیت برای جابه‌جایی اشتراک در دسترس نیست.');
         }
-
-        $oldPanel = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'name_panel', $oldPanelName, 'select');
-        if (!is_array($oldPanel) || empty($oldPanel)) {
-            \Faoxima\Api\Runtime\Response::fail(404, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_current_panel_not_found', '❌ پنل فعلی سرویس پیدا نشد.'));
+        if ($expectedSource !== null && $expectedSource !== $oldPanelName) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'موقعیت فعلی تغییر کرده است. دوباره پیش‌نمایش بگیرید.');
         }
-
-        $newPanel = \Faoxima\Core\Database\Db::select('marzban_panel', '*', 'code_panel', $targetPanelCode, 'select');
-        if (!is_array($newPanel) || empty($newPanel)) {
-            \Faoxima\Api\Runtime\Response::fail(404, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_new_location_not_found', '❌ موقعیت جدید پیدا نشد.'));
+        $quote = RelocationPolicy::quote($this->setting, $this->user, $newPanel);
+        if ($quote['limit_left'] === 0) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'سهمیهٔ تغییر موقعیت شما تمام شده است.');
         }
-
-        if (\Faoxima\Services\Panels\Drivers\JovadPanel::jovadMiniAppPanelBlocked($newPanel)) {
-            \Faoxima\Api\Runtime\Response::fail(403, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_jovad_location_blocked', '❌ انتقال موقعیت به این پنل از طریق مینی‌اپ امکان‌پذیر نیست.'));
+        if ($expectedPrice !== $quote['price'] && !($expectedPrice === null && $quote['price'] === 0)) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'هزینه تغییر کرده است. موقعیت و مبلغ را دوباره بررسی کنید.');
         }
-
-        if (($newPanel['changeloc'] ?? '') === 'offchangeloc') {
-            \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_unavailable_for_target', '❌ این قابلیت برای موقعیت مقصد در دسترس نیست.'));
-        }
-
-        $marzbanCount = (int) \Faoxima\Api\Runtime\Db::fetchScalar(
-            "SELECT COUNT(*) FROM marzban_panel WHERE status = 'active'"
-        );
-        if ($marzbanCount <= 1) {
-            \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_no_other_location', '❌ موقعیت دیگری برای انتقال وجود ندارد.'));
-        }
-        if ((string)$newPanel['code_panel'] === (string)$oldPanel['code_panel']) {
-            \Faoxima\Api\Runtime\Response::fail(422, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_target_same_as_current', '❌ موقعیت مقصد نمی‌تواند همان موقعیت فعلی باشد.'));
-        }
-
-        $limitJson = json_decode((string)($this->setting['limitnumber'] ?? ''), true);
-        $limitAll  = (int)($limitJson['all']  ?? 0);
-        $limitFreeMax = (int)($limitJson['free'] ?? 0);
-        $limitEnforced = (int)($this->setting['statuslimitchangeloc'] ?? 0) === 1;
-        $userLimitUsed = (int)($this->user['limitchangeloc'] ?? 0);
-
-        if ($limitEnforced && $userLimitUsed >= $limitAll) {
-            \Faoxima\Api\Runtime\Response::fail(403, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_limit_reached', '❌ محدودیت تغییر لوکیشن شما به پایان رسیده است.'));
-        }
-        $isFree = !$limitEnforced || $userLimitUsed < $limitFreeMax;
-
-        $agent = (string)($this->user['agent'] ?? 'f');
-
-        if ((string)($invoice['name_product'] ?? '') === '🛍 حجم دلخواه' || (string)($invoice['name_product'] ?? '') === '⚙️ سرویس دلخواه') {
-            $product = ['inbounds' => null];
-        } else {
-            $product = \Faoxima\Api\Runtime\Db::fetchOne(
-                "SELECT * FROM product WHERE (FIND_IN_SET(:loc, Location) > 0 OR Location = '/all') AND name_product = :name AND (FIND_IN_SET(:agent, REPLACE(agent, ' ', '')) > 0 OR agent IN ('all', 'allusers'))",
-                [':loc' => $invoice['Service_location'], ':name' => $invoice['name_product'], ':agent' => $agent]
-            );
-        }
-
-        if (($newPanel['type'] ?? '') === 'Manualsale' && ($oldPanel['url_panel'] ?? '') === ($newPanel['url_panel'] ?? '')) {
-            \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_transfer_to_panel_unavailable', '❌ امکان انتقال به این پنل وجود ندارد.'));
-        }
-
         $managePanel = new ManagePanel();
-        $remoteUser = $managePanel->DataUser($oldPanelName, $svcUsername);
-        if (!is_array($remoteUser) || ($remoteUser['status'] ?? '') === 'on_hold') {
-            \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_config_on_hold_no_transfer', '❌ کانفیگ شما در وضعیت استفاده‌نشده است و امکان انتقال موقعیت وجود ندارد.'));
+        $remote = $managePanel->DataUser($oldPanelName, $svcUsername, 'links', (string) $invoice['id_invoice']);
+        $payload = RelocationPolicy::provisioning($db, $invoice, $this->user, $newPanel, is_array($remote) ? $remote : []);
+        if (isset($payload['error'])) {
+            \Faoxima\Api\Runtime\Response::fail(409, $payload['error']);
         }
-        if (($remoteUser['status'] ?? '') !== 'active') {
-            \Faoxima\Api\Runtime\Response::fail(409, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_status_forbids_transfer', '❌ وضعیت اشتراک فعلی اجازه انتقال نمی‌دهد.'));
-        }
-
-        $priceChange = $isFree ? 0 : (float)($newPanel['priceChangeloc'] ?? 0);
-
-        $discount = (int)($this->user['pricediscount'] ?? 0);
-        if ($discount !== 0 && $priceChange > 0) {
-            $priceChange = $priceChange - (($priceChange * $discount) / 100);
-        }
-
-        $balance = (float)($this->user['Balance'] ?? 0);
-        if (is_callable([\Faoxima\Orders\Checkout\Checkout::class, 'available'])) {
-            $balance = (float) \Faoxima\Orders\Checkout\Checkout::available(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id'])['available'];
-        }
-        $maxBuyAgent = (int)($this->user['maxbuyagent'] ?? 0);
-
-        if ($priceChange > $balance) {
-            if ($agent === 'n2' && $maxBuyAgent !== 0) {
-                if (($balance - $priceChange) < (-1 * $maxBuyAgent)) {
-                    \Faoxima\Api\Runtime\Response::fail(402, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_purchase_limit_exhausted', '❌ مبلغ مجاز خرید شما به اتمام رسیده است.'));
-                }
-            } elseif ($agent !== 'n2') {
-                \Faoxima\Api\Runtime\Response::fail(402, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_insufficient_balance_changeloc', '❌ موجودی کیف پول شما برای انتقال موقعیت کافی نیست. لطفاً ابتدا کیف پول را شارژ کنید.'));
-            }
-        }
-
-        if (is_array($product) && ($product['inbounds'] ?? null) !== null) {
-            $newPanel['inboundid'] = $product['inbounds'];
-        }
-
-        $dataLimit = 0;
-        if (($remoteUser['data_limit'] ?? 0) != 0) {
-            $dataLimit = (int)($remoteUser['data_limit'] ?? 0) - (int)($remoteUser['used_traffic'] ?? 0);
-        }
-
-        $datac = [
-            'expire'     => $remoteUser['expire'] ?? null,
-            'data_limit' => $dataLimit,
-            'from_id'    => $this->user['id'],
-            'username'   => $svcUsername,
-            'type'       => 'usertest',
-            'ip_limit'   => (int)($invoice['ip_limit'] ?? 0),
-        ];
-
-        if (($remoteUser['data_limit'] ?? 0) > 0 && $dataLimit <= 0) {
-            \Faoxima\Api\Runtime\Response::fail(409, 'حجم اشتراک تمام شده است.');
-        }
-        $move = \Faoxima\Services\Subscriptions\SubscriptionRelocation::move(
-            \Faoxima\Api\Runtime\Db::pdo(), $managePanel, $invoice, $this->user, $oldPanel, $newPanel, $datac, $priceChange
-        );
+        $move = SubscriptionRelocation::move($db, $managePanel, $invoice, $this->user, $oldPanel, $newPanel, $payload,
+            $quote['price'], $this->setting);
         if (isset($move['error'])) {
-            \Faoxima\Api\Runtime\Response::fail(409, $move['error']);
+            \Faoxima\Api\Runtime\Response::fail(409, $move['error'], ['operation_id' => $move['operation_id'] ?? null]);
         }
         $remoteOut = $move['result'];
         ServiceHandler::invalidatePanelCache($oldPanelName, $svcUsername, $invoice['id_invoice']);
         ServiceHandler::invalidatePanelCache($newPanel['name_panel'], $svcUsername, $invoice['id_invoice']);
 
         $subLink = ($newPanel['sublink'] ?? '') === 'onsublink' ? (string)($remoteOut['subscription_url'] ?? '') : '';
-        $newConfigs = is_array($remoteOut['configs'] ?? null)
+        $newConfigs = ($newPanel['config'] ?? '') === 'onconfig' && is_array($remoteOut['configs'] ?? null)
             ? array_values(array_filter(array_map('strval', $remoteOut['configs']), static function ($c) { return trim($c) !== ''; }))
             : [];
 
@@ -405,6 +317,7 @@ final class ServiceActionHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         \Faoxima\Api\Runtime\Response::ok([
             'kind'             => 'change_location_done',
+            'operation_id'     => $move['operation_id'],
             'message'          => \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_changeloc_success_tpl', '✅ موقعیت اشتراک شما با موفقیت به «{panel_name}» تغییر کرد.'), ['panel_name' => $newPanel['name_panel']]),
             'username'         => $svcUsername,
             'panel_name'       => (string)$newPanel['name_panel'],

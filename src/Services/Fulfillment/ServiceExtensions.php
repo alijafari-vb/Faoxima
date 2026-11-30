@@ -122,7 +122,8 @@ final class ServiceExtensions
         if ($nameloc === null || !is_numeric($volume) || $volume <= 0) {
             return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'getextravolumeuser_subscription_unresolved');
         }
-        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])) {
+        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])
+            || SubscriptionInvoice::hasOpenTransfer($pdo, (string) $nameloc['id_invoice'])) {
             return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'subscription_change_in_progress', true);
         }
         $latest = SubscriptionInvoice::forPayment($pdo, (string) $Payment_report['id_user'], $steppay[0], SubscriptionInvoice::paymentReference($nameloc));
@@ -307,7 +308,8 @@ final class ServiceExtensions
         if ($nameloc === null || !is_numeric($tmieextra) || $tmieextra <= 0) {
             return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'getextratimeuser_subscription_unresolved');
         }
-        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])) {
+        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])
+            || SubscriptionInvoice::hasOpenTransfer($pdo, (string) $nameloc['id_invoice'])) {
             return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'subscription_change_in_progress', true);
         }
         $latest = SubscriptionInvoice::forPayment($pdo, (string) $Payment_report['id_user'], $steppay[0], SubscriptionInvoice::paymentReference($nameloc));

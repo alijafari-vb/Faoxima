@@ -1,5 +1,28 @@
 <?php
 ini_set('error_log', 'error.log');
+require_once __DIR__ . '/../src/bootstrap.php';
+
+$provided = $_SERVER['HTTP_X_CARD_SMS_SECRET'] ?? null;
+$name_bank = $_POST['bank'] ?? null;
+$valuepost = $_POST['message'] ?? null;
+if ($provided === null && count($_POST) === 1) {
+    // Existing forwarders can keep their form-field convention using the dedicated secret.
+    $key = array_key_first($_POST);
+    if (is_string($key) && str_contains($key, '_')) {
+        [$encoded, $name_bank] = explode('_', $key, 2);
+        $provided = base64_decode($encoded, true);
+        $valuepost = $_POST[$key];
+    }
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+    || !\Faoxima\Admin\Security\OperationalSecret::matches('FAOXIMA_CARD_SMS_SECRET', $provided)) {
+    http_response_code(401);
+    return;
+}
+if (!is_string($name_bank) || !is_string($valuepost) || strlen($valuepost) > 8192) {
+    http_response_code(400);
+    return;
+}
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../jdf.php';
 require_once __DIR__ . '/../botapi.php';
@@ -7,14 +30,6 @@ require_once __DIR__ . '/../panels.php';
 require_once __DIR__ . '/../function.php';
 require_once __DIR__ . '/../keyboard.php';
 $ManagePanel = new ManagePanel();
-require __DIR__ . '/../vendor/autoload.php';
-use Endroid\QrCode\Builder\Builder;
-use Endroid\QrCode\Encoding\Encoding;
-use Endroid\QrCode\ErrorCorrectionLevel;
-use Endroid\QrCode\Label\Font\OpenSans;
-use Endroid\QrCode\Label\LabelAlignment;
-use Endroid\QrCode\RoundBlockSizeMode;
-use Endroid\QrCode\Writer\PngWriter;
 
 $PaySetting = mysqli_fetch_assoc(mysqli_query($connect, "SELECT (ValuePay) FROM PaySetting WHERE NamePay = 'statuscardautoconfirm'"))['ValuePay'];
 $_cvSetting = mysqli_fetch_assoc(mysqli_query($connect, "SELECT card_verify_status FROM setting LIMIT 1"));
@@ -22,15 +37,6 @@ if (is_array($_cvSetting) && (($_cvSetting['card_verify_status'] ?? 'offcardveri
     return;
 }
 if($PaySetting == "onautoconfirm"){
-$name_post = array_keys($_POST);
-$name_post = array_map('htmlspecialchars', $name_post);
-$name_post = preg_split("/_+/", $name_post[0] ?? '', 2);
-if (count($name_post) !== 2 || $name_post[0] === '' || $name_post[1] === '') return;
-$secret_key = \Faoxima\Core\Database\Db::select("admin", "*", "password", base64_decode($name_post[0]), "count");
-if($secret_key == 0)return;
-$name_bank = $name_post[1];
-$valuepost = $_POST["{$name_post[0]}_$name_bank"] ?? null;
-if (!is_string($valuepost)) return;
 $amountInteger = null;
 $setting = mysqli_fetch_assoc(mysqli_query($connect, "SELECT * FROM setting"));
 $admin_ids = array_column(mysqli_fetch_all(mysqli_query($connect, "SELECT (id_admin) FROM admin"), MYSQLI_ASSOC), 'id_admin');
@@ -120,47 +126,23 @@ if(preg_match('/(\d{1,3}(?:,\d{3})*\+)/', $valuepost, $matches)) {
 
 if (is_numeric($amountInteger) && substr($amountInteger, -3) === '000')return;
 if(isset($amountInteger) && $amountInteger !== NULL){
-    $_sbvExcl = (method_exists(\Faoxima\Payments\Receipts\ReceiptRuntime::class, 'rx_sbv_has_schema') && \Faoxima\Payments\Receipts\Settings::hasSchema($pdo)) ? " AND NOT EXISTS (SELECT 1 FROM card_sms_payment csp WHERE csp.id_order = Payment_report.id_order)" : "";
-    $_stmt = $connect->prepare("SELECT * FROM Payment_report WHERE price = ? AND Payment_Method = 'cart to cart' AND (payment_Status = 'Unpaid' OR payment_Status = 'waiting')" . $_sbvExcl);
-    $_amtFloat = (float)$amountInteger;
-    $_stmt->bind_param("d", $_amtFloat);
-    $_stmt->execute();
-    $datauser = $_stmt->get_result()->fetch_assoc();
-    $_stmt->close();
-    if (!$datauser) return;
-    $order_id = $datauser['id_order'];
-    $_stmt = $connect->prepare("SELECT * FROM Payment_report WHERE id_order = ? LIMIT 1");
-    $_stmt->bind_param("s", $order_id);
-    $_stmt->execute();
-    $Payment_report = $_stmt->get_result()->fetch_assoc();
-    $_stmt->close();
-    if(!isset($Payment_report['price']) || $Payment_report['price'] == null)return;
-    if (method_exists(\Faoxima\Payments\Receipts\ReceiptRuntime::class, 'rx_sbv_is_verify_order') && \Faoxima\Payments\Receipts\ReceiptOrders::isVerifyOrder($pdo, (string) $order_id)) return;
-    $_uid = $Payment_report['id_user'];
-    $_stmt = $connect->prepare("SELECT * FROM user WHERE id = ? LIMIT 1");
-    $_stmt->bind_param("s", $_uid);
-    $_stmt->execute();
-    $Balance_id = $_stmt->get_result()->fetch_assoc();
-    $_stmt->close();
-    $textbotlang = \Faoxima\Telegram\Conversation\ConversationData::languagechange('../text.json');
+    $_amtFloat = (float) $amountInteger;
+    try {
+        $claimed = \Faoxima\Payments\Settlement\CallbackClaims::claimCard(
+            $pdo, $_amtFloat, hash('sha256', $name_bank . "\n" . trim($valuepost))
+        );
+    } catch (Throwable $error) {
+        error_log('[card] verified SMS claim failed: ' . $error::class);
+        http_response_code(503);
+        return;
+    }
+    if ($claimed === null) return;
+    $Payment_report = $claimed['payment'];
+    $token = $claimed['token'];
+    $order_id = $Payment_report['id_order'];
+    $Balance_id = \Faoxima\Core\Database\Db::select('user', '*', 'id', $Payment_report['id_user'], 'select');
+    $textbotlang = \Faoxima\Telegram\Conversation\ConversationData::languagechange(__DIR__ . '/../text.json');
 
-    if ($Payment_report['payment_Status'] == "paid" || $Payment_report['payment_Status'] == "reject") {
-        telegram('answerCallbackQuery', array(
-            'callback_query_id' => $callback_query_id,
-            'text' => $textbotlang['Admin']['Payment']['reviewedpayment'],
-            'show_alert' => true,
-            'cache_time' => 5,
-        ));
-        return;}
-        try {
-            $token = \Faoxima\Payments\Settlement\CallbackClaims::claimCard(
-                $pdo, $Payment_report, $_amtFloat, hash('sha256', $name_bank . "\n" . trim($valuepost))
-            );
-        } catch (Throwable $error) {
-            error_log('[card] verified SMS claim failed: ' . $error->getMessage());
-            return;
-        }
-        if ($token === null) return;
         if (method_exists(\Faoxima\Core\Database\SelectCache::class, 'clearSelectCache')) \Faoxima\Core\Database\SelectCache::clearSelectCache('Payment_report');
         $settled = \Faoxima\Payments\Settlement\CallbackClaims::settleDelivery(
             $pdo, (string) $order_id, $Payment_report,

@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Faoxima\Api\Runtime;
 
 use InvalidArgumentException;
+use Faoxima\Core\Database\Db;
+use PDO;
 use RuntimeException;
-use Throwable;
 
 final class Auth
 {
@@ -113,11 +114,10 @@ final class Auth
             throw new RuntimeException('Contact verification failed');
         }
 
-        if (isset($data['auth_date'])) {
-            $authDate = (int)$data['auth_date'];
-            if ($authDate > 0 && (time() - $authDate) > 86400) {
-                throw new RuntimeException('Contact data has expired');
-            }
+        $authDate = $data['auth_date'] ?? null;
+        $now = time();
+        if (!is_string($authDate) || !ctype_digit($authDate) || (int) $authDate < $now - 86400 || (int) $authDate > $now + 30) {
+            throw new RuntimeException('Contact data has expired or has an invalid date');
         }
 
         $contactRaw = $data['contact'] ?? null;
@@ -239,22 +239,39 @@ final class Auth
 
     public static function userFromToken(string $token): ?array
     {
-        if ($token === '') return null;
-        $row = \Faoxima\Core\Database\Db::select('user', '*', 'token', $token, 'select');
+        if (preg_match('/\A[0-9a-f]{64}\z/', $token) !== 1) {
+            return null;
+        }
+        $pdo = Db::getDatabaseConnection();
+        $query = $pdo->prepare('SELECT user.* FROM miniapp_session JOIN user ON user.id = miniapp_session.user_id
+            WHERE miniapp_session.token_hash = UNHEX(?) AND miniapp_session.expires_at > ?');
+        $query->execute([hash('sha256', $token), time()]);
+        $row = $query->fetch(PDO::FETCH_ASSOC);
         return is_array($row) ? $row : null;
     }
 
 
     public static function issueToken(int $userId): string
     {
-        try {
-            $token = bin2hex(random_bytes(20));
-        } catch (Throwable $e) {
-            \Faoxima\Api\Runtime\Logger::exception($e, 'Failed to generate session token');
-            throw new RuntimeException('Failed to generate session token');
+        $pdo = Db::getDatabaseConnection();
+        $token = bin2hex(random_bytes(32));
+        $now = time();
+        $pdo->prepare('INSERT INTO miniapp_session (token_hash, user_id, expires_at) VALUES (UNHEX(?), ?, ?)')
+            ->execute([hash('sha256', $token), (string) $userId, $now + 86400]);
+        if (random_int(1, 32) === 1) {
+            $pdo->prepare('DELETE FROM miniapp_session WHERE expires_at <= ? ORDER BY expires_at LIMIT 500')->execute([$now]);
         }
-        \Faoxima\Core\Database\Db::update('user', 'token', $token, 'id', $userId);
         return $token;
+    }
+
+    public static function sessionTableDefinition(): string
+    {
+        return 'CREATE TABLE IF NOT EXISTS miniapp_session (
+            token_hash BINARY(32) NOT NULL PRIMARY KEY,
+            user_id VARCHAR(32) NOT NULL,
+            expires_at INT UNSIGNED NOT NULL,
+            KEY idx_miniapp_session_expires (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
     }
 
     private static function getAllHeadersCompat(): array

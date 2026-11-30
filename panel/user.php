@@ -62,6 +62,12 @@ unset($adminWebPage);
 
     <section id="main-content">
         <div class="wrapper fx-page-user-detail">
+            <?php $walletFeedback = $_SESSION['wallet_adjustment_feedback'] ?? [];
+            if (($walletFeedback['user'] ?? null) === (string) $user['id']): unset($_SESSION['wallet_adjustment_feedback']); ?>
+                <p class="<?= $walletFeedback['ok'] ? 'badge badge-success' : 'badge badge-danger' ?>" role="status">
+                    <?= htmlspecialchars($walletFeedback['message'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+                </p>
+            <?php endif; ?>
 
             <div class="page-head">
                 <div>
@@ -165,6 +171,7 @@ unset($adminWebPage);
                     <div class="card__title"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('sliders', 'svg-icon svg-md'); ?><span>عملیات مدیریت</span></div>
                 </div>
                 <div class="actions-grid">
+                    <?php if ($__hdr_can_manage_subscriptions): ?>
                     <?php if ($user['User_Status'] == 'block'): ?>
                         <form method="POST" action="user.php?id=<?php echo urlencode((string)$user['id']); ?>" style="margin:0;">
                             <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars($_csrf, ENT_QUOTES, 'UTF-8'); ?>">
@@ -210,12 +217,14 @@ unset($adminWebPage);
                         </button>
                     </form>
 
+                    <?php endif; ?>
                     <button onclick="openModal('modal-send-msg')" class="btn btn-outline btn-block">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('paper-plane', 'svg-icon'); ?> ارسال پیام
                     </button>
                 </div>
             </div>
 
+            <?php if ($__hdr_can_manage_subscriptions): ?>
             <div class="card user-private-codes">
                 <div class="card__head">
                     <div class="card__title"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('ticket', 'svg-icon svg-md'); ?><span>کدهای اختصاصی این کاربر</span></div>
@@ -305,6 +314,7 @@ unset($adminWebPage);
                 </div>
             </div>
 
+            <?php endif; ?>
             <?php if (isset($activityUser)): ?>
                 <div class="fx-workspace">
                     <?php require __DIR__ . '/lib/subscriptions/profile.php'; ?>
@@ -403,6 +413,11 @@ unset($adminWebPage);
         <form action="user.php?id=<?php echo urlencode((string)$user['id']); ?>" method="POST">
             <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars($_csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="_action" value="user_balance_add">
+            <input type="hidden" name="adjustment" value="<?= bin2hex(random_bytes(16)) ?>">
+            <div class="form-group">
+                <label for="wallet-reason-add" class="form-label">دلیل تغییر موجودی</label>
+                <input id="wallet-reason-add" type="text" name="reason" class="form-control" maxlength="300" required>
+            </div>
             <div class="form-group">
                 <label class="form-label">مبلغ (تومان)</label>
                 <input type="text" name="priceadd" class="form-control" data-money placeholder="مثلا 50000" required>
@@ -421,6 +436,11 @@ unset($adminWebPage);
         <form action="user.php?id=<?php echo urlencode((string)$user['id']); ?>" method="POST">
             <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars($_csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="_action" value="user_balance_lower">
+            <input type="hidden" name="adjustment" value="<?= bin2hex(random_bytes(16)) ?>">
+            <div class="form-group">
+                <label for="wallet-reason-lower" class="form-label">دلیل تغییر موجودی</label>
+                <input id="wallet-reason-lower" type="text" name="reason" class="form-control" maxlength="300" required>
+            </div>
             <div class="form-group">
                 <label class="form-label">مبلغ کسر (تومان)</label>
                 <input type="text" name="pricelow" class="form-control" data-money placeholder="مثلا 10000" required>

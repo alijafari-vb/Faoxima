@@ -102,10 +102,13 @@ $lookupActive = isset($filters['lookup']);
         <?php endif; ?>
     </form>
 
-    <?php if ($listing['unavailable'] > 0): ?>
+    <?php $onlineFailures = $listing['unavailable'] - ($listing['unsupported'] ?? 0);
+          if ($onlineFailures > 0 || !empty($listing['unsupported'])): ?>
         <div class="subscription-notice" data-tone="warn" role="status">
             <?= Icons::icon('circle-exclamation') ?>
-            وضعیت آنلاین <?= $subscriptionNum($listing['unavailable']) ?> موقعیت در دسترس نیست. نتیجه بر اساس موقعیت‌های پاسخ‌گو است.
+            <?php if ($onlineFailures > 0): ?>دریافت وضعیت آنلاین <?= $subscriptionNum($onlineFailures) ?> موقعیت ممکن نشد.<?php endif; ?>
+            <?php if (!empty($listing['unsupported'])): ?><?= $subscriptionNum($listing['unsupported']) ?> موقعیت از این استعلام پشتیبانی نمی‌کنند.<?php endif; ?>
+            فهرست بر اساس موقعیت‌های پاسخ‌گو است.
         </div>
     <?php endif; ?>
 

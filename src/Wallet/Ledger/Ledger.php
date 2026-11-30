@@ -2,6 +2,10 @@
 
 namespace Faoxima\Wallet\Ledger;
 
+use Faoxima\Core\Database\SelectCache;
+use Faoxima\Payments\Fulfillment\Store;
+use Faoxima\Wallet\Balance\Balances;
+use PDO;
 use Throwable;
 use RuntimeException;
 
@@ -36,6 +40,47 @@ final class Ledger
             error_log('wallet_ledger_record failed: ' . $e->getMessage());
             return false;
         }
+    }
+
+    public static function adjustByAdmin(PDO $pdo, string $userId, string $adminId, string $direction, int $amount, string $reason, string $operation): bool
+    {
+        if ($amount <= 0 || !in_array($direction, ['credit', 'debit'], true)
+            || !preg_match('/^[a-f0-9]{32}$/D', $operation) || $reason === '' || mb_strlen($reason) > 300) {
+            throw new RuntimeException('invalid_adjustment');
+        }
+        $applied = Store::tx($pdo, static function (PDO $pdo) use ($userId, $adminId, $direction, $amount, $reason, $operation): bool {
+            $lock = $pdo->prepare('SELECT Balance FROM user WHERE id = ? FOR UPDATE');
+            $lock->execute([$userId]);
+            $balance = $lock->fetchColumn();
+            if ($balance === false) {
+                throw new RuntimeException('missing_user');
+            }
+            $entry = $pdo->prepare("SELECT direction, amount, description, ref_id FROM wallet_ledger
+                WHERE id_user = ? AND id_order = ? AND ref_table = 'admin' LIMIT 1");
+            $entry->execute([$userId, $operation]);
+            $previous = $entry->fetch(PDO::FETCH_ASSOC);
+            if ($previous !== false) {
+                if ($previous['direction'] !== $direction || (int) $previous['amount'] !== $amount
+                    || $previous['description'] !== $reason || (string) $previous['ref_id'] !== $adminId) {
+                    throw new RuntimeException('adjustment_conflict');
+                }
+                return false;
+            }
+            if ($direction === 'debit' && (int) $balance < $amount) {
+                throw new RuntimeException('insufficient_balance');
+            }
+            $updated = $direction === 'credit' ? Balances::credit($pdo, $userId, $amount)
+                : (bool) (Balances::charge($pdo, $userId, $amount)['ok'] ?? false);
+            $category = $direction === 'credit' ? 'admin_credit' : 'admin_debit';
+            if (!$updated || !self::record($pdo, $userId, $direction, $amount, $category, $reason, $operation, 'admin', $adminId)) {
+                throw new RuntimeException('adjustment_failed');
+            }
+            return true;
+        });
+        if ($applied) {
+            SelectCache::clearSelectCacheRow('user', 'id', $userId);
+        }
+        return $applied;
     }
 
     public static function creditAndRecord($runtimePdo, $userId, $amount, string $category, callable $description, ?string $orderId, string $refTable, string $refId): string

@@ -79,8 +79,7 @@ final class VerifyHandler
         }
 
         try {
-            $existingToken = (string)($userRecord['token'] ?? '');
-            $token = $existingToken !== '' ? $existingToken : \Faoxima\Api\Runtime\Auth::issueToken($userId);
+            $token = \Faoxima\Api\Runtime\Auth::issueToken($userId);
         } catch (Throwable $e) {
             \Faoxima\Api\Runtime\Logger::exception($e, 'Failed to issue token');
             self::sendVerifyError(500, 'Failed to generate session token');

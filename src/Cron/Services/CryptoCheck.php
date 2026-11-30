@@ -335,16 +335,12 @@ final class CryptoCheck
         try {
             $stmt = $pdo->prepare("
                 SELECT p.id_order, p.time, p.id_user, p.id_invoice, p.crypto_currency, p.price,
-                       p.at_updated, p.crypto_check_count,
-                       i.username AS service_username,
-                       i.Status AS invoice_status, i.uuid AS invoice_uuid
+                       p.at_updated, p.crypto_check_count
                 FROM Payment_report p
-                LEFT JOIN invoice i ON i.username = SUBSTRING_INDEX(p.id_invoice, '|', -1)
                 WHERE {$this->aliasedWindow} AND p.payment_Status = 'paid'
                   AND p.Payment_Method = 'arze digital offline'
                   AND p.id_invoice LIKE 'getconfigafterpay|%'
                   AND (p.dec_not_confirmed IS NULL OR (p.dec_not_confirmed NOT LIKE '%auto-refund%' AND p.dec_not_confirmed NOT LIKE '%service-created%'))
-                  AND (i.uuid IS NULL OR i.uuid = '' OR LOWER(i.Status) = 'unpaid')
                   AND p.at_updated >= DATE_SUB(NOW(), INTERVAL 5 MINUTE)
                   AND COALESCE(p.crypto_check_count, 0) < 5
                 ORDER BY p.at_updated ASC
@@ -375,16 +371,13 @@ final class CryptoCheck
         $pdo = $this->pdo;
         $orderId = (string) $row['id_order'];
         $userId = (string) $row['id_user'];
-        $serviceUser = (string) ($row['service_username'] ?? '');
+        $before = $this->purchaseInvoice($row);
+        if ($before === null || strtolower((string) $before['Status']) !== 'unpaid' || !empty($before['uuid'])) {
+            return;
+        }
         $tryNow = (int) ($row['crypto_check_count'] ?? 0) + 1;
-        $this->log('INFO', 'retry stuck service creation', [
-            'order'        => $orderId,
-            'user'         => $userId,
-            'try'          => $tryNow,
-            'invoice_uuid' => $row['invoice_uuid'] ?: 'NULL',
-            'invoice_status' => $row['invoice_status'] ?: 'NULL',
-            'service_username' => $serviceUser,
-        ]);
+        $this->log('INFO', 'retry stuck service creation', ['order' => $orderId, 'user' => $userId, 'try' => $tryNow,
+            'invoice' => $before['id_invoice']]);
 
         try {
             $bump = $pdo->prepare("UPDATE Payment_report SET crypto_check_count = COALESCE(crypto_check_count,0)+1 WHERE id_order = :o");
@@ -395,24 +388,10 @@ final class CryptoCheck
         $this->runDirectPayment($orderId, 'retry ');
 
         try {
-            if ($serviceUser !== '') {
-                $check = $pdo->prepare("SELECT id_invoice, Status, uuid FROM invoice WHERE username = :u LIMIT 1");
-                $check->execute([':u' => $serviceUser]);
-                $now = $check->fetch(PDO::FETCH_ASSOC);
-                $activated = $now && (
-                    (string) $now['Status'] === 'active'
-                    || !empty($now['uuid'])
-                );
-                if ($activated && (string) $now['Status'] === 'unpaid') {
-                    $fix = $pdo->prepare("UPDATE invoice SET Status = 'active' WHERE id_invoice = :i");
-                    $fix->execute([':i' => $now['id_invoice']]);
-                }
-                if (!$activated) {
-                    $this->log('WARN', 'retry did not create service', [
-                        'order' => $orderId,
-                        'try'   => $tryNow,
-                    ]);
-                }
+            $after = $this->purchaseInvoice($row);
+            if ($after && (string) $after['id_invoice'] === (string) $before['id_invoice']
+                && strtolower((string) $after['Status']) === 'unpaid' && !empty($after['uuid'])) {
+                $this->activateInvoiceFallback($row, $orderId);
             }
         } catch (Throwable $e) {
             $this->log('ERROR', 'retry post-check failed', [
@@ -714,25 +693,63 @@ final class CryptoCheck
         }
     }
 
+    private function purchaseInvoice(array $payment): ?array
+    {
+        $operation = (string) ($payment['id_invoice'] ?? '');
+        $prefix = 'getconfigafterpay|';
+        if (!str_starts_with($operation, $prefix)) {
+            return null;
+        }
+        $username = substr($operation, strlen($prefix));
+        $owner = (string) ($payment['id_user'] ?? '');
+        if ($owner === '' || $username === '') {
+            return null;
+        }
+        $checkout = $this->pdo->prepare("SELECT meta FROM checkout_order WHERE id_user = ? AND BINARY op_key = ?
+            AND (payment_order_id = ? OR settle_order_id = ?) ORDER BY id DESC LIMIT 1");
+        $order = (string) ($payment['id_order'] ?? '');
+        $checkout->execute([$owner, $operation, $order, $order]);
+        $metadata = json_decode((string) $checkout->fetchColumn(), true);
+        $invoice = $metadata['invoice_id'] ?? null;
+        $sql = 'SELECT id_invoice, username, Status, uuid, time_sell FROM invoice WHERE id_user = ? AND BINARY username = ?';
+        $params = [$owner, $username];
+        if (is_string($invoice) && $invoice !== '') {
+            $sql .= ' AND BINARY id_invoice = ?';
+            $params[] = $invoice;
+        }
+        $stmt = $this->pdo->prepare($sql . ' LIMIT 2');
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) !== 1) {
+            return null;
+        }
+        if (!$invoice) {
+            $time = \Faoxima\Services\Subscriptions\SubscriptionInvoice::paymentTime((string) ($payment['time'] ?? ''));
+            if ($time === null || (int) $rows[0]['time_sell'] <= 0 || (int) $rows[0]['time_sell'] > $time) {
+                return null;
+            }
+        }
+        return $rows[0];
+    }
+
     private function activateInvoiceFallback(array $row, string $orderId): void
     {
         try {
-            $parts = explode('|', (string) ($row['id_invoice'] ?? ''));
-            $username = $parts[1] ?? '';
-            if ($username === '' || strpos((string) ($row['id_invoice'] ?? ''), 'getconfigafterpay|') !== 0) {
-                return;
-            }
-            $stmt = $this->pdo->prepare("SELECT id_invoice, Status, uuid FROM invoice WHERE username = :u LIMIT 1");
-            $stmt->execute([':u' => $username]);
-            $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
+            $invoice = $this->purchaseInvoice($row);
+            $username = $invoice['username'] ?? '';
             if ($invoice && !empty($invoice['uuid']) && (string) $invoice['Status'] === 'unpaid') {
                 $this->log('WARN', 'invoice created but not activated, fixing', [
                     'order'     => $orderId,
                     'invoice'   => $invoice['id_invoice'],
                     'username'  => $username,
                 ]);
-                $fix = $this->pdo->prepare("UPDATE invoice SET Status = 'active' WHERE id_invoice = :i");
-                $fix->execute([':i' => $invoice['id_invoice']]);
+                $fix = $this->pdo->prepare("UPDATE invoice SET Status = 'active' WHERE id_invoice = ? AND id_user = ?
+                    AND BINARY username = ? AND Status = 'unpaid' AND COALESCE(uuid, '') <> ''");
+                $fix->execute([$invoice['id_invoice'], $row['id_user'], $username]);
+                if ($fix->rowCount() !== 1) {
+                    return;
+                }
+                \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
                 $this->log('OK', 'invoice activated by fallback', [
                     'order'   => $orderId,
                     'invoice' => $invoice['id_invoice'],

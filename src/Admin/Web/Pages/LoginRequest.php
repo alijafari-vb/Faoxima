@@ -31,23 +31,35 @@ final class LoginRequest
         $ip_denied = false;
 
         if (isset($_POST['login'])) {
-            $username = isset($_POST['username']) ? trim((string)$_POST['username']) : '';
-            $password = isset($_POST['password']) ? (string)$_POST['password'] : '';
+            \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
+            try {
+                $now = time();
+                if (!\Faoxima\Admin\Security\LoginAttempts::admit($pdo, $user_ip, $now)) {
+                    http_response_code(429);
+                    header('Retry-After: ' . (600 - $now % 600));
+                    $texterrr = 'تعداد تلاش‌های ورود زیاد است. چند دقیقه دیگر دوباره تلاش کنید.';
+                    return true;
+                }
+                if (random_int(1, 32) === 1) {
+                    \Faoxima\Admin\Security\LoginAttempts::purge($pdo, $now);
+                }
+            } catch (\Throwable $error) {
+                error_log('[admin login] attempt storage unavailable: ' . $error::class);
+                http_response_code(503);
+                $texterrr = 'ورود موقتاً در دسترس نیست. دوباره تلاش کنید.';
+                return true;
+            }
+            $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+            $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
 
-            if ($username !== '' && $password !== '') {
+            if ($username !== '' && $password !== '' && strlen($username) <= 1000 && strlen($password) <= 1024) {
                 $result = \Faoxima\Admin\Web\Support\Csrf::fx_admin_find_by_username($pdo, $username);
 
-                $passwordOk = \Faoxima\Admin\Web\Pages\LoginRequestHelpers::fx_login_verify_password($pdo, $result, $password);
+                $adminIpOk = $result && \Faoxima\Admin\Web\Support\Csrf::fx_admin_ip_allowed($result['iplogin'] ?? null);
+                $passwordOk = \Faoxima\Admin\Web\Pages\LoginRequestHelpers::fx_login_verify_password($pdo, $adminIpOk ? $result : false, $password);
 
-                $adminIpOk = \Faoxima\Admin\Web\Pages\LoginRequestHelpers::fx_login_ip_allowed($result, $user_ip);
-
-                if (!$result) {
-                    $texterrr = 'نام کاربری یا رمزعبور وارد شده اشتباه است!';
-                } elseif (!$passwordOk) {
-                    $texterrr = 'رمز صحیح نمی باشد';
-                } elseif (!$adminIpOk) {
-                    http_response_code(403);
-                    $ip_denied = true;
+                if (!$passwordOk || !$adminIpOk) {
+                    $texterrr = 'نام کاربری یا رمز عبور درست نیست.';
                 } else {
 
 

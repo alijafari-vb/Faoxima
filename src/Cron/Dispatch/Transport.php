@@ -56,13 +56,14 @@ final class Transport
                 continue;
             }
             $resolveHost = parse_url($url, PHP_URL_HOST);
+            $verifyTls = ($task['key'] ?? '') === '__wake__' && !$useLoopback;
             $curlOpts = [
                 CURLOPT_RETURNTRANSFER  => true,
                 CURLOPT_NOSIGNAL        => true,
                 CURLOPT_CONNECTTIMEOUT_MS => min(1500, $timeoutMs),
                 CURLOPT_TIMEOUT_MS      => $timeoutMs,
-                CURLOPT_SSL_VERIFYPEER  => false,
-                CURLOPT_SSL_VERIFYHOST  => 0,
+                CURLOPT_SSL_VERIFYPEER  => $verifyTls,
+                CURLOPT_SSL_VERIFYHOST  => $verifyTls ? 2 : 0,
                 CURLOPT_FOLLOWLOCATION  => false,
                 CURLOPT_FORBID_REUSE    => true,
                 CURLOPT_FRESH_CONNECT   => true,

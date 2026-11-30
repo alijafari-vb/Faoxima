@@ -36,7 +36,7 @@ final class WalletTransferHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     private function resolveRecipient(): ?array
     {
-        $recipientId = \Faoxima\Api\Runtime\Input::string($this->data, 'recipient_id');
+        $recipientId = \Faoxima\Services\Subscriptions\ServiceSearch::numericId(\Faoxima\Api\Runtime\Input::string($this->data, 'recipient_id')) ?? '';
         if ($recipientId === '' || !ctype_digit($recipientId)) {
             return null;
         }

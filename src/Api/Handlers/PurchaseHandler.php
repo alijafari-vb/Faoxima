@@ -195,7 +195,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::fail(503, 'وضعیت برداشت مشخص نیست؛ با شناسه سفارش با پشتیبانی در ارتباط باشید.', ['operation_id' => $existingOrder]);
             return;
         }
-        $orderId = bin2hex(random_bytes(4));
+        $orderId = bin2hex(random_bytes(8));
         $customUsername = \Faoxima\Api\Runtime\Input::nullableString($this->data, 'custom_username');
         $methodUsername = (string)($panel['MethodUsername'] ?? '');
         if ($methodUsername === 'نام کاربری دلخواه' || $methodUsername === 'متن دلخواه کاربر + رندوم') {
@@ -231,7 +231,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
         $usernameWasRenamed = $existsLocal || (is_array($remoteCheck) && isset($remoteCheck['username']));
         if ($usernameWasRenamed) {
-            $usernameAc = rand(1000000, 9999999) . '-' . $usernameAc;
+            $usernameAc = random_int(1000000, 9999999) . '-' . $usernameAc;
         }
 
 

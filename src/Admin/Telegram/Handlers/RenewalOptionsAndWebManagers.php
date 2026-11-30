@@ -190,23 +190,17 @@ final class RenewalOptionsAndWebManagers
                 \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ ادمینی با این شناسه یافت نشد.", null, 'HTML');
                 return;
             }
-            $credsPassword = $credsAdminRow['password'] ?? null;
-            if ($credsPassword === null || $credsPassword === '') {
-                $credsPassword = bin2hex(random_bytes(6));
-                \Faoxima\Core\Database\Db::update("admin", "password", $credsPassword, "id_admin", $credsAdminId);
-                \Faoxima\Core\Database\Db::update("admin", "password_hash", password_hash($credsPassword, PASSWORD_DEFAULT), "id_admin", $credsAdminId);
-            }
-            $credsUsername = trim((string)($credsAdminRow['username'] ?? ''));
+            $credsUsername = trim((string) ($credsAdminRow['username'] ?? ''));
             if ($credsUsername === '') {
-                $credsUsername = $credsAdminId;
-                \Faoxima\Core\Database\Db::update("admin", "username", $credsUsername, "id_admin", $credsAdminId);
+                $credsUsername = \Faoxima\Admin\Security\WebAccess::generatedUsername(\Faoxima\Core\Database\Db::getDatabaseConnection(), $credsAdminId);
+                \Faoxima\Core\Database\Db::update('admin', 'username', $credsUsername, 'id_admin', $credsAdminId);
             }
             $credsBackKb = json_encode(['inline_keyboard' => [[['text' => "◀️ بازگشت", 'callback_data' => "webpanel_mgr_view_" . $credsAdminId]]]]);
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "🔐 <b>اطلاعات ورود پنل تحت وب</b>
 
 🔗آدرس ورود : https://$domainhosts/panel
 👤نام کاربری :  <code>" . htmlspecialchars($credsUsername) . "</code>
-🔑رمز عبور :  <code>{$credsPassword}</code>", $credsBackKb, 'HTML');
+برای دریافت رمز جدید، گزینهٔ «ریست رمز عبور» را بزنید.", $credsBackKb, 'HTML');
             break;
         case 8:
             $targetAdminId = trim($webpanelMgrUnameMatch[1]);
@@ -223,13 +217,20 @@ final class RenewalOptionsAndWebManagers
             if (!isset($update['message']) && empty($text)) { return; }
             $newUsername = trim($text);
             $targetAdminId = trim((string)($user['Processing_value'] ?? ''));
-            if ($newUsername === '' || $targetAdminId === '') {
+            if ($newUsername === '' || strlen($newUsername) > 190 || $targetAdminId === '') {
                 \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ نام کاربری نامعتبر است.", null, 'HTML');
                 return;
             }
             if (!\Faoxima\Core\Database\Db::select("admin", "id_admin", "id_admin", $targetAdminId, "select")) {
                 \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ ادمینی با این شناسه یافت نشد.", null, 'HTML');
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+                return;
+            }
+            $adminDb = \Faoxima\Core\Database\Db::getDatabaseConnection();
+            $taken = $adminDb->prepare('SELECT 1 FROM admin WHERE username = ? AND id_admin <> ? LIMIT 1');
+            $taken->execute([$newUsername, $targetAdminId]);
+            if ($taken->fetchColumn() !== false) {
+                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, '❌ این نام کاربری قبلاً ثبت شده است.', null, 'HTML');
                 return;
             }
             \Faoxima\Core\Database\Db::update("admin", "username", $newUsername, "id_admin", $targetAdminId);
@@ -242,9 +243,11 @@ final class RenewalOptionsAndWebManagers
                 \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ ادمینی با این شناسه یافت نشد.", null, 'HTML');
                 return;
             }
-            $newAdminPassword = bin2hex(random_bytes(6));
-            \Faoxima\Core\Database\Db::update("admin", "password", $newAdminPassword, "id_admin", $targetAdminId);
-            \Faoxima\Core\Database\Db::update("admin", "password_hash", password_hash($newAdminPassword, PASSWORD_DEFAULT), "id_admin", $targetAdminId);
+            $newAdminPassword = bin2hex(random_bytes(16));
+            $adminDb = \Faoxima\Core\Database\Db::getDatabaseConnection();
+            $adminDb->prepare("UPDATE admin SET password = '', password_hash = ? WHERE id_admin = ?")
+                ->execute([password_hash($newAdminPassword, PASSWORD_DEFAULT), $targetAdminId]);
+            \Faoxima\Core\Database\SelectCache::clearSelectCache('admin');
             $resetBackKb = json_encode(['inline_keyboard' => [[['text' => "◀️ بازگشت", 'callback_data' => "webpanel_mgr_view_" . $targetAdminId]]]]);
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "✅ رمز عبور با موفقیت ریست شد.\n\n🔑 رمز عبور جدید: <code>{$newAdminPassword}</code>", $resetBackKb, 'HTML');
             if ($targetAdminId !== $from_id) {

@@ -84,8 +84,8 @@ final class BalanceDebitsAndUserStatus
                 }
                 $stmt = $pdo->prepare("INSERT INTO Payment_report (id_user,id_order,time,price,payment_Status,Payment_Method,id_invoice) VALUES (?,?,?,?,?,?,?)");
                 $stmt->execute([$user['Processing_value'], $randomString, $dateacc, $text, $payment_Status, $Payment_Method, $invoice]);
-                if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                    \Faoxima\Wallet\Ledger\Ledger::record($pdo, $user['Processing_value'], 'debit', $text, 'admin_debit', 'کاهش موجودی توسط ادمین', $randomString);
+                if (!\Faoxima\Wallet\Ledger\Ledger::record($pdo, $user['Processing_value'], 'debit', $text, 'admin_debit', 'کاهش موجودی توسط ادمین', $randomString)) {
+                    throw new RuntimeException('wallet ledger adjustment failed');
                 }
                 $pdo->commit();
                 $rxLowBalOk = true;

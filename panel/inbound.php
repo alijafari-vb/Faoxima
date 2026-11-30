@@ -35,8 +35,6 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>اینباندها — پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css">
     <script src="js/theme.js?v=dark62" defer>
 
 </script>
@@ -50,7 +48,6 @@ unset($adminWebPage);
         <div class="page-head">
           <div>
             <div class="page-head__title">
-              <span class="symbol">
               لیست اینباند‌های مرزبان
             </div>
             <div class="page-head__sub">اینباند‌های ثبت‌شده در پنل‌های مرزبان</div>
@@ -60,13 +57,14 @@ unset($adminWebPage);
         <div class="card">
           <div class="card__head">
             <div class="card__title"><span class="symbol">/</span> اینباند‌ها</div>
-            <span class="chip">Inbounds</span>
+
           </div>
           <div class="table-wrap">
-            <table class="display app-table" id="inboundTable" style="width:100%">
+            <?php if (!$listinvoice): ?><p>هیچ اینباندی ثبت نشده است.</p><?php endif; ?>
+            <table class="app-table" id="inboundTable" style="width:100%">
               <thead>
                 <tr>
-                  <th>
+                  <th scope="col">ردیف</th>
                   <th>نام پنل</th>
                   <th>پروتکل</th>
                   <th>نام اینباند</th>
@@ -96,36 +94,7 @@ unset($adminWebPage);
     </section>
   </section>
 
-  <script src="https://code.jquery.com/jquery-3.7.0.min.js">
-
-</script>
-  <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js">
-
-</script>
-  <script>
-    $(document).ready(function() {
-      $('#inboundTable').DataTable({
-        language: {
-          search: "جستجو:",
-          lengthMenu: "نمایش _MENU_ ردیف",
-          info: "نمایش _START_ تا _END_ از _TOTAL_ ردیف",
-          infoEmpty: "هیچ ردیفی یافت نشد",
-          infoFiltered: "(فیلتر شده از _MAX_ ردیف کل)",
-          paginate: {
-            first: "اول",
-            last: "آخر",
-            next: "بعدی",
-            previous: "قبلی"
-          },
-          emptyTable: "هیچ اینباندی ثبت نشده است"
-        },
-        order: [[0, 'asc']],
-        pageLength: 25
-      });
-    });
-</script>
-
+  <script src="js/datatable.js"></script>
+  <script>FaoximaDT.init('#inboundTable', { pageSize: 25 });</script>
 </body>
 </html>
-
-

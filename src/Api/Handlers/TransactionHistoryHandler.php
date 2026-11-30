@@ -40,7 +40,6 @@ final class TransactionHistoryHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $limit = \Faoxima\Api\Runtime\Input::intRange($this->data, 'limit', 10, 50, 10);
         $page = \Faoxima\Api\Runtime\Input::intMin($this->data, 'page', 1, 1);
-        $offset = ($page - 1) * $limit;
 
         $params = [':u' => $userId, ':cutoff' => time() - ($days * 24 * 60 * 60)];
         $where = 'id_user = :u AND created_at >= FROM_UNIXTIME(:cutoff)';
@@ -52,8 +51,9 @@ final class TransactionHistoryHandler extends \Faoxima\Api\Handlers\BaseHandler
             );
             $totalPages = $totalItems > 0 ? (int)ceil($totalItems / $limit) : 0;
 
+            $page = min($page, max(1, $totalPages));
             $params[':limit'] = $limit;
-            $params[':offset'] = $offset;
+            $params[':offset'] = ($page - 1) * $limit;
 
             $rows = \Faoxima\Api\Runtime\Db::fetchAll(
                 "SELECT id, direction, amount, balance_after, category, description, id_order, created_at
@@ -65,7 +65,7 @@ final class TransactionHistoryHandler extends \Faoxima\Api\Handlers\BaseHandler
             );
         } catch (Throwable $e) {
             \Faoxima\Api\Runtime\Logger::userFacing('TransactionHistory fetch failed', ['err' => $e->getMessage()]);
-            \Faoxima\Api\Runtime\Response::ok(['items' => [], 'total' => 0, 'total_pages' => 0, 'page' => $page, 'limit' => $limit]);
+            \Faoxima\Api\Runtime\Response::fail(503, 'دریافت گردش کیف پول ممکن نشد. دوباره تلاش کنید.');
             return;
         }
 

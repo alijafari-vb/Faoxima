@@ -1,8 +1,9 @@
+import { tracking } from './pages/tracking.js?v=1';
 import { home } from './pages/home.js?v=0.0.104';
-import { services as servicesPage } from './pages/services.js?v=0.0.57';
+import { services as servicesPage } from './pages/services.js?v=0.0.58';
 
-import { buy as buyPage } from './pages/buy.js?v=0.0.73';
-import { account as accountPage } from './pages/account.js?v=0.0.58';
+import { buy as buyPage } from './pages/buy.js?v=compare-0.0.73';
+import { account as accountPage } from './pages/account.js?v=0.0.59';
 import { settings as settingsPage } from './pages/settings.js?v=0.0.53';
 import { recharge as rechargePage } from './pages/recharge.js?v=0.0.73';
 import { icon } from './icons.js?v=0.0.52';
@@ -162,7 +163,7 @@ async function watchResumePage(view, encodedOrderId) {
                 <div class="card-body" style="text-align:center;padding:22px">
                     <div style="font-size:42px;line-height:1;color:var(--green);margin:4px 0 10px">${icon('checkCircle', 'class="ico ico-xxl ico-success"')}</div>
                     <h2 style="margin:6px 0;font-size:18px">پرداخت با موفقیت تایید شد</h2>
-                    <div class="kv mt-md"><span class="kv-label">کد پیگیری</span><span class="kv-value mono gold">${orderId}</span></div>
+                    <div class="kv mt-md"><span class="kv-label">کد پیگیری</span><span class="kv-value mono gold">${escapeHtml(orderId)}</span></div>
                     <div class="row-spread mt-md stack-on-mobile" style="gap:10px">
                         <a href="#/account" class="btn btn-primary btn-block" style="flex:1">حساب من</a>
                         <a href="#/buy" class="btn btn-ghost btn-block" style="flex:1">خرید اشتراک</a>
@@ -201,7 +202,7 @@ async function watchResumePage(view, encodedOrderId) {
                         <div style="font-size:42px;line-height:1;color:var(--green);margin:4px 0 10px">${icon('checkCircle', 'class="ico ico-xxl ico-success"')}</div>
                         <h2 style="margin:6px 0;font-size:18px">شارژ کیف پول موفق</h2>
                         <p class="muted">مبلغ ${amount} تومان به حساب شما اضافه شد.</p>
-                        <div class="kv mt-md"><span class="kv-label">کد پیگیری</span><span class="kv-value mono gold">${st.order_id || '—'}</span></div>
+                        <div class="kv mt-md"><span class="kv-label">کد پیگیری</span><span class="kv-value mono gold">${escapeHtml(st.order_id || '—')}</span></div>
                         <div class="row-spread mt-md stack-on-mobile" style="gap:10px">
                             <a href="#/account" class="btn btn-primary btn-block" style="flex:1">حساب من</a>
                             <a href="#/buy" class="btn btn-ghost btn-block" style="flex:1">خرید اشتراک</a>
@@ -216,7 +217,7 @@ async function watchResumePage(view, encodedOrderId) {
                     <div class="card-body" style="text-align:center;padding:22px">
                         <div style="font-size:42px;line-height:1;color:var(--red);margin:4px 0 10px">${icon('xCircle', 'class="ico ico-xxl ico-warn"')}</div>
                         <h2 style="margin:6px 0;font-size:18px">پرداخت ناموفق بود</h2>
-                        <p class="muted">${(st && st.reason) || 'تراکنش تایید نشد'}</p>
+                        <p class="muted">${escapeHtml((st && st.reason) || 'تراکنش تایید نشد')}</p>
                         <div class="row-spread mt-md stack-on-mobile" style="gap:10px">
                             <a href="#/recharge" class="btn btn-primary btn-block" style="flex:1">تلاش مجدد</a>
                             <a href="#/" class="btn btn-ghost btn-block" style="flex:1">خانه</a>
@@ -238,7 +239,7 @@ function loadServicePage() {
 
 
     const url = new URL('./pages/service.js', import.meta.url);
-    url.searchParams.set('v', `${ver}-0.0.83`);
+    url.searchParams.set('v', `${ver}-0.0.84`);
     _serviceModulePromise = import(url.href).catch((err) => {
 
 
@@ -269,16 +270,16 @@ async function usertestPage(view) {
 let _ticketsModulePromise = null;
 function loadTicketsPage() {
     if (_ticketsModulePromise) return _ticketsModulePromise;
-    _ticketsModulePromise = import('./pages/tickets.js?v=2');
+    _ticketsModulePromise = import('./pages/tickets.js?v=3');
     return _ticketsModulePromise;
 }
 async function ticketsPage(view) {
     const mod = await loadTicketsPage();
     return mod.tickets(view);
 }
-async function ticketNewPage(view) {
+async function ticketNewPage(view, order) {
     const mod = await loadTicketsPage();
-    return mod.ticketNew(view);
+    return mod.ticketNew(view, order);
 }
 async function ticketDetailPage(view, ...params) {
     const mod = await loadTicketsPage();
@@ -288,7 +289,7 @@ async function ticketDetailPage(view, ...params) {
 let _historyModulePromise = null;
 function loadHistoryPage() {
     if (_historyModulePromise) return _historyModulePromise;
-    _historyModulePromise = import('./pages/history.js?v=3');
+    _historyModulePromise = import('./pages/history.js?v=4');
     return _historyModulePromise;
 }
 async function historyPage(view) {
@@ -299,7 +300,7 @@ async function historyPage(view) {
 let _transferModulePromise = null;
 function loadTransferPage() {
     if (_transferModulePromise) return _transferModulePromise;
-    _transferModulePromise = import('./pages/transfer.js?v=0.0.2');
+    _transferModulePromise = import('./pages/transfer.js?v=0.0.3');
     return _transferModulePromise;
 }
 async function transferPage(view) {
@@ -317,10 +318,11 @@ const routes = [
     { pattern: /^\/settings\/?$/,               render: settingsPage,      key: '/account' },
     { pattern: /^\/recharge\/?$/,               render: rechargePage,      key: '/account' },
     { pattern: /^\/tickets\/?$/,                render: ticketsPage,       key: '/account' },
-    { pattern: /^\/tickets\/new\/?$/,           render: ticketNewPage,     key: '/account' },
+    { pattern: /^\/tickets\/new(?:\/([^/]+))?\/?$/,           render: ticketNewPage,     key: '/account' },
     { pattern: /^\/tickets\/([^/]+)\/?$/,       render: ticketDetailPage,  key: '/account' },
     { pattern: /^\/watch\/([^/]+)\/?$/,         render: watchResumePage,   key: '/account' },
     { pattern: /^\/history\/?$/,                render: historyPage,       key: '/account' },
+    { pattern: /^\/tracking\/?$/,               render: tracking,          key: '/account' },
     { pattern: /^\/transfer\/?$/,               render: transferPage,      key: '/account' },
 ];
 
@@ -331,12 +333,7 @@ function readPath() {
     let raw = window.location.hash || '';
     if (raw.startsWith('#')) raw = raw.slice(1);
 
-    if (raw.includes('tgWebApp')) {
-        const idx = raw.indexOf('tgWebApp');
-        let cut = idx;
-        while (cut > 0 && (raw[cut - 1] === '&' || raw[cut - 1] === '?')) cut--;
-        raw = raw.slice(0, cut);
-    }
+    if (/^tgWebApp[A-Z][A-Za-z]+=/.test(raw)) return '/';
 
     raw = raw.split('?')[0].split('&')[0];
     if (!raw || raw === '/') return '/';
@@ -356,15 +353,17 @@ function notFound(view) {
 }
 
 async function dispatch() {
-    const view = document.getElementById('view');
-    if (!view) return;
+    const previousView = document.getElementById('view');
+    if (!previousView) return;
 
     const path = readPath();
+    const view = previousView.cloneNode(false);
 
     if (typeof currentCleanup === 'function') {
         try { currentCleanup(); } catch (_) {}
         currentCleanup = null;
     }
+    previousView.replaceWith(view);
 
     let matched = null;
     let params = [];
@@ -380,6 +379,8 @@ async function dispatch() {
     document.querySelectorAll('.tab').forEach((t) => {
         const isActive = matched && t.dataset.route === matched.key;
         t.classList.toggle('is-active', !!isActive);
+        if (isActive) t.setAttribute('aria-current', 'page');
+        else t.removeAttribute('aria-current');
     });
 
     if (!matched) {
@@ -389,8 +390,13 @@ async function dispatch() {
 
     try {
         const cleanup = await matched.render(view, ...params);
+        if (!view.isConnected) {
+            if (typeof cleanup === 'function') cleanup();
+            return;
+        }
         if (typeof cleanup === 'function') currentCleanup = cleanup;
     } catch (err) {
+        if (!view.isConnected) return;
         console.error('[route] render failed:', err);
         view.innerHTML = `
             <div class="empty">

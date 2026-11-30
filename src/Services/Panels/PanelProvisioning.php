@@ -113,6 +113,10 @@ trait PanelProvisioning
             }
             $Get_Data_Product['data_limit_reset'] = "no_reset";
         }
+        $isRelocation = ($Data_Config['type'] ?? '') === 'relocation';
+        if ($isRelocation && !empty($Data_Config['inbounds'])) {
+            $Get_Data_Product['inbounds'] = $Data_Config['inbounds'];
+        }
         $expire = $Data_Config['expire'];
         $data_limit = $Data_Config['data_limit'];
         $note = "{$Data_Config['from_id']} | {$Data_Config['username']} | {$Data_Config['type']}";
@@ -283,7 +287,7 @@ trait PanelProvisioning
                 "service_ids" => $serviceResult['service_ids'],
                 "note" => $note
             );
-            if ($guardOnHoldEnabled && $expire != 0) {
+            if (!$isRelocation && $guardOnHoldEnabled && $expire != 0) {
                 $guardOnHoldSeconds = max(60, $expire - time());
                 $guardSubscriptionEntry['limit_expire'] = -$guardOnHoldSeconds;
             } else {
@@ -518,7 +522,7 @@ trait PanelProvisioning
             $rebeccaOnHoldEnabled = $rebeccaIsTestAccount
                 ? (($Get_Data_Panel['on_hold_test'] ?? '0') !== '0')
                 : (($Get_Data_Panel['conecton'] ?? '') === 'onconecton');
-            if ($rebeccaOnHoldEnabled && $expire != 0) {
+            if (!$isRelocation && $rebeccaOnHoldEnabled && $expire != 0) {
                 $rebeccaOnHoldDuration = $expire - time();
             }
             $createResponse = \Faoxima\Services\Panels\Drivers\Rebecca::rebeccaCreateUser($Get_Data_Panel['name_panel'], $usernameC, $data_limit, $expire, $rebeccaServiceValue, $note, $rebeccaIpLimit, $rebeccaOnHoldDuration);

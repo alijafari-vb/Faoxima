@@ -1,281 +1,119 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Faoxima\Telegram\Handlers;
 
+use Faoxima\Core\Database\Db;
+use Faoxima\Services\Subscriptions\RelocationPolicy;
+use Faoxima\Services\Subscriptions\SubscriptionRelocation;
 use PDO;
 
-/**
- * Handler stage. Inherited by value: $ManagePanel, $connect, $data_limit, $dataget, $dataoutput, $datatextbot, $errorreport, $from_id, $keyboard, $list_marzban_panel_userschange, $message_id, $otherservice, $pdo, $setting, $step_payment, $telegramRoute, $textbotlang, $user, $username.
- * Inherited or exported by reference: $configs, $day, $id_invoice, $marzban_list_get, $nameloc, $output, $prodcut, $product, $result, $stmt, $value.
- * Returns true to continue the request pipeline, anything else stops it.
- */
 final class ChangeLocation
 {
-    public static function handle(
-        $ManagePanel,
-        &$configs,
-        $connect,
-        $data_limit,
-        $dataget,
-        $dataoutput,
-        $datatextbot,
-        &$day,
-        $errorreport,
-        $from_id,
-        &$id_invoice,
-        $keyboard,
-        $list_marzban_panel_userschange,
-        &$marzban_list_get,
-        $message_id,
-        &$nameloc,
-        $otherservice,
-        &$output,
-        $pdo,
-        &$prodcut,
-        &$product,
-        &$result,
-        $setting,
-        $step_payment,
-        &$stmt,
-        $telegramRoute,
-        $textbotlang,
-        $user,
-        $username,
-        &$value
-    ) {
-        switch ($telegramRoute) {
-        case 'location_start':
-            $id_invoice = $dataget[1];
-            $limitchangeloc = json_decode($setting['limitnumber'], true);
-            if ($user['limitchangeloc'] > $limitchangeloc['all'] and intval($setting['statuslimitchangeloc']) == 1) {
-                sendmessage($from_id, $datatextbot['dyn_errors_location_change_limit_reached'] ?? "❌ محدودیت تغییر لوکیشن شما به پایان رسیده  است", null, 'html');
+    public static function handle(object $provider, PDO $pdo, array $match, string $actor, int|string|null $messageId,
+        string $route, array $user, array $setting): void
+    {
+        $user['id'] = $actor;
+        $draft = json_decode((string) ($user['Processing_value_one'] ?? ''), true);
+        $order = $route === 'location_start' ? ($match[1] ?? '') : ($draft['invoice'] ?? '');
+        $select = $pdo->prepare('SELECT * FROM invoice WHERE id_invoice = ? AND id_user = ?');
+        $select->execute([$order, $actor]);
+        $invoice = $select->fetch(PDO::FETCH_ASSOC);
+        if (!$invoice) {
+            sendmessage($actor, 'اشتراک پیدا نشد. از فهرست اشتراک‌ها دوباره شروع کنید.', null, 'HTML');
+            return;
+        }
+        $source = Db::select('marzban_panel', '*', 'name_panel', $invoice['Service_location'], 'select', ['cache' => false]);
+        $back = [['text' => 'بازگشت به اشتراک', 'callback_data' => 'product_' . $order]];
+        $reply = static function (string $text, array $buttons = []) use ($actor, $messageId, $back): void {
+            $buttons[] = $back;
+            $markup = json_encode(['inline_keyboard' => $buttons], JSON_UNESCAPED_UNICODE);
+            if ($messageId === null) {
+                sendmessage($actor, $text, $markup, 'HTML');
                 return;
             }
-            $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-
-            if (!is_array($nameloc) || (string)($nameloc['id_user'] ?? '') !== (string)$from_id) {
-                if (function_exists('rx_log_event')) {
-                    rx_log_event('INVOICE_OWNERSHIP_DENIED', 'Handler changeloc on non-owned invoice', [
-                        'from_id' => $from_id, 'invoice' => $id_invoice, 'handler' => 'changeloc',
-                    ]);
-                }
-                return;
-            }
-            \Faoxima\Core\Database\Db::update("user", "Processing_value", $nameloc['id_invoice'], "id", $from_id);
-            $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            if ($marzban_list_get['changeloc'] == "offchangeloc") {
-                sendmessage($from_id, $datatextbot['dyn_errors_location_change_unavailable'] ?? "❌ این قابلیت درحال حاضر دردسترس نیست.", null, 'html');
-                return;
-            }
-            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
-            if ($DataUserOut['status'] == "Unsuccessful" || $DataUserOut['status'] == "disabled") {
-                sendmessage($from_id, $textbotlang['users']['stateus']['error'], null, 'html');
-                return;
-            }
-            Editmessagetext($from_id, $message_id, $datatextbot['textselectlocation'], $list_marzban_panel_userschange);
-            break;
-        case 'location_select':
-            \Faoxima\Core\Database\Db::update("user", "Processing_value_one", $dataget[1], "id", $from_id);
-            $limitchangeloc = json_decode($setting['limitnumber'], true);
-            $userlimitlast = $limitchangeloc['all'] - $user['limitchangeloc'];
-            $userlimitlastfree = $limitchangeloc['free'] - $user['limitchangeloc'];
-            if ($userlimitlastfree < 0)
-                $userlimitlastfree = 0;
-            $Pricechange = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "code_panel", $dataget[1], "select")['priceChangeloc'];
-            $textchange = \Faoxima\Telegram\Support\MessageTemplates::get('service_location_change_confirm', ['price' => \Faoxima\Core\Support\Formatting::rxFormatToman($Pricechange), 'limit_left' => $userlimitlast, 'free_left' => $userlimitlastfree]);
-            $keyboardextend = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => $textbotlang['Admin']['change-location']['confirm'], 'callback_data' => "confirmchangeloccha_" . $user['Processing_value']],
-                    ],
-                    [
-                        ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "product_" . $user['Processing_value']],
-                    ]
-                ]
-            ]);
-            Editmessagetext($from_id, $message_id, $textchange, $keyboardextend);
-            break;
-        case 'location_confirm':
-            $id_invoice = $dataget[1];
-            $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-
-            if (!is_array($nameloc) || (string)($nameloc['id_user'] ?? '') !== (string)$from_id) {
-                if (function_exists('rx_log_event')) {
-                    rx_log_event('INVOICE_OWNERSHIP_DENIED', 'Handler confirmchangeloccha on non-owned invoice', [
-                        'from_id' => $from_id, 'invoice' => $id_invoice, 'handler' => 'confirmchangeloccha',
-                    ]);
-                }
-                return;
-            }
-            $marzban_list_get = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $nameloc['Service_location'], "select");
-            $marzban_list_get_new = \Faoxima\Core\Database\Db::select("marzban_panel", "*", "code_panel", $user['Processing_value_one'], "select");
-            $limitchangeloc = json_decode($setting['limitnumber'], true);
-            $limitfree = true;
-            if ($user['limitchangeloc'] < $limitchangeloc['free'] and intval($setting['statuslimitchangeloc']) == 1) {
-                $limitfree = false;
-            }
-            if ($user['limitchangeloc'] >= $limitchangeloc['all'] and intval($setting['statuslimitchangeloc']) == 1) {
-                sendmessage($from_id, $datatextbot['dyn_errors_location_change_limit_reached'] ?? "❌ محدودیت تغییر لوکیشن شما به پایان رسیده  است", null, 'html');
-                return;
-            }
-            if ($marzban_list_get_new['changeloc'] == "offchangeloc") {
-                sendmessage($from_id, $datatextbot['dyn_errors_location_change_unavailable'] ?? "❌ این قابلیت درحال حاضر دردسترس نیست.", null, 'html');
-                return;
-            }
-            if ($marzban_list_get_new == false) {
-                sendmessage($from_id, $datatextbot['dyn_errors_generic_restart_process'] ?? "❌ خطایی رخ داده است لطفا مراحل مجددا انجام دهید", null, 'html');
-                return;
-            }
-            $Pricechange = $marzban_list_get_new['priceChangeloc'];
-            if ($nameloc['name_product'] == "🛍 حجم دلخواه" || $nameloc['name_product'] == "⚙️ سرویس دلخواه") {
-                $prodcut['code_product'] = "🛍 حجم دلخواه";
-                $product['inbounds'] = null;
-            } else {
-                $stmt = $pdo->prepare("SELECT * FROM product WHERE (FIND_IN_SET(:service_location, Location) > 0 OR Location = '/all') AND name_product = :name_product AND (FIND_IN_SET(:agent, REPLACE(agent, ' ', '')) > 0 OR agent IN ('all', 'allusers'))");
-                $stmt->execute([
-                    ':service_location' => $nameloc['Service_location'],
-                    'name_product' => $nameloc['name_product'],
-                    ':agent' => $user['agent'],
-                ]);
-                $prodcut = $stmt->fetch(PDO::FETCH_ASSOC);
-            }
-            if ($product['inbounds'] != null) {
-                $marzban_list_get_new['inboundid'] = $prodcut['inbounds'];
-            }
-            if ($marzban_list_get_new['type'] == "Manualsale" && $marzban_list_get['url_panel'] == $marzban_list_get_new['url_panel']) {
-                sendmessage($from_id, $datatextbot['dyn_errors_transfer_panel_unavailable'] ?? "❌ امکان انتقال به پنل وجود ندارد.", null, 'html');
-                return;
-            }
-            $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
-            if ($DataUserOut['status'] == "on_hold") {
-                sendmessage($from_id, $datatextbot['dyn_errors_transfer_unused_config_only'] ?? "❌ کانفیگ شما در وضعیت استفاده نشده است و امکان انتقال موقعیت اشتراک وجود ندارد.", null, 'html');
-                return;
-            }
-            if ($DataUserOut['status'] != "active") {
-                sendmessage($from_id, $textbotlang['users']['stateus']['error'], null, 'html');
-                return;
-            }
-            if ($limitfree == false) {
-                $Pricechange = 0;
-            }
-            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $Pricechange && $user['agent'] != "n2" && $limitfree) {
-                $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($nameloc['Service_location'], 'directbuy') ? "ondirectbuy" : "offdirectbuy";
-                if ($marzbandirectpay == "offdirectbuy") {
-                    $minbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']]);
-                    $maxbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "maxbalance", "select")['ValuePay'], true)[$user['agent']]);
-                    $bakinfos = json_encode([
-                        'inline_keyboard' => [
-                            [
-                                ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "account", '_rxcolor' => 'navigation:account_back', '_rxsk' => 'backinfo', '_rxkeep' => true],
-                            ]
-                        ]
-                    ]);
-                    Editmessagetext($from_id, $message_id, sprintf($textbotlang['users']['Balance']['insufficientbalance'], $minbalance, $maxbalance), $bakinfos, 'HTML');
-                    \Faoxima\Telegram\Navigation\Steps::step('getprice', $from_id);
-                    return;
-                } else {
-                    if (intval($user['pricediscount']) != 0) {
-                        $result = ($Pricechange * $user['pricediscount']) / 100;
-                        $Pricechange = $Pricechange - $result;
-                        sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
-                    }
-                    if (intval($Pricechange) != 0) {
-                        $Balance_prim = $Pricechange - \Faoxima\Orders\Checkout\Checkout::availableForUser($user);
-                        \Faoxima\Core\Database\Db::update("user", "Processing_value", $Balance_prim, "id", $from_id);
-                        \Faoxima\Core\Database\Db::update("user", "Processing_value_tow", "", "id", $from_id);
-                        Editmessagetext($from_id, $message_id, $textbotlang['users']['sell']['None-credit'], $step_payment);
-                        \Faoxima\Telegram\Navigation\Steps::step('get_step_payment', $from_id);
-                        return;
-                    }
-                }
-            }
-            if (intval($user['pricediscount']) != 0 and intval($Pricechange) != 0) {
-                $result = ($Pricechange * $user['pricediscount']) / 100;
-                $Pricechange = $Pricechange - $result;
-                sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
-            }
-            if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
-                if (($user['Balance'] - $Pricechange) < intval("-" . $user['maxbuyagent'])) {
-                    sendmessage($from_id, $textbotlang['users']['Balance']['maxpurchasereached'], null, 'HTML');
-                    return;
-                }
-            }
-            $keyboardextend = json_encode([
-                'inline_keyboard' => [
-                    [
-                        ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => "product_" . $nameloc['id_invoice']],
-                    ]
-                ]
-            ]);
-            if ($DataUserOut['data_limit'] == 0 || $DataUserOut['data_limit'] == null) {
-                $data_limit = 0;
-            } else {
-                $data_limit = $DataUserOut['data_limit'] - $DataUserOut['used_traffic'];
-            }
-            $datac = array(
-                'expire' => $DataUserOut['expire'],
-                'data_limit' => $data_limit,
-                'from_id' => $from_id,
-                'username' => $username,
-                'type' => 'usertest',
-                'ip_limit' => intval($nameloc['ip_limit'] ?? 0),
-            );
-            $expirationDate = $DataUserOut['expire']
-                ? jdate('Y/m/d', $DataUserOut['expire'])
-                : (($DataUserOut['status'] ?? '') === 'on_hold' ? $textbotlang['users']['stateus']['PendingFirstConnection'] : $textbotlang['users']['stateus']['Unlimited']);
-            $timeDiff = $DataUserOut['expire'] - time();
-            $day = $DataUserOut['expire'] ? floor($timeDiff / 86400) . $textbotlang['users']['stateus']['day'] : $textbotlang['users']['stateus']['Unlimited'];
-            $output = $DataUserOut['data_limit'] - $DataUserOut['used_traffic'];
-            $RemainingVolume = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($output) : "نامحدود";
-            if ($DataUserOut['data_limit'] > 0 && $data_limit <= 0) {
-                sendmessage($from_id, 'حجم اشتراک تمام شده است.', $keyboard, 'HTML');
-                return;
-            }
-            $move = \Faoxima\Services\Subscriptions\SubscriptionRelocation::move(
-                $pdo, $ManagePanel, $nameloc, ['id' => $from_id] + $user, $marzban_list_get, $marzban_list_get_new, $datac, (float) $Pricechange
-            );
-            if (isset($move['error'])) {
-                sendmessage($from_id, $move['error'], $keyboard, 'HTML');
-                return;
-            }
-            $dataoutput = $move['result'];
-            $output_config_link = "";
-            if ($marzban_list_get_new['sublink'] == "onsublink") {
-                $output_config_link = $dataoutput['subscription_url'];
-            }
-            if ($marzban_list_get_new['config'] == "onconfig") {
-                if (is_array($dataoutput['configs'])) {
-                    $rxChangelocTextConfigs = method_exists(\Faoxima\Services\Panels\Drivers\JovadPanel::class, 'rxDeliveryTextConfigs') ? \Faoxima\Services\Panels\Drivers\JovadPanel::rxDeliveryTextConfigs($dataoutput['configs']) : $dataoutput['configs'];
-                    foreach ($rxChangelocTextConfigs as $configs) {
-                        $output_config_link .= "\n" . $configs;
-                    }
-                }
-            }
-            $textchangeloc = \Faoxima\Telegram\Support\MessageTemplates::get('service_location_change_success', ['panel' => $marzban_list_get_new['name_panel'], 'username' => $nameloc['username'], 'volume' => $RemainingVolume, 'expire' => $expirationDate, 'days_left' => $day], ['link' => $output_config_link]);
-            Editmessagetext($from_id, $message_id, $textchangeloc, $keyboardextend);
-            $balanceformatsell = number_format(\Faoxima\Core\Database\Db::select("user", "Balance", "id", $from_id, "select")['Balance'], 0);
-            $format_byte = \Faoxima\Core\Support\Formatting::formatBytes($data_limit);
-            $textreport = "
-تغییر موقعیت اشتراک
-
-<blockquote>🔻آیدی عددی : <code>$from_id</code></blockquote>
-<blockquote>🔻نام کاربری : @$username</blockquote>
-<blockquote>🔻نام پنل قدیم : {$marzban_list_get['name_panel']}</blockquote>
-<blockquote>🔻نام پنل جدید : {$marzban_list_get_new['name_panel']}</blockquote>
-<blockquote>🔻 نام کاربری مشتری در پنل  :{$nameloc['username']}</blockquote>
-<blockquote>🔻حجم نهایی سرویس : $format_byte</blockquote>
-<blockquote>🔻موجودی کاربر : $balanceformatsell تومان</blockquote>";
-            if (strlen($setting['Channel_Report'] ?? '') > 0) {
-                telegram('sendmessage', [
-                    'chat_id' => $setting['Channel_Report'],
-                    'message_thread_id' => $otherservice,
-                    'text' => $textreport,
-                    'parse_mode' => "HTML"
-                ]);
-            }
-            break;
+            Editmessagetext($actor, $messageId, $text, $markup, 'HTML');
+        };
+        if (!is_array($source) || RelocationPolicy::quote($setting, $user, [])['limit_left'] === 0) {
+            $reply('تغییر موقعیت برای این اشتراک در دسترس نیست یا سهمیهٔ شما تمام شده است.');
+            return;
+        }
+        if ($route === 'location_start') {
+            $destinations = RelocationPolicy::destinations($pdo, $source, $user, false);
+            $buttons = array_map(static fn (array $panel): array => [[
+                'text' => $panel['name_panel'] . ' · ' . self::price(RelocationPolicy::quote($setting, $user, $panel)['price']),
+                'callback_data' => 'changelocselectlo-' . $panel['code_panel'],
+            ]], $destinations);
+            Db::update('user', 'Processing_value_one', json_encode(['invoice' => $order, 'issued' => time()], JSON_THROW_ON_ERROR), 'id', $actor);
+            $reply($buttons === [] ? 'موقعیت قابل انتقال پیدا نشد.' : 'موقعیت جدید اشتراک را انتخاب کنید.', $buttons);
+            return;
+        }
+        if (!is_array($draft) || ($draft['invoice'] ?? '') !== $order || time() - (int) ($draft['issued'] ?? 0) > 600) {
+            $reply('این درخواست منقضی شد. از جزئیات اشتراک جابه‌جایی را دوباره شروع کنید.');
+            return;
         }
 
-        return true;
+        $code = $route === 'location_select' ? $match[1] : ($draft['code'] ?? '');
+        $target = Db::select('marzban_panel', '*', 'code_panel', $code, 'select', ['cache' => false]);
+        if (!is_array($target) || !RelocationPolicy::allows($source, $target, $user, false)) {
+            $reply('این موقعیت برای جابه‌جایی در دسترس نیست.');
+            return;
+        }
+        $quote = RelocationPolicy::quote($setting, $user, $target);
+        if ($route === 'location_select') {
+            $draft['code'] = $code;
+            $draft['price'] = $quote['price'];
+            $draft['source'] = $source['name_panel'];
+            $draft['confirmation'] = bin2hex(random_bytes(8));
+            Db::update('user', 'Processing_value_one', json_encode($draft, JSON_THROW_ON_ERROR), 'id', $actor);
+            $reply('مقصد ' . htmlspecialchars($target['name_panel'], ENT_QUOTES, 'UTF-8') . "\n"
+                . 'هزینهٔ نهایی ' . self::price($quote['price']) . "\n"
+                . 'پس از انتقال، کانفیگ جدید را از جزئیات اشتراک دریافت کنید.', [[
+                    ['text' => 'تأیید تغییر موقعیت', 'callback_data' => 'confirmchangeloccha_' . $draft['confirmation']],
+                ]]);
+            return;
+        }
+        if (!hash_equals((string) ($draft['confirmation'] ?? ''), (string) ($match[1] ?? ''))
+            || ($draft['price'] ?? null) !== $quote['price'] || ($draft['source'] ?? '') !== $source['name_panel']) {
+            $reply('موقعیت یا هزینه تغییر کرده است. از جزئیات اشتراک دوباره پیش‌نمایش بگیرید.');
+            return;
+        }
+        $remote = $provider->DataUser($source['name_panel'], $invoice['username'], 'links', $order);
+        $payload = RelocationPolicy::provisioning($pdo, $invoice, $user, $target, is_array($remote) ? $remote : []);
+        if (isset($payload['error'])) {
+            $reply($payload['error']);
+            return;
+        }
+        $result = SubscriptionRelocation::move($pdo, $provider, $invoice, $user, $source, $target, $payload, $quote['price'], $setting);
+        if (isset($result['error'])) {
+            $buttons = [];
+            if (!isset($result['operation_id']) && $result['error'] === SubscriptionRelocation::INSUFFICIENT) {
+                $buttons[] = [['text' => 'شارژ کیف پول', 'callback_data' => 'Add_Balance']];
+            }
+            $reply($result['error'], $buttons);
+            return;
+        }
+        $completed = 'موقعیت اشتراک تغییر کرد. شمارهٔ پیگیری <code>' . $result['operation_id'] . '</code>.';
+        $links = [];
+        $subscription = $result['result']['subscription_url'] ?? '';
+        if (($target['sublink'] ?? '') === 'onsublink' && \Faoxima\Services\Delivery\ServiceDelivery::rxValidSubscriptionUrl($subscription)) {
+            $links[] = $subscription;
+        }
+        if (($target['config'] ?? '') === 'onconfig' && is_array($result['result']['configs'] ?? null)) {
+            $links = array_merge($links, array_filter($result['result']['configs'], 'is_string'));
+        }
+        $connections = htmlspecialchars(implode("\n", array_unique($links)), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        if ($connections !== '' && mb_strlen($connections) < 3000) {
+            $completed .= "\n\n<code>" . $connections . '</code>';
+        } else {
+            $completed .= ' برای دریافت کانفیگ به جزئیات اشتراک برگردید.';
+        }
+        $reply($completed);
+    }
+
+    private static function price(int $amount): string
+    {
+        return $amount === 0 ? 'رایگان' : number_format($amount) . ' تومان';
     }
 }

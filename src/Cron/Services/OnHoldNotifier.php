@@ -2,7 +2,8 @@
 
 namespace Faoxima\Cron\Services;
 
-use Faoxima\Core\Database\Db;
+use Faoxima\Core\Database\SelectCache;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
 use Faoxima\Cron\Runtime\CronRuntime;
 use Faoxima\Cron\Runtime\TaskState;
 use Faoxima\Services\Panels\Drivers\Marzban;
@@ -69,7 +70,7 @@ final class OnHoldNotifier
                 if (($user['status'] ?? '') === "Unsuccessful") {
                     continue;
                 }
-                $this->notify($user['username'], $user['status'] ?? '');
+                $this->notify($panel['name_panel'], $user['username'], $user['status'] ?? '');
             }
         }
     }
@@ -85,36 +86,55 @@ final class OnHoldNotifier
                 if (CronRuntime::rx_cron_time_up()) {
                     break 2;
                 }
-                $this->notify($user['username'] ?? '', $user['status'] ?? '');
+                $this->notify($panel['name_panel'], $user['username'] ?? '', $user['status'] ?? '');
             }
         }
     }
 
-    private function notify($username, $status): void
+    private function notify(string $panel, string $username, string $status): void
     {
-        if ($status !== 'on_hold') {
+        if ($status !== 'on_hold' || $username === '') {
             return;
         }
-        $setting = $this->setting;
-        $invoice = Db::select("invoice", "*", "username", $username, "select");
-        if ($invoice == false) {
+        $stmt = $this->pdo->prepare("SELECT * FROM invoice WHERE Service_location = ? AND BINARY username = ?
+            AND Status IN ('active', 'on_hold', 'send_on_hold') LIMIT 2");
+        $stmt->execute([$panel, $username]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) !== 1) {
             return;
         }
-        if ($invoice['Status'] == "send_on_hold") {
+        $invoice = $rows[0];
+        $id = (string) $invoice['id_invoice'];
+        $days = max(0, (int) $this->setting['on_hold_day']);
+        if (!SubscriptionInvoice::holdChange($this->pdo, $id)) {
             return;
         }
-        $daysSinceBuy = (time() - $invoice['time_sell']) / 86400;
-        if ($daysSinceBuy < $setting['on_hold_day']) {
-            return;
+        try {
+            $current = SubscriptionInvoice::find($this->pdo, (string) $invoice['id_user'], $username, $id);
+            if (!$current || $current['Service_location'] !== $panel || (int) $current['time_sell'] <= 0
+                || !in_array($current['Status'], ['active', 'on_hold', 'send_on_hold'], true)
+                || time() - (int) $current['time_sell'] < $days * 86400) {
+                return;
+            }
+            $notices = json_decode((string) ($current['notifctions'] ?? ''), true);
+            $notices = is_array($notices) ? $notices : [];
+            if (!empty($notices['on_hold_reminded'])
+                || ($current['Status'] === 'send_on_hold' && !array_key_exists('on_hold_reminded', $notices))) {
+                return;
+            }
+            $text = \Faoxima\Telegram\Support\MessageTemplates::get('notify_on_hold_reminder', [
+                'username' => $username, 'days' => $days, 'support' => $this->setting['id_support'],
+            ]);
+            $delivery = sendmessage($current['id_user'], $text, null, 'HTML');
+            if (!empty($delivery['ok'])) {
+                $notice = $this->pdo->prepare("UPDATE invoice SET notifctions = JSON_SET(
+                    IF(JSON_VALID(notifctions), notifctions, '{}'), '$.on_hold_reminded', 1), Status = 'send_on_hold'
+                    WHERE id_invoice = ? AND id_user = ? AND Service_location = ? AND BINARY username = ? AND Status = ?");
+                $notice->execute([$id, $current['id_user'], $panel, $username, $current['Status']]);
+                SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $id);
+            }
+        } finally {
+            SubscriptionInvoice::releaseChange($this->pdo, $id);
         }
-        $stmt = $this->pdo->prepare("SELECT * FROM service_other WHERE username = :username AND type = 'change_location'");
-        $stmt->bindParam(':username', $username, PDO::PARAM_STR);
-        $stmt->execute();
-        if ($stmt->rowCount() != 0) {
-            return;
-        }
-        $text = \Faoxima\Telegram\Support\MessageTemplates::get('notify_on_hold_reminder', ['username' => $username, 'days' => $setting['on_hold_day'], 'support' => $setting['id_support']]);
-        sendmessage($invoice['id_user'], $text, null, 'HTML');
-        Db::update("invoice", "Status", "send_on_hold", "username", $username);
     }
 }

@@ -6,7 +6,7 @@ final class UptimePanelJob
 {
     public static function run()
     {
-        global $admin_ids, $setting, $status_cron;
+        global $pdo, $admin_ids, $setting, $status_cron;
 
 require_once (dirname(__DIR__, 3) . '/cronbot') . '/_init.php';
         \Faoxima\Cron\Runtime\CronRuntime::rx_cron_boot('uptime_panel', 120);
@@ -31,8 +31,12 @@ require_once (dirname(__DIR__, 3) . '/cronbot') . '/_init.php';
             $parsed_url = parse_url($location['url_panel']);
             if ($parsed_url && isset($parsed_url['host'])) {
             $address = $parsed_url['host'];
-            $port = empty($parsed_url['port']) ? 443 : $parsed_url['port'];
-            if (!\Faoxima\Telegram\Support\QrAndKeys::checkConnection($address, $port)) {
+            $port = $parsed_url['port'] ?? (($parsed_url['scheme'] ?? '') === 'http' ? 80 : 443);
+            $reachable = \Faoxima\Telegram\Support\QrAndKeys::checkConnection($address, $port);
+            if ($pdo instanceof \PDO) {
+                \Faoxima\Cron\Monitoring\PanelHealth::record($pdo, (string) $location['code_panel'], $reachable);
+            }
+            if (!$reachable) {
                foreach ($admin_ids as $admin) {
                     $textnode = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_uptime_panel_not_connected_tpl', '🚨 ادمین عزیز پنل با اسم <code>{panel_name}</code> متصل نیست.'), ['panel_name' => $location['name_panel']]);
                 sendmessage($admin, $textnode, null, 'html');

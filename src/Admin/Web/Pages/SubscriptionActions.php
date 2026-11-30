@@ -308,6 +308,7 @@ final class SubscriptionActions
         try {
             $result = SubscriptionStatus::change($pdo, $provider, $invoice, $preview['action'], asAdmin: true);
         } catch (Throwable $error) {
+            error_log('[admin subscription status] operation=' . (int) $record . ' error=' . $error::class);
             return ['error' => 'نتیجه از پنل تأیید نشد. وضعیت زنده را قبل از درخواست دوباره بررسی کنید.'];
         }
         $state = match ($result['code']) {

@@ -101,19 +101,21 @@ final class SettingsAndReports
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['manageadmin']['invalidrule'], $backadmin, 'HTML');
             return null;
         }
+        $adminId = trim((string) ($user['Processing_value'] ?? ''));
+        if (!ctype_digit($adminId) || strlen($adminId) > 25 || (int) $adminId <= 0) {
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, '❌ شناسهٔ عددی مدیر معتبر نیست.', $backadmin, 'HTML');
+            return null;
+        }
+        $usernamepanel = \Faoxima\Admin\Security\WebAccess::generatedUsername($pdo, $adminId);
+        $randomString = bin2hex(random_bytes(16));
+        $stmt = $pdo->prepare("INSERT INTO admin (id_admin, username, password, password_hash, rule)
+            VALUES (?, ?, '', ?, ?)");
+        $stmt->execute([$adminId, $usernamepanel, password_hash($randomString, PASSWORD_DEFAULT), $text]);
+        \Faoxima\Core\Database\SelectCache::clearSelectCache('admin');
         \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['manageadmin']['addadminset'], $keyboardadmin, 'HTML');
-        sendmessage($user['Processing_value'], $textbotlang['Admin']['manageadmin']['adminedsenduser'], null, 'HTML');
+        sendmessage($adminId, $textbotlang['Admin']['manageadmin']['adminedsenduser']
+            . "\n\nنام کاربری پنل: <code>{$usernamepanel}</code>\nرمز اولیه: <code>{$randomString}</code>", null, 'HTML');
         \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-        $usernamepanel = "root";
-        $randomString = bin2hex(random_bytes(5));
-        $randomStringHash = password_hash($randomString, PASSWORD_DEFAULT);
-        $stmt = $pdo->prepare("INSERT INTO admin (id_admin, username, password, password_hash, rule) VALUES (:id_admin, :username, :password, :password_hash, :rule)");
-        $stmt->bindParam(':id_admin', $user['Processing_value'], PDO::PARAM_STR);
-        $stmt->bindParam(':username', $usernamepanel, PDO::PARAM_STR);
-        $stmt->bindParam(':password', $randomString, PDO::PARAM_STR);
-        $stmt->bindParam(':password_hash', $randomStringHash, PDO::PARAM_STR);
-        $stmt->bindParam(':rule', $text, PDO::PARAM_STR);
-        $stmt->execute();
         $text_report = sprintf($textbotlang['Admin']['reportgroup']['adminadded'], $username, $from_id, $text, $user['Processing_value']);
         if (strlen($setting['Channel_Report']) > 0) {
             telegram('sendmessage', [

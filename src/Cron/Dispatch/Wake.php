@@ -96,9 +96,13 @@ final class Wake
             return;
         }
         $task = [['key' => '__wake__', 'script' => 'cron.php', 'worker' => 0, 'workers' => 1, 'url' => $url . '?wake=1']];
-        $result = Transport::http($task, false, '', 1200);
+        $secret = getenv('FAOXIMA_CRON_HTTP_SECRET');
+        if ((!is_string($secret) || strlen($secret) < 32) && getenv('FAOXIMA_ALLOW_LEGACY_HTTP_CRON') !== '1') {
+            return;
+        }
+        $result = Transport::http($task, false, (string) $secret, 1200);
         if (!empty($result['failed'])) {
-            Transport::http($task, true, '', 1200);
+            Transport::http($task, true, (string) $secret, 1200);
         }
     }
 }

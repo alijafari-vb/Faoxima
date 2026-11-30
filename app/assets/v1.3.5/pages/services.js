@@ -1,5 +1,5 @@
 import { call } from '../api.js?v=0.0.53';
-import { escapeHtml, skeletonList, fmtNumber, fmtBytes, serviceStatusBadge } from '../utils.js?v=0.0.52';
+import { escapeHtml, skeletonList, fmtNumber, fmtBytes, serviceStatusBadge } from '../utils.js?v=0.0.53';
 import { icon } from '../icons.js?v=0.0.52';
 
 export async function services(view) {
@@ -35,7 +35,7 @@ export async function services(view) {
                 <div class="subscription-tools">
                     <details><summary>روش‌های جستجو</summary><p>نام اشتراک، شناسهٔ عددی یا لینک کامل را وارد کنید.</p></details>
                     <label id="subscriptions-scope" hidden><input type="checkbox" id="subscriptions-all" /> جستجو در همهٔ اشتراک‌ها</label>
-                    <p id="subscriptions-cached" class="muted" hidden>حجم، زمان و شناسه بر اساس آخرین اطلاعات ثبت‌شده مرتب می‌شوند.</p>
+                    <p id="subscriptions-cached" class="muted" hidden>وضعیت، حجم و زمان بر اساس آخرین استعلام ثبت‌شده نمایش داده می‌شوند.</p>
                     <div id="subscriptions-sort" class="subscription-sort">
                         <label for="subscriptions-sort-field">مرتب‌سازی</label>
                         <select id="subscriptions-sort-field">
@@ -46,12 +46,16 @@ export async function services(view) {
                         <button type="button" class="btn btn-ghost" id="subscriptions-direction" aria-label="مرتب‌سازی صعودی" aria-pressed="false" disabled>↓</button>
                     </div>
                 </div>
-                <div class="services-filter-bar">
-                    <span class="services-filter-label">وضعیت در این صفحه</span>
-                    <div class="services-filters" role="group" aria-label="فیلتر وضعیت اشتراک‌های این صفحه">
+                <div class="services-filter-bar" id="services-filter-bar">
+                    <span class="services-filter-label">وضعیت</span>
+                    <div class="services-filters" role="group" aria-label="فیلتر وضعیت اشتراک‌ها">
                         <button type="button" data-service-filter="all" aria-pressed="true">همه</button>
                         <button type="button" data-service-filter="active" aria-pressed="false">فعال</button>
                         <button type="button" data-service-filter="attention" aria-pressed="false">نیاز به بررسی</button>
+                        <button type="button" data-service-filter="on_hold" aria-pressed="false">در انتظار اتصال</button>
+                        <button type="button" data-service-filter="expired" aria-pressed="false">منقضی</button>
+                        <button type="button" data-service-filter="limited" aria-pressed="false">حجم تمام</button>
+                        <button type="button" data-service-filter="disabled" aria-pressed="false">غیرفعال</button>
                     </div>
                 </div>
                 <div class="services-results-head"><span id="services-results-label">در حال دریافت اشتراک‌ها…</span><span id="services-count" class="hidden"></span></div>
@@ -77,6 +81,7 @@ export async function services(view) {
     const $searchClear = view.querySelector('#services-search-clear');
     const $count = view.querySelector('#services-count');
     const $resultsLabel = view.querySelector('#services-results-label');
+    const $filterBar = view.querySelector('#services-filter-bar');
     const $filters = [...view.querySelectorAll('[data-service-filter]')];
 
     const $cached = view.querySelector('#subscriptions-cached');
@@ -88,6 +93,7 @@ export async function services(view) {
     $all.addEventListener('change', () => {
         searchAll = $all.checked;
         $sort.hidden = searchAll;
+        $filterBar.hidden = searchAll;
         $cached.hidden = true;
         page = 1;
         statusFilter = 'all';
@@ -115,18 +121,15 @@ export async function services(view) {
     });
 
     function renderItems() {
-        const items = currentItems.filter(it => {
-            const active = serviceStatusBadge(it.status || it.Status || '').badge === 'is-active';
-            return statusFilter === 'all' || (statusFilter === 'active' ? active : !active);
-        });
+        const items = currentItems;
         $resultsLabel.textContent = `${fmtNumber(items.length)} اشتراک در این صفحه`;
         if (!items.length) {
-            const filtered = statusFilter !== 'all' && currentItems.length > 0;
+            const filtered = statusFilter !== 'all';
             $list.innerHTML = `<div class="services-empty">
                 <span class="services-empty-icon">${icon(query || filtered ? 'search' : 'box')}</span>
-                <h2>${filtered ? 'در این صفحه اشتراکی با این وضعیت نیست' : query ? 'نتیجه‌ای پیدا نشد' : 'اولین اتصال را بساز'}</h2>
-                <p>${filtered ? 'فیلتر را عوض کن یا صفحهٔ بعد را ببین.' : query ? 'شناسه را بررسی کن یا جست‌وجو را پاک کن.' : 'با انتخاب یک پلن، اشتراک تو همین‌جا نمایش داده می‌شود.'}</p>
-                ${filtered ? '<button type="button" class="btn btn-ghost" id="services-reset-filter">نمایش همه</button>' : query ? '<button type="button" class="btn btn-ghost" id="services-reset-search">پاک کردن جست‌وجو</button>' : `<a href="#/buy" class="btn btn-primary">${icon('plus')} خرید اولین سرویس</a>`}
+                <h2>${filtered ? 'اشتراکی با این وضعیت پیدا نشد' : query ? 'نتیجه‌ای پیدا نشد' : 'اولین اشتراک را بسازید'}</h2>
+                <p>${filtered ? 'وضعیت دیگری را انتخاب کنید.' : query ? 'شناسه را بررسی کنید یا جست‌وجو را پاک کنید.' : 'پس از خرید، اشتراک شما در این فهرست نمایش داده می‌شود.'}</p>
+                ${filtered ? '<button type="button" class="btn btn-ghost" id="services-reset-filter">نمایش همه</button>' : query ? '<button type="button" class="btn btn-ghost" id="services-reset-search">پاک کردن جست‌وجو</button>' : `<a href="#/buy" class="btn btn-primary">${icon('plus')} خرید اولین اشتراک</a>`}
             </div>`;
             $list.querySelector('#services-reset-filter')?.addEventListener('click', () => setFilter('all'));
             $list.querySelector('#services-reset-search')?.addEventListener('click', () => $searchClear.click());
@@ -136,9 +139,11 @@ export async function services(view) {
     }
 
     function setFilter(value) {
+        if (statusFilter === value) return;
         statusFilter = value;
+        page = 1;
         $filters.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.serviceFilter === value)));
-        renderItems();
+        load();
     }
     $filters.forEach(btn => btn.addEventListener('click', () => setFilter(btn.dataset.serviceFilter)));
 
@@ -161,7 +166,7 @@ export async function services(view) {
         $pager.classList.add('hidden');
 
         try {
-            const params = { page, limit, sort, direction };
+            const params = { page, limit, sort, direction, status_filter: statusFilter };
             const res = query
                 ? await call('invoices', { method: 'POST', body: { ...params, q: query, scope: searchAll ? 'all' : 'mine' } })
                 : await call('invoices', { params });
@@ -203,7 +208,7 @@ export async function services(view) {
         } finally {
             if (!disposed && seq === requestSeq) {
                 $list.setAttribute('aria-busy', 'false');
-                $filters.forEach(btn => { btn.disabled = currentItems.length === 0; });
+                $filters.forEach(btn => { btn.disabled = searchAll; });
             }
         }
     }

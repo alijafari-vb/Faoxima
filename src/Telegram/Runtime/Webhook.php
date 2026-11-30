@@ -280,6 +280,18 @@ final class Webhook
         ) !== true) {
             return;
         }
+        if (is_string($text) && preg_match('/^\/track(?:@[A-Za-z0-9_]+)?(?:\s+([^\s]+))?$/uD', trim($text), $tracking)) {
+            $reference = \Faoxima\Orders\Tracking\Operations::normalize($tracking[1] ?? '');
+            $message = 'شمارهٔ پیگیری را بعد از /track وارد کنید. نمونه <code>/track FXM-123</code>';
+            if ($reference !== null && $pdo instanceof \PDO) {
+                $operation = \Faoxima\Orders\Tracking\Operations::find($pdo, (string) $from_id, $reference);
+                $message = $operation ? \Faoxima\Orders\Tracking\Operations::label($operation['state'])
+                    . "\nشمارهٔ پیگیری <code>" . htmlspecialchars($operation['reference'], ENT_QUOTES, 'UTF-8') . '</code>'
+                    : 'عملیاتی با این شمارهٔ پیگیری پیدا نشد.';
+            }
+            sendmessage($from_id, $message, $keyboard, 'HTML');
+            return;
+        }
         if (\Faoxima\Telegram\Routing\AccountAndServices::handle(
             ManagePanel: $ManagePanel ?? null,
             Percent: $Percent ?? null,
@@ -592,6 +604,10 @@ final class Webhook
             value: $value ?? null
         ) !== true) {
             return;
+        }
+        if (empty($telegramRoute) && !in_array($from_id, (array) $admin_ids) && is_string($text)
+            && str_starts_with($text, '/') && ($user['step'] ?? '') === 'home') {
+            sendmessage($from_id, 'این فرمان شناخته نشد. برای دیدن گزینه‌ها /start و برای راهنما /help را بفرستید.', $keyboard, 'HTML');
         }
         unset($telegramRoot, $telegramStage, $GLOBALS['telegramRoot'], $GLOBALS['telegramStage']);
         return true;

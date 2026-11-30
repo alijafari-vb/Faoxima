@@ -2,9 +2,10 @@
 
 namespace Faoxima\Admin\Telegram\Handlers;
 
-use Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use Throwable;
-use Xlsx;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
  * Handler stage. Inherited by value: $adminAction, $adminExecution, $backadmin, $backuser, $callback_query_id, $connect, $dataget, $from_id, $keyboardexportdata, $rx_cron_apply, $rx_cron_cfg, $rx_cron_h, $rx_cron_hs, $setting, $setting_panel, $text, $textbotlang.
@@ -170,113 +171,73 @@ final class ExportsAndOperationalSettings
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "✅ ساعت اجرا روی <b>" . (int) $text . ":00</b> تنظیم شد.", \Faoxima\Core\Cron\Schedules::buildCronJobsKeyboard(), 'HTML');
             break;
         case 10:
-            $counttable = \Faoxima\Core\Database\Db::select("user", "*", null, null, "count");
-            if ($counttable == 0) {
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ دیتایی برای ارسال خروجی وجود ندارد", null, 'HTML');
-                return;
-            }
-            $spreadsheet = new Spreadsheet();
-            $sheet = $spreadsheet->getActiveSheet();
-
-            $sql = "SELECT * FROM user";
-            $result = $connect->query($sql);
-
-            $col = 1;
-            $headers = array_keys($result->fetch_assoc());
-            foreach ($headers as $header) {
-                $sheet->setCellValue([$col, 1], $header);
-                $col++;
-            }
-
-            $row = 2;
-            while ($row_data = $result->fetch_assoc()) {
-                $col = 1;
-                foreach ($row_data as $value) {
-                    $sheet->setCellValue([$col, $row], $value);
-                    $col++;
-                }
-                $row++;
-            }
-            $date = date("Y-m-d");
-            $filename = "users_{$date}.xlsx";
-            $writer = new Xlsx($spreadsheet);
-            $writer->save($filename);
-            sendDocument($from_id, $filename, "🪪 خروجی دیتای کاربران");
-            unlink($filename);
-            break;
         case 11:
-            $counttable = \Faoxima\Core\Database\Db::select("invoice", "*", null, null, "count");
-            if ($counttable == 0) {
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ دیتایی برای ارسال خروجی وجود ندارد", null, 'HTML');
-                return;
-            }
-            $spreadsheet = new Spreadsheet();
-            $sheet = $spreadsheet->getActiveSheet();
-
-            $sql = "SELECT * FROM invoice";
-            $result = $connect->query($sql);
-
-            $col = 1;
-            $headers = array_keys($result->fetch_assoc());
-            foreach ($headers as $header) {
-                $sheet->setCellValue([$col, 1], $header);
-                $col++;
-            }
-
-            $row = 2;
-            while ($row_data = $result->fetch_assoc()) {
-                $col = 1;
-                foreach ($row_data as $value) {
-                    $sheet->setCellValue([$col, $row], $value);
-                    $col++;
-                }
-                $row++;
-            }
-            $date = date("Y-m-d");
-            $filename = "invoice_{$date}.xlsx";
-            $writer = new Xlsx($spreadsheet);
-            $writer->save($filename);
-            sendDocument($from_id, $filename, "🪪 خروجی سفارشات کاربران");
-            unlink($filename);
-            break;
         case 12:
-            $counttable = \Faoxima\Core\Database\Db::select("Payment_report", "*", null, null, "count");
-            if ($counttable == 0) {
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ دیتایی برای ارسال خروجی وجود ندارد", null, 'HTML');
-                return;
-            }
-            $spreadsheet = new Spreadsheet();
-            $sheet = $spreadsheet->getActiveSheet();
-
-            $sql = "SELECT * FROM Payment_report";
-            $result = $connect->query($sql);
-
-            $col = 1;
-            $headers = array_keys($result->fetch_assoc());
-            foreach ($headers as $header) {
-                $sheet->setCellValue([$col, 1], $header);
-                $col++;
-            }
-
-            $row = 2;
-            while ($row_data = $result->fetch_assoc()) {
-                $col = 1;
-                foreach ($row_data as $value) {
-                    $sheet->setCellValue([$col, $row], $value);
-                    $col++;
-                }
-                $row++;
-            }
-            $date = date("Y-m-d");
-            $filename = "Payment_report_{$date}.xlsx";
-            $writer = new Xlsx($spreadsheet);
-            $writer->save($filename);
-            sendDocument($from_id, $filename, "🪪 خروجی پرداختی های کاربران");
-            unlink($filename);
+            [$table, $label] = match ((int) $adminAction) {
+                10 => ['user', 'دیتای کاربران'],
+                11 => ['invoice', 'سفارشات کاربران'],
+                12 => ['Payment_report', 'پرداختی‌های کاربران'],
+            };
+            self::export($connect, $from_id, $table, $label);
             break;
-
         }
 
         return true;
     }
+
+    private static function export(\mysqli $connect, int|string $chatId, string $table, string $label): void
+    {
+        $spreadsheet = null;
+        $file = false;
+        try {
+            $result = $connect->query("SELECT * FROM `$table`");
+            if ($result->num_rows === 0) {
+                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($chatId, '❌ داده‌ای برای خروجی وجود ندارد.', null, 'HTML');
+                return;
+            }
+
+            $directory = realpath(sys_get_temp_dir());
+            $root = realpath(dirname(__DIR__, 4));
+            $documentRoot = !empty($_SERVER['DOCUMENT_ROOT']) ? realpath($_SERVER['DOCUMENT_ROOT']) : false;
+            if ($directory === false || $root === false || $directory === $root || str_starts_with($directory, $root . DIRECTORY_SEPARATOR)
+                || ($documentRoot !== false && ($directory === $documentRoot || str_starts_with($directory, rtrim($documentRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)))) {
+                throw new \RuntimeException('private_export_directory_unavailable');
+            }
+            $file = tempnam($directory, 'faoxima-export-');
+            if ($file === false || dirname($file) !== $directory || !chmod($file, 0600)) {
+                throw new \RuntimeException('private_export_file_unavailable');
+            }
+
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $fields = $result->fetch_fields();
+            foreach ($fields as $column => $field) {
+                $sheet->setCellValueExplicit([$column + 1, 1], $field->name, DataType::TYPE_STRING);
+            }
+            $row = 2;
+            while ($values = $result->fetch_row()) {
+                foreach ($values as $column => $value) {
+                    if ($table === 'user' && $fields[$column]->name === 'token') {
+                        continue;
+                    }
+                    $sheet->setCellValueExplicit([$column + 1, $row], (string) $value, DataType::TYPE_STRING);
+                }
+                $row++;
+            }
+            (new Xlsx($spreadsheet))->save($file);
+            $delivery = sendDocument($chatId, $file, "🪪 خروجی $label", $table . '_' . date('Y-m-d') . '.xlsx');
+            if (!is_array($delivery) || ($delivery['ok'] ?? null) !== true) {
+                throw new \RuntimeException('export_delivery_unconfirmed');
+            }
+        } catch (Throwable $error) {
+            error_log('[admin export] ' . $table . ': ' . $error::class);
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($chatId, '❌ تهیه یا ارسال خروجی تأیید نشد.', null, 'HTML');
+        } finally {
+            if ($file !== false) {
+                unlink($file);
+            }
+            $spreadsheet?->disconnectWorksheets();
+        }
+    }
+
 }

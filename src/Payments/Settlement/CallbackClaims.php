@@ -8,11 +8,10 @@ use Faoxima\Payments\Fulfillment\Store;
 
 final class CallbackClaims
 {
-    public static function claimCard(PDO $pdo, array $candidate, float $amount, string $evidence): ?string
+    /** @return array{payment: array, token: string}|null */
+    public static function claimCard(PDO $pdo, float $amount, string $evidence): ?array
     {
-        $order = (string) ($candidate['id_order'] ?? '');
-        if (!Claims::validOrderId($order) || !is_finite($amount) || $amount <= 0
-            || !preg_match('/^[0-9a-f]{64}$/D', $evidence)) {
+        if (!is_finite($amount) || $amount <= 0 || !preg_match('/^[0-9a-f]{64}$/D', $evidence)) {
             return null;
         }
         $key = 'card:' . substr($evidence, 0, 59);
@@ -22,16 +21,40 @@ final class CallbackClaims
             return null;
         }
         try {
-            return Store::tx($pdo, static function (PDO $pdo) use ($candidate, $order, $amount, $evidence) {
-                $seen = $pdo->prepare("SELECT id FROM service_other WHERE username = ? AND type = 'card_sms_verified' LIMIT 1");
+            $reservedOrders = \Faoxima\Payments\Receipts\Settings::hasSchema($pdo)
+                ? ' AND NOT EXISTS (SELECT 1 FROM card_sms_payment csp WHERE csp.id_order = Payment_report.id_order)'
+                : '';
+            return Store::tx($pdo, static function (PDO $pdo) use ($amount, $evidence, $reservedOrders) {
+                $seen = $pdo->prepare("SELECT id FROM service_other WHERE username = ?
+                    AND type IN ('card_sms_verified', 'card_sms_review') LIMIT 1");
                 $seen->execute([$evidence]);
-                $payment = Store::lockPayment($pdo, $order);
-                if ($seen->fetchColumn() !== false || !$payment
-                    || (string) $payment['id_user'] !== (string) ($candidate['id_user'] ?? '')
-                    || (isset($candidate['id']) && (string) $payment['id'] !== (string) $candidate['id'])
-                    || (float) $payment['price'] !== $amount || ($payment['Payment_Method'] ?? '') !== 'cart to cart'
-                    || !in_array(strtolower((string) $payment['payment_Status']), ['unpaid', 'waiting'], true)
-                    || !empty($payment['direct_payment_done']) || Store::lockRecord($pdo, $order)) {
+                if ($seen->fetchColumn() !== false) {
+                    return null;
+                }
+                $find = $pdo->prepare("SELECT * FROM Payment_report WHERE price = ? + 0
+                    AND Payment_Method = 'cart to cart' AND payment_Status IN ('Unpaid', 'waiting')
+                    $reservedOrders LIMIT 2 FOR UPDATE");
+                $find->execute([(string) $amount]);
+                $matches = $find->fetchAll(PDO::FETCH_ASSOC);
+                if (count($matches) !== 1) {
+                    if ($matches !== []) {
+                        $review = $pdo->prepare("INSERT INTO service_other (id_user, username, value, time, price, type, status, output)
+                            VALUES ('0', ?, '', ?, ?, 'card_sms_review', 'review', '')");
+                        $review->execute([$evidence, date('Y/m/d H:i:s'), $amount]);
+                        error_log('[card] ambiguous SMS amount; automatic settlement skipped');
+                    }
+                    return null;
+                }
+                $payment = $matches[0];
+                $order = (string) $payment['id_order'];
+                if (!Claims::validOrderId($order) || !empty($payment['direct_payment_done'])
+                    || Store::lockRecord($pdo, $order)) {
+                    return null;
+                }
+                $orders = $pdo->prepare('SELECT id FROM Payment_report WHERE id_order = ? LIMIT 2 FOR UPDATE');
+                $orders->execute([$order]);
+                if (count($orders->fetchAll(PDO::FETCH_COLUMN)) !== 1) {
+                    error_log('[card] duplicate order identifier; automatic settlement skipped');
                     return null;
                 }
                 $token = Claims::newToken();
@@ -48,7 +71,7 @@ final class CallbackClaims
                 if (Store::setPaymentStatus($pdo, $order, 'paid', [$payment['payment_Status']]) !== 1) {
                     throw new \RuntimeException('card_claim_not_saved');
                 }
-                return $token;
+                return ['payment' => $payment, 'token' => $token];
             });
         } finally {
             $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$key]);
@@ -91,7 +114,7 @@ final class CallbackClaims
     {
         $atomic = $connect->prepare(
             "UPDATE Payment_report SET payment_Status = ?, dec_not_confirmed = ? "
-            . "WHERE id_order = ? AND payment_Status <> 'paid'"
+            . "WHERE id_order = ? AND payment_Status NOT IN ('paid', 'cancelled')"
         );
         $statusPaid = 'paid';
         $atomic->bind_param('sss', $statusPaid, $dedupeKey, $paymentId);

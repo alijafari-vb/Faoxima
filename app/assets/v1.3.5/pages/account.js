@@ -1,5 +1,5 @@
 import { call } from '../api.js?v=0.0.53';
-import { escapeHtml, fmtPrice, fmtNumber, skeletonList } from '../utils.js?v=0.0.52';
+import { escapeHtml, fmtPrice, fmtNumber, skeletonList } from '../utils.js?v=0.0.53';
 import { setUser } from '../state.js?v=0.0.52';
 import { icon } from '../icons.js?v=0.0.52';
 import { getInitDataUnsafe } from '../telegram.js?v=0.0.52';
@@ -138,6 +138,11 @@ export async function account(view) {
         ${renderPendingBanner(pendingList)}
 
         <nav class="account-shortcuts" aria-label="خدمات حساب">
+            <a href="#/tracking" class="account-shortcut">
+                <span class="account-shortcut-icon">${icon('clock')}</span>
+                <span class="account-shortcut-copy"><b>پیگیری عملیات</b><small>وضعیت سفارش، پرداخت و جابه‌جایی</small></span>
+                ${icon('chevronLeft', 'class="ico account-shortcut-arrow"')}
+            </a>
             <a href="#/buy" class="account-shortcut account-shortcut-buy">
                 <span class="account-shortcut-icon">${icon('cart')}</span>
                 <span class="account-shortcut-copy"><b>خرید اشتراک</b><small>انتخاب پلن و شروع یک اتصال تازه</small></span>

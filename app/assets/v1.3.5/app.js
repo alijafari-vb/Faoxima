@@ -2,7 +2,7 @@ window.__FAOXIMA_APP_STARTED__ = true;
 
 import * as Telegram from './telegram.js?v=0.0.52';
 import { verify, submitPhone } from './api.js?v=0.0.53';
-import { start as startRouter } from './router.js?v=0.0.123';
+import { start as startRouter } from './router.js?v=0.0.124';
 import { getToken, clearToken } from './state.js?v=0.0.52';
 import { loadSavedTheme } from './pages/settings.js?v=0.0.52';
 import { loadBrandFromServer } from './brand.js?v=0.0.53';
@@ -74,7 +74,7 @@ async function loadContentOverrides() {
     if (!__fxContentObserverStarted && window.MutationObserver) {
         __fxContentObserverStarted = true;
         const view = document.getElementById('view');
-        const observeTarget = view || document.body;
+        const observeTarget = view?.parentElement || document.body;
         const mo = new MutationObserver(() => {
             if (__fxApplyingContentOverrides) return;
             applyFxContentOverrides();

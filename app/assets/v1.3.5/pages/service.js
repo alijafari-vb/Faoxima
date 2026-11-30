@@ -3,7 +3,7 @@ import { call, ApiError, configFileUrl } from '../api.js?v=0.0.55';
 import { downloadFromUrl, downloadBlob, dataUriToBlob, decodeDataUriText, isTelegramApp, tgPlatform } from '../download.js?v=0.0.52';
 import {
     escapeHtml, fmtPrice, fmtGb, fmtBytes, fmtIpLimit, skeletonList, copyToClipboard, toast, trafficPercent, serviceStatusBadge, blobToDataUrl,
-} from '../utils.js?v=0.0.52';
+} from '../utils.js?v=0.0.53';
 import { hapticImpact, hapticNotify, showConfirm, openLink, supportsNativeDownload, downloadFileNative } from '../telegram.js?v=0.0.52';
 import { icon } from '../icons.js?v=0.0.52';
 import { showVerifyPending } from '../card-verify.js?v=0.0.8';
@@ -900,6 +900,11 @@ function renderBody($body, info, username, reload) {
     const visibleActions = ALL_ACTIONS.filter(a => !disabled.has(a.id) && (!!info.order_id || !info.ambiguous_username));
     const { primary: primaryActions, extra: extraActions } = managementActionGroups(visibleActions);
 
+    const date = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' });
+    const trend = info.traffic_forecast;
+    const forecast = Number(trend?.estimated_at) > 0 && Number(trend?.checked_at) > 0
+        ? `<p class="muted">برآورد اتمام حجم بر اساس مصرف اخیر ${escapeHtml(date.format(Number(trend.estimated_at) * 1000))} · دادهٔ ${escapeHtml(date.format(Number(trend.checked_at) * 1000))}</p>`
+        : '';
     $body.innerHTML = `
         <section class="sd-hero sd-panel ${statusBadge}" aria-label="مشخصات اشتراک">
             <div class="sd-hero-top"><span class="sd-hero-icon">${icon('globe')}</span><span class="sd-eyebrow">جزئیات اشتراک</span>
@@ -913,6 +918,14 @@ function renderBody($body, info, username, reload) {
             <p class="muted">نام پلن · ${escapeHtml(info.plan_label || info.product_name || '—')}</p>
         </section>
 
+        ${['on_hold', 'send_on_hold'].includes(info.status || info.Status) ? `
+        <details class="sd-panel">
+            <summary>راهنمای اولین اتصال</summary>
+            <ol><li>از دکمهٔ دریافت کانفیگ یا لینک اشتراک در همین صفحه استفاده کنید.</li>
+                <li>کانفیگ را در برنامهٔ اتصال دستگاه وارد کنید و یک‌بار وصل شوید.</li>
+                <li>برای دیدن وضعیت جدید، «به‌روزرسانی اطلاعات» را بزنید.</li></ol>
+        </details>` : ''}
+        ${info.order_id ? `<a class="btn btn-outline mt-sm" href="#/tickets/new/${encodeURIComponent(info.order_id)}">${icon('shield')} تیکت برای این اشتراک</a>` : ''}
         ${info.has_queued_renewal ? `
         <div class="queued-renewal-notice">
             <span class="dot"></span>
@@ -934,10 +947,25 @@ function renderBody($body, info, username, reload) {
                 <span class="sd-traffic-value" dir="ltr">${escapeHtml(fmtBytes(usedBytes))} <span>/ ${escapeHtml(isUnlimited ? '∞' : fmtBytes(totalBytes))}</span></span>
             </div>
             <div class="progress"${isUnlimited ? '' : ` role="progressbar" aria-label="درصد مصرف ترافیک" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}"`}><span class="progress-fill ${pctClass}" style="width:${percent.toFixed(1)}%"></span></div>
+            ${forecast}
             <div class="sd-traffic-foot"><span>باقی‌مانده: <b>${escapeHtml(isUnlimited ? 'نامحدود' : fmtBytes(remainingBytes))}</b></span>${isUnlimited ? '' : `<span>${fmtNum(Math.round(percent))}٪ مصرف شده</span>`}</div>
         </section>
         `)}
 
+        ${info.order_id && !isManual && !isStock && Object.hasOwn(info, 'warning_days') ? `
+            <details class="sd-panel">
+                <summary>یادآوری تمدید و حجم</summary>
+                <form id="sd-warning-form">
+                    <p class="muted">فیلد خالی یعنی پیش‌فرض فروشگاه. عدد صفر همان یادآوری را خاموش می‌کند.</p>
+                    <label for="sd-warning-days">روز مانده</label>
+                    <input id="sd-warning-days" inputmode="numeric" maxlength="3" value="${escapeHtml(info.warning_days ?? '')}">
+                    <label for="sd-warning-gb">گیگابایت مانده</label>
+                    <input id="sd-warning-gb" inputmode="numeric" maxlength="5" value="${escapeHtml(info.warning_gb ?? '')}">
+                    <button type="submit" class="btn btn-outline">ذخیرهٔ یادآوری</button>
+                    <span aria-live="polite" class="muted" id="sd-warning-result"></span>
+                </form>
+            </details>
+        ` : ''}
         <section class="sd-panel sd-details" aria-label="اطلاعات اتصال">
             <h2 class="sd-section-title">اطلاعات اتصال</h2>
             <div class="kv">
@@ -1005,6 +1033,28 @@ function renderBody($body, info, username, reload) {
 
         <div id="action-panel-host"></div>
     `;
+    const warningForm = $body.querySelector('#sd-warning-form');
+    warningForm?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = warningForm.querySelector('button');
+        const result = warningForm.querySelector('#sd-warning-result');
+        if (button.disabled) return;
+        button.disabled = true;
+        result.textContent = 'در حال ذخیره…';
+        try {
+            const response = await call('service_preferences', { method: 'POST', body: {
+                username, order_id: info.order_id,
+                warning_days: warningForm.querySelector('#sd-warning-days').value.trim(),
+                warning_gb: warningForm.querySelector('#sd-warning-gb').value.trim(),
+            } });
+            result.textContent = response?.obj?.message || 'ذخیره شد.';
+        } catch (error) {
+            result.textContent = error.message || 'ذخیره انجام نشد.';
+        } finally {
+            button.disabled = false;
+        }
+    });
+
 
     const $cfgHost = $body.querySelector('#service-config-host');
     const outputs = Array.isArray(info.service_output) ? info.service_output : [];
@@ -2385,7 +2435,7 @@ async function renderChangeLocationPanel($panel, username, orderId, reload) {
     $panel.innerHTML = `
         <div class="card-section">
             <p class="section-title">${icon('pin')} تغییر موقعیت اشتراک</p>
-            <p class="muted" style="font-size:13px">موقعیت جدید را انتخاب کنید. این عملیات بلافاصله انجام می‌شود.</p>
+            <p class="muted" style="font-size:13px">موقعیت و هزینهٔ انتقال را بررسی کنید. پس از انتقال، کانفیگ جدید را دریافت کنید.</p>
             <div id="cl-list" class="list mt-md">${skeletonList(3)}</div>
         </div>
     `;
@@ -2402,15 +2452,14 @@ async function renderChangeLocationPanel($panel, username, orderId, reload) {
 
     const panels = Array.isArray(data.panels) ? data.panels : [];
     if (!panels.length) {
-        $list.innerHTML = `<div class="empty">${icon('info', 'class="ico ico-xxl ico-muted"')}<h3>موقعیت دیگری موجود نیست</h3></div>`;
+        $list.innerHTML = `<div class="empty">${icon('info', 'class="ico ico-xxl ico-muted"')}<h3>${data.limit_left === 0 ? 'سهمیهٔ تغییر موقعیت تمام شده است' : 'موقعیت دیگری موجود نیست'}</h3></div>`;
         return;
     }
 
-    const isFree = !!data.is_free;
     $list.innerHTML = panels.map((p) => `
-        <button class="plan" data-id="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}">
+        <button class="plan" data-id="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" data-price="${escapeHtml(p.price)}">
             <div class="plan-info"><div class="plan-title">${escapeHtml(p.name)}</div></div>
-            <div class="plan-price"><span class="amt">${isFree ? 'رایگان' : escapeHtml(fmtPrice(p.price))}</span></div>
+            <div class="plan-price"><span class="amt">${Number(p.price) === 0 ? 'رایگان' : escapeHtml(fmtPrice(p.price))}</span></div>
         </button>
     `).join('');
 
@@ -2418,7 +2467,9 @@ async function renderChangeLocationPanel($panel, username, orderId, reload) {
         btn.addEventListener('click', async () => {
             hapticImpact('light');
             const targetName = btn.dataset.name;
-            const ok = await showConfirm(`موقعیت اشتراک به «${targetName}» تغییر کند؟`);
+            const price = Number(btn.dataset.price);
+            const amount = price === 0 ? 'رایگان' : fmtPrice(price);
+            const ok = await showConfirm(`موقعیت اشتراک به «${targetName}» تغییر کند؟ هزینهٔ انتقال ${amount} است و باید کانفیگ جدید را دریافت کنید.`);
             if (!ok) return;
 
             $list.querySelectorAll('.plan').forEach((b) => { b.disabled = true; });
@@ -2427,7 +2478,7 @@ async function renderChangeLocationPanel($panel, username, orderId, reload) {
             try {
                 const res = await call('service_action', {
                     method: 'POST',
-                    body: { action: 'change_location', username, order_id: orderId, payload: { target_panel: btn.dataset.id } },
+                    body: { action: 'change_location', username, order_id: orderId, payload: { target_panel: btn.dataset.id, expected_price: price, expected_source: data.source_panel } },
                 });
                 const obj = res?.obj || {};
                 hapticNotify('success');

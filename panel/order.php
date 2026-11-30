@@ -1,7 +1,5 @@
 <?php
 require_once dirname(__DIR__) . '/src/bootstrap.php';
-ini_set('session.cookie_samesite', 'Lax');
-ini_set('session.cookie_httponly', '1');
 ob_start();
 
 
@@ -26,7 +24,7 @@ register_shutdown_function(function () {
 });
 
 try {
-    session_start();
+    \Faoxima\Admin\Web\Support\Csrf::fx_session_start();
     require_once __DIR__ . '/../config.php';
     if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
     require_once __DIR__ . '/lib/csrf.php';
@@ -36,14 +34,14 @@ try {
         throw new RuntimeException('database connection unavailable');
     }
 
-    $admin = false;
-    if (!empty($_SESSION['user'])) {
-        $query = $pdo->prepare("SELECT 1 FROM admin WHERE username = :username LIMIT 1");
-        $query->execute([':username' => $_SESSION['user']]);
-        $admin = (bool)$query->fetchColumn();
-    }
+    $username = $_SESSION['user'] ?? null;
+    $admin = is_string($username) && $username !== '' ? \Faoxima\Admin\Security\WebAccess::findByUsername($pdo, $username) : false;
     if (!$admin) {
         \Faoxima\Admin\Web\Support\OrderEndpoint::fx_order_respond(401, ['ok' => false, 'error' => 'unauthorized']);
+    }
+    if (!\Faoxima\Admin\Security\WebAccess::allowsRole($admin, ['administrator'], $adminnumber ?? null)
+        || !\Faoxima\Admin\Web\Support\Csrf::fx_admin_ip_allowed($admin['iplogin'] ?? null)) {
+        \Faoxima\Admin\Web\Support\OrderEndpoint::fx_order_respond(403, ['ok' => false, 'error' => 'forbidden']);
     }
 
     \Faoxima\Admin\Web\OrderController::dispatch($pdo, $_SERVER['REQUEST_METHOD'], $_GET, $_POST, $_SERVER, [\Faoxima\Admin\Web\Support\Csrf::class, 'fx_csrf_token'], [\Faoxima\Admin\Web\Support\OrderEndpoint::class, 'fx_order_respond']);

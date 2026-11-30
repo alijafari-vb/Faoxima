@@ -37,6 +37,14 @@ final class ServiceMonitor
 
     public function RunNotifactions()
     {
+        [$worker] = \Faoxima\Cron\Runtime\CronRuntime::rx_cron_shard();
+        if ($worker === 0 && !\Faoxima\Cron\Runtime\CronRuntime::rx_cron_budget_exhausted()) {
+            try {
+                \Faoxima\Services\Subscriptions\SubscriptionRelocation::recheckNext($this->pdo, $this->Panel, time());
+            } catch (Throwable $error) {
+                error_log('[cron:notifications] relocation recovery check failed: ' . $error::class);
+            }
+        }
         $invoices = $this->getActiveInvoices();
         if ($invoices == false) return;
         $this->deletionAttempts = 0;
@@ -83,6 +91,8 @@ final class ServiceMonitor
         if (!is_array($check_send)) {
             $check_send = [];
         }
+        $invoice['notice_days'] ??= $data['invoice']['notice_days'] ?? null;
+        $invoice['notice_gb'] ??= $data['invoice']['notice_gb'] ?? null;
         $data['invoice'] = $invoice;
         $this->applyMaintenancePolicy($data, $invoice, $check_send, $volumeCycle, $timeCycle);
     }
@@ -133,7 +143,7 @@ final class ServiceMonitor
     {
         $time_hours = time() - 3600;
         list($w, $n) = method_exists(\Faoxima\Cron\Runtime\CronRuntime::class, 'rx_cron_shard') ? \Faoxima\Cron\Runtime\CronRuntime::rx_cron_shard() : [0, 1];
-        $shard = ($n > 1) ? " AND MOD(id_invoice, $n) = $w " : "";
+        $shard = ($n > 1) ? " AND MOD(CRC32(id_invoice), $n) = $w " : "";
         $limit = method_exists(\Faoxima\Cron\Runtime\CronBatches::class, 'rx_cron_batch_size') ? \Faoxima\Cron\Runtime\CronBatches::rx_cron_batch_size(50) : 30;
         $QUERY = "SELECT * FROM invoice WHERE Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'on_hold') AND name_product != 'سرویس تست' AND (time_cron <= '$time_hours' OR time_cron IS NULL)$shard ORDER BY time_cron LIMIT " . (int) $limit;
         $stmt = $this->pdo->prepare($QUERY);
@@ -177,7 +187,7 @@ final class ServiceMonitor
     private function checkVolumeThreshold($invoice, $user, $userData, $username, $userDone = false, $reportDone = false, $cycle = 0)
     {
         $remainingVolume = $userData['data_limit'] - $userData['used_traffic'];
-        $volumeWarningThreshold = $this->setting['volumewarn'] * pow(1024, 3);
+        $volumeWarningThreshold = (int) ($invoice['notice_gb'] ?? $this->setting['volumewarn']) * 1024 ** 3;
         $isVolumeWarning = $remainingVolume <= $volumeWarningThreshold && $remainingVolume > 0 && in_array($userData['status'], ['active', 'Unknown']);
 
         if ($isVolumeWarning) {
@@ -341,7 +351,7 @@ final class ServiceMonitor
         }
         $timeRemaining = $userData['expire'] - time();
         $daysRemaining = intval($timeRemaining / self::SECONDS_PER_DAY);
-        $warningThreshold = intval($this->setting['daywarn']) * self::SECONDS_PER_DAY;
+        $warningThreshold = (int) ($invoice['notice_days'] ?? $this->setting['daywarn']) * self::SECONDS_PER_DAY;
 
         $isTimeWarning = $timeRemaining <= $warningThreshold && $timeRemaining > 0;
 

@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Faoxima\Api\Handlers;
 
-use ManagePanel;
+use Faoxima\Services\Subscriptions\ServiceSearch;
 use PDOException;
-use Throwable;
 
 final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
 {
@@ -32,11 +31,28 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::badRequest('عبارت جستجو را از فرم اشتراک‌ها بفرستید.');
         }
         $where = $all ? \Faoxima\Services\Subscriptions\ServiceSearch::ADMIN_STATUS : 'id_user = :user_id AND ' . \Faoxima\Services\Subscriptions\ServiceSearch::VISIBLE_STATUS;
+        $filter = \Faoxima\Api\Runtime\Input::nullableString($this->data, 'status_filter');
+        $cachedState = !$all && $filter !== null ? ServiceSearch::cachedListStateSql() : null;
         $params = $all ? [] : [':user_id' => $this->user['id']];
         if ($search !== null) {
             [$condition, $searchParams] = \Faoxima\Services\Subscriptions\ServiceSearch::condition($db, $search, $where, $params);
             $where .= ' AND ' . $condition;
             $params += $searchParams;
+        }
+        if ($cachedState !== null) {
+            $predicate = match ($filter) {
+                'active' => "($cachedState) = 'active'",
+                'attention' => "($cachedState) <> 'active'",
+                'on_hold' => "($cachedState) = 'send_on_hold'",
+                'expired' => "($cachedState) = 'end_of_time'",
+                'limited' => "($cachedState) = 'end_of_volume'",
+                'disabled' => "($cachedState) IN ('disabled', 'disablebyadmin')",
+                'all' => null,
+                default => \Faoxima\Api\Runtime\Response::badRequest('فیلتر وضعیت اشتراک معتبر نیست.'),
+            };
+            if ($predicate !== null) {
+                $where .= " AND ($predicate)";
+            }
         }
         $totalItems = (int) \Faoxima\Api\Runtime\Db::fetchScalar("SELECT COUNT(*) FROM invoice WHERE $where", $params);
         if ($all && $totalItems === 0 && $search !== null) {
@@ -61,8 +77,11 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
         $sort = \Faoxima\Api\Runtime\Input::nullableString($this->data, 'sort');
         $sort = in_array($sort, \Faoxima\Services\Subscriptions\ServiceSearch::TABLE_SORTS, true) && !$all ? $sort : 'recent';
         $ascending = ($this->data['direction'] ?? null) === 'asc';
-        $rows = \Faoxima\Services\Subscriptions\ServiceSearch::invoicePage($db, $where, $params, $limit, ($page - 1) * $limit, $sort, $ascending,
-            columns: $all ? 'id_invoice, username, Service_location, Status' : '*', liveUsage: !$all && $totalItems <= 50);
+        $columns = $all ? 'id_invoice, username, Service_location, Status'
+            : ($cachedState === null ? '*' : "*, ($cachedState) AS cached_list_state");
+        $rows = ServiceSearch::invoicePage($db, $where, $params, $limit, ($page - 1) * $limit, $sort, $ascending,
+            columns: $columns, liveUsage: !$all && $cachedState === null && $totalItems <= 50,
+            enrichPage: $all || $cachedState === null);
         if ($all) {
             \Faoxima\Api\Runtime\Response::ok([
                 'items' => $rows, 'total' => $totalItems, 'total_pages' => $totalPages,
@@ -88,47 +107,32 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
         }
 
-        foreach ($rows as &$row) {
-            $cached = json_decode((string) ($row['user_info'] ?? ''), true);
-            $panelUsage = $row['panel_usage'] ?? null;
-            $cached = is_array($cached) ? $cached : [];
-            $localStatus = $row['Status'] ?? 'active';
-            $soldAt = (int) ($row['time_sell'] ?? 0);
-            $duration = (int) ($row['Service_time'] ?? 0);
-            $unit = ($row['name_product'] ?? '') === 'سرویس تست' ? 3600 : 86400;
-            if ($panelUsage === null && in_array($localStatus, ['active', 'sendedwarn'], true)
-                && $soldAt > 0 && $duration > 0 && $soldAt + $duration * $unit <= time()
-                && (!is_numeric($cached['expire'] ?? null) || (int) $cached['expire'] <= time())) {
-                try {
-                    $panel = new ManagePanel();
-                    $live = $panel->DataUser($row['Service_location'], $row['username'], 'links', (string) $row['id_invoice']);
-                    if (is_array($live) && !empty($live['status']) && $live['status'] !== 'Unsuccessful') {
-                        $row['Status'] = \Faoxima\Services\Subscriptions\SubscriptionInvoice::savePanelSnapshot($db, $row, $live);
-                        $row['panel_usage'] = $live;
-                    }
-                } catch (Throwable $e) {
-                    // Keep the last known state when the panel is temporarily unavailable.
-                }
-            }
-            $now = time();
-            $row['status'] = \Faoxima\Services\Subscriptions\ServiceSearch::listStatus($row, $now);
-            $row = array_replace($row, \Faoxima\Services\Subscriptions\ServiceSearch::usage($row, $now));
-            unset($row['panel_usage']);
-            $row['plan_label'] = \Faoxima\Services\Subscriptions\PlanLabel::display($row);
-            $row['has_queued_renewal'] = isset($queuedOrders[(string) $row['id_invoice']]);
-            $row['display_username'] = \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername((string)$row['username'], (string)($row['Service_location'] ?? ''));
+        $items = [];
+        $now = time();
+        foreach ($rows as $row) {
+            $usage = ServiceSearch::usage($row, $now);
+            $items[] = [
+                'id_invoice' => $row['id_invoice'],
+                'username' => $row['username'],
+                'display_username' => \Faoxima\Services\Panels\Drivers\Guard::guardDisplayUsername((string) $row['username'], (string) $row['Service_location']),
+                'Service_location' => $row['Service_location'],
+                'name_product' => $row['name_product'],
+                'plan_label' => \Faoxima\Services\Subscriptions\PlanLabel::display($row),
+                'Status' => $row['Status'],
+                'status' => ServiceSearch::listStatus($row, $now),
+                'panel_user_id' => $row['panel_user_id'] ?? ServiceSearch::cachedPanelUserId($row),
+                'has_queued_renewal' => isset($queuedOrders[(string) $row['id_invoice']]),
+            ] + $usage;
         }
-        unset($row);
-
 
         \Faoxima\Api\Runtime\Response::ok([
-            'items'       => $rows,
+            'items'       => $items,
             'total'       => $totalItems,
             'total_pages' => $totalPages,
             'page'        => $page,
             'limit'       => $limit,
             'can_search_all' => $canSearchAll,
-            'cached_usage' => $totalItems > 50,
+            'cached_usage' => $cachedState !== null || $totalItems > 50,
         ]);
     }
 }

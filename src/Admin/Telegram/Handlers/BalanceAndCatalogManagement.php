@@ -62,7 +62,7 @@ final class BalanceAndCatalogManagement
                 return;
             }
             if (intval($text) >= 100000000) {
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 حداکثر مقدار 100 میلیون ریال است.", $backadmin, 'HTML');
+                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 حداکثر مبلغ ۱۰۰ میلیون تومان است.", $backadmin, 'HTML');
                 return;
             }
             $rxNegOk = false;
@@ -80,8 +80,8 @@ final class BalanceAndCatalogManagement
                     $rxNegReason = (string) ($rxNegCharge['reason'] ?? '');
                     throw new RuntimeException('balance_atomic_charge failed: ' . $rxNegReason);
                 }
-                if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                    \Faoxima\Wallet\Ledger\Ledger::record($pdo, $user['Processing_value'], 'debit', $text, 'admin_debit', 'کاهش موجودی توسط ادمین');
+                if (!\Faoxima\Wallet\Ledger\Ledger::record($pdo, $user['Processing_value'], 'debit', $text, 'admin_debit', 'کاهش موجودی توسط ادمین')) {
+                    throw new RuntimeException('wallet ledger adjustment failed');
                 }
                 $pdo->commit();
                 $rxNegOk = true;

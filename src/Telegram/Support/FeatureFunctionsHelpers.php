@@ -91,7 +91,7 @@ final class FeatureFunctionsHelpers
     public static function rxBotHandleTransferRecipient($from_id, $text, bool $hasMessage): bool
 {
     if (!$hasMessage && empty($text)) { return false; }
-    $trRecipientId = trim((string)$text);
+    $trRecipientId = \Faoxima\Services\Subscriptions\ServiceSearch::numericId((string) $text) ?? '';
     if (!ctype_digit($trRecipientId)) {
         sendmessage($from_id, \Faoxima\Telegram\Support\MessageTemplates::get('wallet_transfer_invalid_id'), null, 'HTML');
         return false;
@@ -114,7 +114,7 @@ final class FeatureFunctionsHelpers
     public static function rxBotHandleTransferAmount($from_id, $text, bool $hasMessage, $user, array $_rx_acc_s): bool
 {
     if (!$hasMessage && empty($text)) { return false; }
-    $trAmount = trim((string)$text);
+    $trAmount = str_replace([',', '٬'], '', \Faoxima\Services\Subscriptions\ServiceSearch::asciiDigits(trim((string) $text)));
     if (!ctype_digit($trAmount) || (int)$trAmount <= 0) {
         sendmessage($from_id, \Faoxima\Telegram\Support\MessageTemplates::get('wallet_transfer_amount_invalid'), null, 'HTML');
         return false;

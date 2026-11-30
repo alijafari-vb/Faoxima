@@ -63,6 +63,7 @@ final class MiniApp
     {
         return [
             'user_info'              => \Faoxima\Api\Handlers\UserInfoHandler::class,
+            'operation_tracking'    => \Faoxima\Api\Handlers\OperationTrackingHandler::class,
             'invoices'               => \Faoxima\Api\Handlers\InvoicesHandler::class,
             'service'                => \Faoxima\Api\Handlers\ServiceHandler::class,
             'countries'              => \Faoxima\Api\Handlers\CountriesHandler::class,
@@ -103,6 +104,7 @@ final class MiniApp
             'notification_save'      => ['class' => \Faoxima\Api\Handlers\NotificationHandler::class, 'mode' => 'save'],
             'notification_delete'    => ['class' => \Faoxima\Api\Handlers\NotificationHandler::class, 'mode' => 'delete'],
             'notification_dismiss'   => ['class' => \Faoxima\Api\Handlers\NotificationHandler::class, 'mode' => 'dismiss'],
+            'service_preferences'    => \Faoxima\Api\Handlers\SubscriptionPreferencesHandler::class,
             'service_configs'        => \Faoxima\Api\Handlers\ServiceConfigsHandler::class,
             'pending_payments'       => \Faoxima\Api\Handlers\PendingPaymentsHandler::class,
             'transactions'           => \Faoxima\Api\Handlers\TransactionHistoryHandler::class,
@@ -140,9 +142,6 @@ final class MiniApp
             $queryToken = $_GET['dl_token'] ?? '';
             if (is_string($queryToken) && $queryToken !== '') {
                 $signedDownloadUser = \Faoxima\Api\Handlers\ConfigFileHandler::verifyDownloadToken($queryToken);
-                if ($signedDownloadUser === null && preg_match('/^[a-f0-9]{40}$/i', $queryToken)) {
-                    $token = $queryToken;
-                }
             }
         }
         if ($token === null && $signedDownloadUser === null) {
@@ -158,7 +157,7 @@ final class MiniApp
         }
         if ($user === null) {
             \Faoxima\Api\Runtime\Logger::debug('Bearer token did not match any user', ['action' => $action]);
-            \Faoxima\Api\Runtime\Response::forbidden('Token invalid');
+            \Faoxima\Api\Runtime\Response::unauthorized('Token invalid or expired');
         }
 
         if (($user['User_Status'] ?? '') === 'block') {

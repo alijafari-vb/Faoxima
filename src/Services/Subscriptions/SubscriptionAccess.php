@@ -35,7 +35,7 @@ final class SubscriptionAccess
     public static function rotate(PDO $pdo, object $provider, array $invoice, array $panel): array
     {
         $id = (string) $invoice['id_invoice'];
-        if (!SubscriptionInvoice::holdChange($pdo, $id)) {
+        if (!SubscriptionInvoice::holdChange($pdo, $id) || SubscriptionInvoice::hasOpenTransfer($pdo, $id)) {
             return ['status' => 'Unsuccessful', 'msg' => 'عملیات دیگری روی این اشتراک در حال انجام است.'];
         }
         $current = SubscriptionInvoice::find($pdo, (string) $invoice['id_user'], (string) $invoice['username'], $id);

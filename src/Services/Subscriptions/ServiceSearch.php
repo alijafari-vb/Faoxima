@@ -408,8 +408,14 @@ final class ServiceSearch
         $conditions = [];
         $params = [];
         $unavailable = 0;
+        $unsupported = 0;
+        $deadline = microtime(true) + 5;
         foreach ($panels as $index => $panel) {
-            $users = self::onlineUsernames($panel);
+            if (!in_array($panel['type'], ['rebecca', 'x-ui_single'], true)) {
+                $unsupported++;
+                continue;
+            }
+            $users = self::cachedOnlineUsernames($panel, $deadline);
             if ($users === null) {
                 $unavailable++;
                 continue;
@@ -420,7 +426,25 @@ final class ServiceSearch
                 $params[":online_users_$index"] = json_encode($users, JSON_INVALID_UTF8_SUBSTITUTE);
             }
         }
-        return [$conditions === [] ? '0 = 1' : "Status IN ('active', 'sendedwarn') AND (" . implode(' OR ', $conditions) . ')', $params, $unavailable];
+        return [$conditions === [] ? '0 = 1' : "Status IN ('active', 'sendedwarn') AND (" . implode(' OR ', $conditions) . ')', $params, $unavailable + $unsupported, $unsupported];
+    }
+
+    private static function cachedOnlineUsernames(array $panel, float $deadline): ?array
+    {
+        $cache = \Faoxima\Core\Cache\RedisCache::class;
+        $key = 'faoxima:online-users:' . hash('sha256', $panel['type'] . '|' . $panel['name_panel'] . '|' . ($panel['url_panel'] ?? ''));
+        $previous = json_decode((string) $cache::rx_redis_get($key), true);
+        if (is_array($previous) && array_is_list($previous)) {
+            return $previous;
+        }
+        if (microtime(true) >= $deadline) {
+            return null;
+        }
+        $users = self::onlineUsernames($panel);
+        if ($users !== null) {
+            $cache::rx_redis_set($key, json_encode($users, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR), 15);
+        }
+        return $users;
     }
 
     private static function onlineUsernames(array $panel): ?array
@@ -486,6 +510,26 @@ final class ServiceSearch
         return !$enrichPage || $liveUsage || $sort === 'panel_user_id' ? $rows : self::addPanelIds($pdo, $rows);
     }
 
+    public static function cachedListStateSql(): string
+    {
+        $json = "IF(JSON_VALID(user_info), user_info, '{}')";
+        $number = static function (string $field) use ($json): string {
+            $raw = "JSON_UNQUOTE(JSON_EXTRACT($json, '$.$field'))";
+            return "CASE WHEN $raw REGEXP '^[0-9]{1,18}$' THEN CAST($raw AS UNSIGNED) END";
+        };
+        $expire = $number('expire');
+        $limit = $number('data_limit');
+        $used = $number('used_traffic');
+        return "CASE WHEN Status IN ('active', 'sendedwarn') THEN
+            CASE WHEN ($expire) > 0 AND ($expire) <= UNIX_TIMESTAMP() THEN 'end_of_time'
+                 WHEN ($limit) > 0 AND ($used) >= ($limit) THEN 'end_of_volume'
+                 ELSE Status END
+            WHEN Status = 'on_hold' THEN 'send_on_hold'
+            WHEN Status = 'expired' THEN 'end_of_time'
+            WHEN Status = 'limited' THEN 'end_of_volume'
+            ELSE Status END";
+    }
+
     private static function cachedSortExpression(string $sort): string
     {
         $json = "CASE WHEN JSON_VALID(user_info) THEN user_info ELSE '{}' END";
@@ -530,6 +574,9 @@ final class ServiceSearch
 
     public static function listStatus(array $row, int $now): string
     {
+        if (isset($row['cached_list_state'])) {
+            return (string) $row['cached_list_state'];
+        }
         $status = $row['Status'];
         if (in_array($status, ['disabled', 'disablebyadmin'], true)) {
             return $status;

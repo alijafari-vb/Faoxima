@@ -9,7 +9,11 @@ elif locale -a 2>/dev/null | grep -qi '^C\.UTF-8$'; then
 fi
 
 readonly FAOXIMA_VERSION="1.3.5"
-readonly FAOXIMA_REPO="Mmd-Amir/Faoxima"
+readonly FAOXIMA_REPO="${FAOXIMA_REPOSITORY:-Mmd-Amir/Faoxima}"
+if [[ ! "$FAOXIMA_REPO" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
+    printf '%s\n' 'FAOXIMA_REPOSITORY must use owner/repository format.' >&2
+    exit 2
+fi
 readonly FAOXIMA_GITHUB="https://github.com/${FAOXIMA_REPO}"
 readonly FAOXIMA_TELEGRAM="https://t.me/faoxima"
 
@@ -1283,13 +1287,18 @@ verify_tables_created() {
     local required_tables=(
         user setting admin channels marzban_panel product invoice Payment_report
         textbot shopSetting support_message crypto_wallets processed_updates cron_runtime_state
+        wallet_ledger service_other admin_login_attempt panel_health miniapp_session
     )
     local required_columns=(
         "user:nav_state"
         "user:card_verify_bypass"
+        "user:ui_section"
         "setting:redis_enabled"
         "setting:banner_start_status"
         "invoice:invalidated_at"
+        "invoice:inboundid"
+        "invoice:notice_days"
+        "invoice:notice_gb"
         "Payment_report:atlaspay_order_id"
         "Payment_report:source"
         "marzban_panel:xui_api_mode"
@@ -1297,6 +1306,17 @@ verify_tables_created() {
         "product:ip_limit"
         "support_message:seen_by_admin"
         "crypto_wallets:verification_mode"
+        "service_other:recheck_after"
+        "admin_login_attempt:client_key"
+        "admin_login_attempt:window_started"
+        "admin_login_attempt:attempts"
+        "panel_health:panel_code"
+        "panel_health:checked_at"
+        "panel_health:successful_at"
+        "panel_health:reachable"
+        "miniapp_session:token_hash"
+        "miniapp_session:user_id"
+        "miniapp_session:expires_at"
     )
 
     local failed=0 table item column exists charset_issues mysql_error
@@ -2866,28 +2886,32 @@ prepare_update_source_dir() {
     printf '%s' "$extracted_dir"
 }
 
-config_file_get_var() {
+config_file_get_literal() {
     local file="$1" var="$2"
     [ -f "$file" ] || return 1
-    sed -n -E "s|^[[:space:]]*\$${var}[[:space:]]*=[[:space:]]*(['\"])(.*)\1[[:space:]]*;.*$|\2|p" "$file" | head -1
+    sed -n -E "s|^[[:space:]]*\\\$${var}[[:space:]]*=[[:space:]]*((['\"])(.*)\2)[[:space:]]*;.*$|\1|p" "$file" | head -1
+}
+
+config_file_set_literal() {
+    local file="$1" var="$2" literal="$3" escaped
+    [ -f "$file" ] && [ -n "$(config_file_get_literal "$file" "$var")" ] || return 1
+    escaped=${literal//\\/\\\\}
+    escaped=${escaped//&/\\&}
+    escaped=${escaped//|/\\|}
+    sed -i -E "s|^([[:space:]]*\\\$${var}[[:space:]]*=[[:space:]]*)(['\"])(.*)\2([[:space:]]*;.*)$|\1${escaped}\4|" "$file" || return 1
+    [ "$(config_file_get_literal "$file" "$var")" = "$literal" ]
 }
 
 config_file_set_var() {
     local file="$1" var="$2" value="$3"
-    [ -f "$file" ] || return 1
-    local escaped
-    escaped=${value//\\/\\\\}
-    escaped=${escaped//&/\\&}
-    escaped=${escaped//|/\\|}
-    escaped=${escaped//'/\\'}
-    if grep -qE "^[[:space:]]*\$${var}[[:space:]]*=" "$file"; then
-        sed -i -E "s|^([[:space:]]*\$${var}[[:space:]]*=[[:space:]]*)['\"][^'\"]*['\"]([[:space:]]*;.*)$|\1'${escaped}'\2|" "$file" || return 1
-    fi
+    value=${value//\\/\\\\}
+    value=${value//\'/\\\'}
+    config_file_set_literal "$file" "$var" "'$value'"
 }
 
 migrate_runtime_config_values() {
     local old_config="$1" new_config="$2" db_name="$3" db_user="$4" db_pass="$5"
-    local env_file="$6" var value db_host bot_token admin_id domain
+    local env_file="$6" var literal db_host bot_token admin_id domain url_path
 
     db_host=$(file_env_get "$env_file" "DB_HOST" 2>/dev/null)
     [ -z "$db_host" ] && db_host=$(env_get DB_HOST 2>/dev/null)
@@ -2896,18 +2920,33 @@ migrate_runtime_config_values() {
     bot_token=$(file_env_get "$env_file" "TELEGRAM_BOT_TOKEN" 2>/dev/null)
     admin_id=$(file_env_get "$env_file" "TELEGRAM_ADMIN_ID" 2>/dev/null)
     domain=$(file_env_get "$env_file" "DOMAIN" 2>/dev/null)
+    url_path=$(file_env_get "$env_file" "URL_PATH" 2>/dev/null)
 
     config_file_set_var "$new_config" "dbname" "$db_name" || return 1
     config_file_set_var "$new_config" "usernamedb" "$db_user" || return 1
     config_file_set_var "$new_config" "passworddb" "$db_pass" || return 1
     config_file_set_var "$new_config" "dbhost" "$db_host" || return 1
-    [ -n "$bot_token" ] && config_file_set_var "$new_config" "APIKEY" "$bot_token" || true
-    [ -n "$admin_id" ] && config_file_set_var "$new_config" "adminnumber" "$admin_id" || true
-    [ -n "$domain" ] && config_file_set_var "$new_config" "domainhosts" "$(normalize_domain "$domain")" || true
+    if [ -n "$bot_token" ]; then
+        config_file_set_var "$new_config" "APIKEY" "$bot_token" || return 1
+    fi
+    if [ -n "$admin_id" ]; then
+        config_file_set_var "$new_config" "adminnumber" "$admin_id" || return 1
+    fi
+
+    literal=$(config_file_get_literal "$old_config" "domainhosts" 2>/dev/null)
+    if [ -n "$literal" ] && [ "$literal" != "''" ] && [ "$literal" != '""' ]; then
+        config_file_set_literal "$new_config" "domainhosts" "$literal" || return 1
+    elif [ -n "$domain" ]; then
+        domain=$(normalize_domain "$domain")
+        [ -n "$url_path" ] && domain="${domain%/}/${url_path#/}"
+        config_file_set_var "$new_config" "domainhosts" "$domain" || return 1
+    fi
 
     for var in usernamebot redis_host redis_port redis_password redis_database; do
-        value=$(config_file_get_var "$old_config" "$var" 2>/dev/null)
-        [ -n "$value" ] && config_file_set_var "$new_config" "$var" "$value" || true
+        literal=$(config_file_get_literal "$old_config" "$var" 2>/dev/null)
+        if [ -n "$literal" ]; then
+            config_file_set_literal "$new_config" "$var" "$literal" || return 1
+        fi
     done
 }
 

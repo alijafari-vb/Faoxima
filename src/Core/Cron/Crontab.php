@@ -357,7 +357,8 @@ final class Crontab
     public static function rxActivecronPattern($domainhosts)
     {
         $projectHost = trim((string) preg_replace('#^https?://#i', '', $domainhosts), '/');
-        return '#curl\s+-s\s+["\']?https?://' . preg_quote($projectHost, '#') . '/cron/cron\.php(?:\?[^"\'\s]*)?["\']?(?:\s|$)#i';
+        $cronPath = preg_quote(dirname(__DIR__, 3) . '/cron/cron.php', '#');
+        return '#(?:curl\s+-s\s+["\']?https?://' . preg_quote($projectHost, '#') . '/cron/cron\.php(?:\?[^"\'\s]*)?|\s["\']?' . $cronPath . ')["\']?(?:\s|$)#i';
     }
 
     public static function activecronStatus()
@@ -373,9 +374,12 @@ final class Crontab
             return ['status' => 'error', 'user' => null];
         }
 
-        $cronCommands = [
-            "*/1 * * * * curl -s https://$domainhosts/cron/cron.php >/dev/null 2>&1",
-        ];
+        $php = \Faoxima\Cron\Dispatch\Transport::resolveCliPhp();
+        if ($php === null) {
+            return ['status' => 'error', 'user' => null];
+        }
+        $entry = escapeshellarg(dirname(__DIR__, 3) . '/cron/cron.php');
+        $cronCommands = ['*/1 * * * * ' . escapeshellarg($php) . ' ' . $entry . ' >/dev/null 2>&1'];
 
         return self::replaceCronJobsMatchingStatus(self::rxActivecronPattern($domainhosts), $cronCommands);
     }

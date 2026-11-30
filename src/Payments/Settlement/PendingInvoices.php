@@ -70,16 +70,11 @@ final class PendingInvoices
     {
         global $pdo;
         if (!($pdo instanceof PDO)) return false;
-        $sql = 'DELETE FROM invoice WHERE id_invoice = :invoice_id';
-        $params = [':invoice_id' => $invoiceId];
-        if ($userId !== null) {
-            $sql .= ' AND id_user = :user_id';
-            $params[':user_id'] = $userId;
+        $deleted = \Faoxima\Services\Subscriptions\InvoiceDeletion::selected($pdo, [(string) $invoiceId], $userId === null ? null : (string) $userId);
+        if ($deleted === 1) {
+            \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', (string) $invoiceId);
         }
-        $stmt = $pdo->prepare($sql);
-        $result = $stmt->execute($params);
-        \Faoxima\Core\Database\SelectCache::clearSelectCache('invoice');
-        return $result;
+        return $deleted === 1;
     }
 
     public static function rx_gateway_payment_method_map()

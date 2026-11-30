@@ -60,12 +60,6 @@ final class SubscriptionsPage
             $where .= ' AND Service_location = :location';
             $params[':location'] = $location;
         }
-        $unavailable = 0;
-        if ($online) {
-            [$onlineWhere, $onlineParams, $unavailable] = ServiceSearch::onlineScope($pdo, $where, $params);
-            $where .= " AND ($onlineWhere)";
-            $params += $onlineParams;
-        }
         if ($search !== '') {
             if ((str_starts_with($search, '@') || preg_match('~^https?://(?:www\.)?(?:t\.me|telegram\.me)/~i', $search))
                 && ($telegram = ServiceSearch::telegramUsername($search)) !== null) {
@@ -88,6 +82,13 @@ final class SubscriptionsPage
             $where .= " AND ($condition)";
             $params += $searchParams;
         }
+        $unavailable = 0;
+        $unsupported = 0;
+        if ($online) {
+            [$onlineWhere, $onlineParams, $unavailable, $unsupported] = ServiceSearch::onlineScope($pdo, $where, $params);
+            $where .= " AND ($onlineWhere)";
+            $params += $onlineParams;
+        }
         $count = $pdo->prepare("SELECT COUNT(*) FROM invoice WHERE $where");
         $count->execute($params);
         $total = (int) $count->fetchColumn();
@@ -98,7 +99,7 @@ final class SubscriptionsPage
             'id_invoice, id_user, username, Service_location, Status, user_info,
              (SELECT u.username FROM user u WHERE u.id = CONVERT(invoice.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci LIMIT 1) AS owner_username',
             liveUsage: false, enrichPage: $search !== '');
-        return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'total' => $total, 'unavailable' => $unavailable];
+        return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'total' => $total, 'unavailable' => $unavailable, 'unsupported' => $unsupported];
     }
 
     public static function panel(array $invoice): array

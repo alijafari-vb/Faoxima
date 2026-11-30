@@ -251,16 +251,16 @@ export async function call(action, { method = 'GET', params = {}, body = null, r
 
     if (res.status === 401 || res.status === 403) {
         if (retry) {
-            clearToken();
+            if (getToken() === token) clearToken();
             try {
-                await verify();
+                if (!getToken()) await verify();
             } catch (vErr) {
                 if (vErr && vErr.code === 'FORCE_JOIN' && typeof window.__handleForceJoinGate === 'function') {
                     window.__handleForceJoinGate(vErr);
                 }
                 throw vErr;
             }
-            return call(action, { method, params, body, retry: false });
+            return call(action, { method, params, body, retry: false, timeoutMs });
         }
     }
 

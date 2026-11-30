@@ -162,7 +162,9 @@ if ($invoice !== null) {
     $history = SubscriptionsPage::detailsHistory($pdo, $id);
     $feedback = $_SESSION['fx_subscription_feedback'] ?? [];
     if (($feedback['id'] ?? '') === $id) {
-        $notices += $feedback['messages'];
+        foreach ($feedback['messages'] as $kind => $message) {
+            $notices[$kind] = isset($notices[$kind]) ? $notices[$kind] . ' ' . $message : $message;
+        }
         unset($_SESSION['fx_subscription_feedback']);
     }
     if ($action === 'preview') {

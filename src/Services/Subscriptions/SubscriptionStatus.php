@@ -17,7 +17,7 @@ final class SubscriptionStatus
         if (!in_array($desired, ['active', 'disabled'], true)) {
             return ['code' => 409, 'message' => 'وضعیت موردنظر معتبر نیست.'];
         }
-        if (!SubscriptionInvoice::holdChange($pdo, $id)) {
+        if (!SubscriptionInvoice::holdChange($pdo, $id) || SubscriptionInvoice::hasOpenTransfer($pdo, $id)) {
             return ['code' => 409, 'message' => 'تغییر دیگری برای این اشتراک در حال انجام است. چند لحظه بعد دوباره تلاش کنید.'];
         }
 
@@ -85,7 +85,7 @@ final class SubscriptionStatus
 
     public static function observed(string $local, string $provider): string
     {
-        if (in_array($local, ['disablebyadmin', 'disabledn'], true)) {
+        if (!in_array($local, ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'disabled', 'limited', 'expired', 'on_hold'], true)) {
             return $local;
         }
         return match ($provider) {

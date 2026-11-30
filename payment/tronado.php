@@ -174,6 +174,16 @@ foreach ($datatxtbot as $item) {
             }
 
             if (!\Faoxima\Payments\Gateways\Tronado\Settlement::claimLegacyPaid($connect, (string) $paymentId, $dedupeKey)) {
+                $lookup = $pdo->prepare("SELECT * FROM Payment_report WHERE id_order = ? AND payment_Status = 'cancelled' LIMIT 1");
+                $lookup->execute([(string) $paymentId]);
+                if ($cancelled = $lookup->fetch(PDO::FETCH_ASSOC)) {
+                    $review = \Faoxima\Payments\Gateways\Tronado\Settlement::hold($pdo, $cancelled, 'پرداخت ترونادو پس از لغو فاکتور تأیید شد', ['paid_toman' => $userPaidTomanAmount], legacyCancelled: true);
+                    if ($review['state'] === 'error') {
+                        http_response_code(503);
+                        exit('Review unavailable');
+                    }
+                    exit('Manual review');
+                }
                 \Faoxima\Payments\Gateways\Tronado\Callbacks::tronado_log_event('TRONADO_DUPLICATE', 'Duplicate or already-paid callback ignored', [
                     'payment_id' => $paymentId,
                 ]);

@@ -15,6 +15,7 @@ if (!isset($argv[1])) {
     $scenarios = [
         'home' => ['recent-a' => true, 'recent-b' => false, 'recent-c' => false],
         'list' => ['recent-a' => true, 'recent-b' => false, 'recent-c' => false, 'old' => true],
+        'filtered' => ['recent-c' => false],
         'without-queue' => ['recent-a' => false, 'recent-b' => false, 'recent-c' => false, 'old' => false],
     ];
     foreach ($scenarios as $scenario => $expected) {
@@ -29,13 +30,21 @@ if (!isset($argv[1])) {
         $items = $payload['obj']['items'] ?? [];
         $actual = array_column($items, 'has_queued_renewal', 'id_invoice');
         if ($exit !== 0 || ($payload['status'] ?? false) !== true
-            || ($payload['obj']['total'] ?? null) !== 4 || $actual !== $expected) {
+            || ($payload['obj']['total'] ?? null) !== ($scenario === 'filtered' ? 1 : 4) || $actual !== $expected) {
             throw new RuntimeException("Mini App invoices failed for $scenario. Response: $raw");
         }
+        foreach ($items as $item) {
+            if (array_key_exists('user_info', $item) || array_key_exists('id_user', $item)) {
+                throw new RuntimeException('List response contained internal subscription data.');
+            }
+        }
         $byId = array_column($items, null, 'id_invoice');
-        if ($byId['recent-a']['status'] !== 'active' || $byId['recent-a']['Status'] !== 'active'
+        if ($scenario === 'filtered' && ($byId['recent-c']['status'] !== 'end_of_time' || $byId['recent-c']['days_remaining'] !== 0)) {
+            throw new RuntimeException('Cached status and usage disagree.');
+        }
+        if ($scenario !== 'filtered' && ($byId['recent-a']['status'] !== 'active' || $byId['recent-a']['Status'] !== 'active'
             || $byId['recent-a']['expires_at'] !== 2000000000 || $byId['recent-a']['days_remaining'] < 1
-            || $byId['recent-b']['status'] !== 'send_on_hold' || $byId['recent-b']['days_remaining'] !== null) {
+            || $byId['recent-b']['status'] !== 'send_on_hold' || $byId['recent-b']['days_remaining'] !== null)) {
             throw new RuntimeException("Mini App failed to display the activation and expiry consistently for $scenario.");
         }
         echo "Mini App invoices: $scenario passed.\n";
@@ -56,6 +65,7 @@ $pdo->exec("CREATE TEMPORARY TABLE admin (id_admin VARCHAR(40), rule VARCHAR(30)
 $pdo->exec("CREATE TEMPORARY TABLE channels (link VARCHAR(100))");
 $pdo->exec("CREATE TEMPORARY TABLE user (id VARCHAR(40), token VARCHAR(40), User_Status VARCHAR(30), joinchannel VARCHAR(20))");
 $pdo->exec("INSERT INTO user VALUES ('10', 'test-customer-token', 'Active', 'active')");
+$pdo->exec(str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE', \Faoxima\Api\Runtime\Auth::sessionTableDefinition()));
 $pdo->exec("CREATE TEMPORARY TABLE marzban_panel (name_panel VARCHAR(100), type VARCHAR(30), url_panel VARCHAR(250), api_key VARCHAR(50))");
 $pdo->exec("INSERT INTO marzban_panel VALUES ('east', 'rebecca', 'http://127.0.0.1:43497/east', 'fixture-api-key'), ('west', 'Manualsale', '', '')");
 $pdo->exec("CREATE TEMPORARY TABLE invoice (
@@ -85,8 +95,14 @@ if ($scenario !== 'without-queue') {
 }
 
 $_SERVER['REQUEST_METHOD'] = 'GET';
-$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer test-customer-token';
+$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . \Faoxima\Api\Runtime\Auth::issueToken(10);
 $payload = $scenario === 'home'
     ? ['actions' => 'invoices', 'page' => '1', 'limit' => '3']
     : ['actions' => 'invoices', 'page' => '1', 'limit' => '10', 'sort' => 'recent', 'direction' => 'desc'];
+if ($scenario === 'filtered') {
+    $expired = $pdo->prepare("UPDATE invoice SET user_info = ? WHERE id_invoice = 'recent-c'");
+    $expired->execute([json_encode(['expire' => $now - 1, 'data_limit' => 1000, 'used_traffic' => 100])]);
+    $payload['status_filter'] = 'expired';
+    $payload['page'] = '42';
+}
 MiniApp::dispatch($payload, [MiniApp::class, 'rx_miniapp_user']);

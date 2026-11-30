@@ -174,13 +174,21 @@ export function diagnostics() {
     };
 }
 
+let activeBackHandler = null;
+
 export function showBackButton(handler) {
     const w = tg();
     if (!w || !w.BackButton) return () => {};
+    if (activeBackHandler !== null) {
+        try { w.BackButton.offClick(activeBackHandler); } catch (_) {}
+    }
+    activeBackHandler = handler;
     try { w.BackButton.show(); } catch (_) {}
     try { w.BackButton.onClick(handler); } catch (_) {}
     return () => {
         try { w.BackButton.offClick(handler); } catch (_) {}
+        if (activeBackHandler !== handler) return;
+        activeBackHandler = null;
         try { w.BackButton.hide(); } catch (_) {}
     };
 }

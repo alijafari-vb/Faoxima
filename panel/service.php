@@ -34,6 +34,9 @@ if (\Faoxima\Admin\Web\Pages\ServiceRequest::handle(
 }
 
 unset($adminWebPage);
+$openOnly = ($_GET['state'] ?? '') === 'open';
+$stateFilter = $openOnly ? ['state' => 'open'] : [];
+$serviceEscape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
 <!DOCTYPE html>
 <html lang="fa" dir="rtl" data-theme="dark">
@@ -68,6 +71,20 @@ unset($adminWebPage);
 
             <?php echo \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_flash_html(); ?>
 
+            <?php if (isset($_SESSION['service_reconciliation'])): ?>
+                <p role="status"><?= $serviceEscape($_SESSION['service_reconciliation']) ?></p>
+                <?php unset($_SESSION['service_reconciliation']); ?>
+            <?php endif; ?>
+            <nav aria-label="صندوق عملیات" class="page-head">
+                <a class="btn btn-outline" href="service.php" <?= !$openOnly ? 'aria-current="page"' : '' ?>>همهٔ عملیات</a>
+                <a class="btn btn-outline" href="service.php?state=open" <?= $openOnly ? 'aria-current="page"' : '' ?>>عملیات معلق</a>
+                <a class="btn btn-outline" href="payment.php">تراکنش‌ها</a>
+                <a class="btn btn-outline" href="receipts.php">رسیدها</a>
+                <a class="btn btn-outline" href="cancelService.php">بازگشت وجه</a>
+            </nav>
+            <form id="reconcileMove" method="post" action="service.php?state=open">
+                <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
+            </form>
             <div class="invoice-overview">
                 <div class="invoice-overview__main"><span class="invoice-overview__icon" aria-hidden="true"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?></span><div><span><?php echo $svcFilterActive ? 'خدمات مطابق فیلتر' : 'کل خدمات ثبت‌شده'; ?></span><strong><?php echo strtr(number_format((int)$pg['total']), ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']); ?><small>خدمت</small></strong></div></div>
                 <div class="invoice-overview__detail"><span>نوع عملیات انتخاب‌شده</span><b><?php echo htmlspecialchars($svcStatusActive ? $svcTypeOptions[$svcStatus] : 'همهٔ عملیات', ENT_QUOTES, 'UTF-8'); ?></b></div>
@@ -82,12 +99,12 @@ unset($adminWebPage);
                     <span class="fx-filter-drawer__action"><span class="fx-filter-drawer__show">نمایش فیلترها</span><span class="fx-filter-drawer__hide">بستن فیلترها</span></span>
                     <span class="fx-filter-drawer__chevron" aria-hidden="true"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('chevron-down', 'svg-icon'); ?></span>
                 </summary>
-            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('service.php', $svcQ, array_merge(['status' => $svcStatus !== '' ? $svcStatus : null], $svcDateKeep), 'شناسهٔ عملیات، شناسهٔ تلگرام کاربر یا نام اشتراک…'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('service.php', $svcQ, array_merge(['status' => $svcStatus !== '' ? $svcStatus : null], $svcDateKeep, $stateFilter), 'شناسهٔ عملیات، شناسهٔ تلگرام کاربر یا نام اشتراک…'); ?>
 
-            <?php echo \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_ui('service.php', $svcTypeOptions, $svcStatus, array_merge(['q' => $svcQ !== '' ? $svcQ : null], $svcDateKeep), 'status', 'فیلتر بر اساس نوع عملیات'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_ui('service.php', $svcTypeOptions, $svcStatus, array_merge(['q' => $svcQ !== '' ? $svcQ : null], $svcDateKeep, $stateFilter), 'status', 'فیلتر بر اساس نوع عملیات'); ?>
 
             <?php $fxFd = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_parts('service.php', $svcFilterParams, $svcFilterActive ? (int)$pg['total'] : 0, $svcFilterCriteria); ?>
-            <?php echo \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_ui('service.php', '', ['q' => $svcQ !== '' ? $svcQ : null, 'status' => $svcStatus !== '' ? $svcStatus : null], '', $fxFd['button'], $fxFd['form'], true); ?>
+            <?php echo \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_ui('service.php', '', ['q' => $svcQ !== '' ? $svcQ : null, 'status' => $svcStatus !== '' ? $svcStatus : null] + $stateFilter, '', $fxFd['button'], $fxFd['form'], true); ?>
             </details>
 
             <div class="card invoice-results">
@@ -106,6 +123,7 @@ unset($adminWebPage);
                                 <th>زمان ثبت عملیات</th>
                                 <th>قیمت (تومان)</th>
                                 <th>نوع عملیات</th>
+                                <th>وضعیت</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -127,8 +145,8 @@ unset($adminWebPage);
                             $price = ($list['price'] == 0) ? 'رایگان' : number_format($list['price']);
                         ?>
                             <tr data-detail-row data-detail-title="عملیات #<?php echo $list['id']; ?>">
-                                <td><?php if ($list['type'] !== 'admin_subscription_status'): ?><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label><?php endif; ?></td>
-                                <td data-label="شناسه" data-summary="1"><bdi class="invoice-reference">#<?php echo (int)$list['id']; ?></bdi></td>
+                                <td><?php if (!in_array($list['type'], ['admin_subscription_status', 'change_location', 'transfertouser'], true) && !in_array($list['status'], ['pending', 'review', 'processing'], true)): ?><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label><?php endif; ?></td>
+                                <td data-label="شناسه" data-summary="1"><bdi class="invoice-reference">#<?= $list['type'] === 'change_location' ? \Faoxima\Services\Subscriptions\SubscriptionRelocation::tracking((int) $list['id']) : ($list['type'] === 'transfertouser' ? 'FXT-' . (int) $list['id'] : (int) $list['id']) ?></bdi></td>
                                 <td data-label="شناسهٔ تلگرام کاربر">
                                     <a href="user.php?id=<?php echo $list['id_user']; ?>" class="text-link">
                                         <?php echo $list['id_user']; ?>
@@ -138,12 +156,31 @@ unset($adminWebPage);
                                 <td data-label="زمان ثبت عملیات" style="direction:ltr; text-align:right;"><span class="invoice-date"><?php echo htmlspecialchars((string)$time, ENT_QUOTES, 'UTF-8'); ?></span></td>
                                 <td data-label="قیمت (تومان)"><span class="invoice-amount"><bdi><?php echo $price; ?></bdi><?php if ((float)$list['price'] !== 0.0): ?> <small class="currency-unit">تومان</small><?php endif; ?></span></td>
                                 <td data-label="نوع عملیات" data-summary="1"><span class="badge <?php echo $badgeClass; ?>"><?php echo $typeText; ?></span></td>
+                                <td data-label="وضعیت">
+                                    <?= $serviceEscape(match ($list['status']) {
+                                        'pending', 'processing' => 'در حال پردازش', 'review' => 'نیاز به بررسی',
+                                        'done' => 'تکمیل شد', 'failed' => 'ناموفق یا برگشت داده‌شده', default => $list['status'],
+                                    }) ?>
+                                    <?php if (in_array($list['type'], ['change_location', 'transfertouser'], true)):
+                                        $move = json_decode((string) $list['value'], true);
+                                        if (!empty($move['invoice_id'])): ?>
+                                            <br><a class="text-link" href="subscriptions.php?id=<?= rawurlencode($move['invoice_id']) ?>">مشاهدهٔ اشتراک</a>
+                                            <br><small><?= $serviceEscape($move['old_panel'] ?? '') ?> ← <?= $serviceEscape($move['new_panel'] ?? '') ?></small>
+                                            <?php if ($list['type'] === 'change_location' && in_array($list['status'], ['pending', 'review'], true)): ?>
+                                                <button type="submit" form="reconcileMove" name="reconcile_move" value="<?= (int) $list['id'] ?>" class="btn btn-outline btn-sm">بازبینی مبدأ و مقصد</button>
+                                                <button type="submit" form="reconcileMove" name="resume_move" value="<?= (int) $list['id'] ?>" class="btn btn-outline btn-sm" onclick="return confirm('در صورت تأیید هویت هر دو اشتراک، حذف مبدأ و ثبت مقصد ادامه پیدا کند؟')">ادامهٔ انتقال پس از تأیید</button>
+                                            <?php elseif ($list['type'] === 'transfertouser' && in_array($list['status'], ['pending', 'review'], true)): ?>
+                                                <button type="submit" form="reconcileMove" name="reconcile_transfer" value="<?= (int) $list['id'] ?>" class="btn btn-outline btn-sm">بازبینی انتقال مالکیت</button>
+                                            <?php endif; ?>
+                                        <?php endif;
+                                    endif; ?>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
                     </table>
                     <?php
-                    $svcKeep = ['q' => $svcQ !== '' ? $svcQ : null];
+                    $svcKeep = ['q' => $svcQ !== '' ? $svcQ : null] + $stateFilter;
                     foreach (['dpreset', 'ddays', 'dfrom', 'dto', 'status'] as $dk) {
                         if (isset($_GET[$dk]) && $_GET[$dk] !== '') $svcKeep[$dk] = $_GET[$dk];
                     }

@@ -2,7 +2,7 @@ import { durationCardsHtml, bindDurationCards, customPriceSummaryHtml, updateCus
 import { call } from '../api.js?v=0.0.53';
 import {
     escapeHtml, fmtPrice, fmtIpLimit, fmtSymbolicLimit, skeletonList, emptyState, toast, fmtNumber,
-} from '../utils.js?v=0.0.52';
+} from '../utils.js?v=0.0.53';
 import { hapticImpact, hapticNotify, showConfirm, getInitDataUnsafe } from '../telegram.js?v=0.0.52';
 import { getBuyDraft, setBuyDraft, clearBuyDraft } from '../state.js';
 import { icon } from '../icons.js?v=0.0.52';
@@ -364,6 +364,17 @@ export async function buy(view) {
                     return;
                 }
                 target.innerHTML = `
+                    ${list.length > 1 ? `<details class="card card-body">
+                        <summary>مقایسهٔ پلن‌ها</summary>
+                        <fieldset id="compare-plans" class="mt-sm">
+                            <legend>حداکثر سه پلن را انتخاب کنید</legend>
+                            ${list.map((p, index) => `<label class="row-spread">
+                                <span>${escapeHtml(p.name || planTitle(p.traffic_gb, p.time_days))}</span>
+                                <input type="checkbox" data-compare-plan="${index}">
+                            </label>`).join('')}
+                        </fieldset>
+                        <div id="compare-plans-result" aria-live="polite"></div>
+                    </details>` : ''}
                     <div class="list mt-sm">
                         ${list.map((p) => `
                             <button class="plan" data-id="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" data-traffic="${escapeHtml(p.traffic_gb)}" data-time="${escapeHtml(p.time_days)}" data-price="${escapeHtml(p.price)}" data-iplimit="${escapeHtml(p.ip_limit || 0)}" data-ipguard="${p.ip_limit_guard_active ? '1' : '0'}" data-symlimit="${p.symbolic_limit_enabled ? '1' : '0'}" data-symlimitusers="${escapeHtml(p.symbolic_limit_users || 0)}" data-hwidlimit="${escapeHtml(p.hwid_limit || 0)}" data-hwidsupported="${p.hwid_limit_supported ? '1' : '0'}" data-fxquote="${escapeHtml(p.fx_quote || '')}">
@@ -382,6 +393,21 @@ export async function buy(view) {
                         `).join('')}
                     </div>
                 `;
+                const compare = target.querySelector('#compare-plans');
+                compare?.addEventListener('change', () => {
+                    const choices = [...compare.querySelectorAll('[data-compare-plan]')];
+                    const selected = choices.filter(input => input.checked);
+                    choices.forEach(input => { input.disabled = !input.checked && selected.length >= 3; });
+                    target.querySelector('#compare-plans-result').innerHTML = selected.map(input => {
+                        const plan = list[Number(input.dataset.comparePlan)];
+                        const limit = fmtSymbolicLimit(plan) || (plan.ip_limit_guard_active ? fmtIpLimit(plan.ip_limit) : '');
+                        return `<section class="card card-body mt-sm">
+                            <strong>${escapeHtml(plan.name || planTitle(plan.traffic_gb, plan.time_days))}</strong>
+                            <p>${escapeHtml(fmtGb(plan.traffic_gb))} · ${escapeHtml(fmtDays(plan.time_days))}</p>
+                            <p>${escapeHtml(fmtPrice(plan.price))}${limit ? ` · ${escapeHtml(limit)}` : ''}</p>
+                        </section>`;
+                    }).join('');
+                });
                 target.querySelectorAll('.plan').forEach((btn) => {
                     btn.addEventListener('click', () => {
                         hapticImpact('medium');

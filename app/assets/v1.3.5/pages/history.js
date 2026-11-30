@@ -1,5 +1,5 @@
 import { call } from '../api.js?v=0.0.53';
-import { escapeHtml, fmtPrice, skeletonList, emptyState, copyToClipboard, toast } from '../utils.js?v=0.0.52';
+import { escapeHtml, fmtPrice, normalizeDigits, skeletonList, emptyState, copyToClipboard, toast } from '../utils.js?v=0.0.53';
 import { icon } from '../icons.js?v=0.0.52';
 
 function dateParts(raw) {
@@ -38,6 +38,7 @@ export async function history(view) {
     const customForm = view.querySelector('#history-custom-form');
     const customInput = view.querySelector('#history-custom-days');
     const filterError = view.querySelector('#history-days-error');
+    const applyDays = view.querySelector('#history-apply-days');
     function updateFilter() {
         filterButtons.forEach(button => {
             const active = (button.dataset.historyDays || 'custom') === selectedFilter;
@@ -66,7 +67,7 @@ export async function history(view) {
     customForm.addEventListener('submit', event => {
         event.preventDefault();
         if (loading) return;
-        const raw = customInput.value.trim().replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+        const raw = normalizeDigits(customInput.value.trim());
         const value = Number(raw);
         if (!/^\d+$/.test(raw) || !Number.isInteger(value) || value < 1 || value > 365) {
             filterError.textContent = 'تعداد روز را از ۱ تا ۳۶۵ وارد کن.';
@@ -86,13 +87,15 @@ export async function history(view) {
         if (loading) return;
         loading = true;
         filterButtons.forEach(button => { button.disabled = true; });
-        view.querySelector('#history-apply-days').disabled = true;
+        applyDays.disabled = true;
         host.setAttribute('aria-busy', 'true');
         host.innerHTML = skeletonList(4);
         prev.disabled = next.disabled = true;
         try {
             const res = await call('transactions', { params: { page: String(page), limit: String(limit), days: String(days) } });
+            if (!view.isConnected) return;
             const obj = res?.obj || {};
+            page = Number(obj.page) || page;
             const items = Array.isArray(obj.items) ? obj.items : [];
             totalPages = Math.max(1, Number(obj.total_pages) || 1);
             view.querySelector('#history-count').textContent = Number.isFinite(Number(obj.total)) && obj.total !== null ? Number(obj.total).toLocaleString('fa-IR') : '';
@@ -111,12 +114,13 @@ export async function history(view) {
             pager.classList.toggle('hidden', totalPages <= 1);
             info.textContent = `${page.toLocaleString('fa-IR')} از ${totalPages.toLocaleString('fa-IR')}`;
         } catch (err) {
+            if (!view.isConnected) return;
             pager.classList.add('hidden');
             host.innerHTML = `<div class="history-empty history-error">${icon('alert')}<h3>تاریخچه دریافت نشد</h3><p>${escapeHtml(err?.message || 'دوباره تلاش کن.')}</p><button type="button" class="btn btn-primary" data-history-retry>تلاش دوباره</button></div>`;
         } finally {
             loading = false;
             filterButtons.forEach(button => { button.disabled = false; });
-            view.querySelector('#history-apply-days').disabled = false;
+            applyDays.disabled = false;
             host.setAttribute('aria-busy', 'false');
             prev.disabled = page <= 1;
             next.disabled = page >= totalPages;

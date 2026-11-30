@@ -196,7 +196,7 @@ export function trafficPercent(used, total) {
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
-function normalizeDigits(value) {
+export function normalizeDigits(value) {
     let out = '';
     for (const ch of String(value ?? '')) {
         const p = PERSIAN_DIGITS.indexOf(ch);
@@ -266,10 +266,11 @@ export function serviceStatusBadge(rawStatus) {
         return { badge: 'is-warn', text: 'هشدار', icon: 'warning' };
     }
     if (s === 'on_hold' || s === 'send_on_hold') {
-        return { badge: 'is-warn', text: 'متوقف', icon: 'powerOff' };
+        return { badge: 'is-warn', text: 'در انتظار اولین اتصال', icon: 'clock' };
     }
     if (s.includes('disabled') || s === 'disablebyadmin' || s === 'disabledn' || s === 'deactivev') {
         return { badge: 'is-danger', text: 'غیرفعال', icon: 'powerOff' };
     }
-    return { badge: 'is-active', text: 'فعال', icon: 'online' };
+    if (s === 'active') return { badge: 'is-active', text: 'فعال', icon: 'online' };
+    return { badge: 'is-warn', text: 'وضعیت نامشخص', icon: 'warning' };
 }

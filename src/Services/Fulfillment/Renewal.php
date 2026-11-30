@@ -62,7 +62,8 @@ final class Renewal
         if ($nameloc === null) {
             return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'renewal_subscription_unresolved');
         }
-        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])) {
+        if (!SubscriptionInvoice::holdChange($pdo, (string) $nameloc['id_invoice'])
+            || SubscriptionInvoice::hasOpenTransfer($pdo, (string) $nameloc['id_invoice'])) {
             return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'subscription_change_in_progress', true);
         }
         $latest = SubscriptionInvoice::forPayment($pdo, (string) $Payment_report['id_user'], $usernamepanel, SubscriptionInvoice::paymentReference($nameloc));

@@ -47,6 +47,81 @@ final class SubscriptionInvoice
         return $stmt->fetchColumn() !== false;
     }
 
+    public static function forPanelEvent(PDO $pdo, string $username, ?string $panelCode): ?array
+    {
+        $sql = 'SELECT invoice.* FROM invoice WHERE username = ? AND BINARY username = ? AND ' . ServiceSearch::ADMIN_STATUS;
+        $params = [$username, $username];
+        if ($panelCode !== null) {
+            if ($panelCode === '' || strlen($panelCode) > 191) {
+                return null;
+            }
+            $sql .= ' AND EXISTS (SELECT 1 FROM marzban_panel AS panel WHERE panel.name_panel = invoice.Service_location AND BINARY panel.code_panel = ?)';
+            $params[] = $panelCode;
+        }
+        $stmt = $pdo->prepare($sql . ' LIMIT 2');
+        $stmt->execute($params);
+        $matches = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return count($matches) === 1 ? $matches[0] : null;
+    }
+
+    public static function hasOpenTransfer(PDO $pdo, string $id): bool
+    {
+        try {
+            $stmt = $pdo->prepare("SELECT 1 FROM service_other
+                WHERE type IN ('change_location', 'transfertouser') AND status IN ('pending', 'review')
+                AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.invoice_id')) = ? LIMIT 1");
+            $stmt->execute([$id]);
+            return $stmt->fetchColumn() !== false;
+        } catch (\PDOException $error) {
+            if (in_array($error->getCode(), ['42S02', '42S22'], true)) {
+                return false;
+            }
+            throw $error;
+        }
+    }
+
+    public static function pendingMutation(PDO $pdo, array $invoice, ?int $ignoreServiceOperation = null): ?string
+    {
+        $id = (string) $invoice['id_invoice'];
+        $owner = (string) $invoice['id_user'];
+        $name = (string) $invoice['username'];
+        $queries = [
+            ['برای این اشتراک درخواست بازگشت وجه باز است.',
+                "SELECT 1 FROM cancel_service WHERE BINARY id_invoice = ? AND status IN ('waiting', 'processing') LIMIT 1", [$id]],
+            ['عملیات قبلی این اشتراک هنوز در حال بررسی است.',
+                "SELECT 1 FROM service_other WHERE id_user = ? AND BINARY username = ?
+                 AND status IN ('pending', 'review', 'processing')
+                 AND type IN ('wallet_renewal', 'extra_user', 'extra_time_user', 'change_location', 'transfertouser')
+                 AND id <> ? AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.invoice_id')), ?) = ?
+                 LIMIT 1", [$owner, $name, $ignoreServiceOperation ?? 0, $id, $id]],
+            ['پرداخت یکی از سفارش‌های این اشتراک هنوز باز است.',
+                "SELECT 1 FROM Payment_report WHERE id_user = ?
+                 AND LOWER(payment_Status) IN ('unpaid', 'waiting', 'pending', 'processing', 'reconciling', 'manual_review')
+                 AND SUBSTRING_INDEX(id_invoice, '|', 1) IN ('getextenduser', 'getextravolumeuser', 'getextratimeuser')
+                 AND BINARY SUBSTRING_INDEX(SUBSTRING_INDEX(id_invoice, '|', -1), '%', 1) = ? LIMIT 1", [$owner, $name]],
+            ['ابتدا وضعیت تمدید رزرو‌شده را مشخص کنید.',
+                "SELECT 1 FROM queued_renewal WHERE BINARY id_invoice = ? AND status IN ("
+                 . \Faoxima\Services\Renewal\ReservationStore::unresolvedSql() . ') LIMIT 1', [$id]],
+        ];
+        foreach ($queries as [$message, $sql, $params]) {
+            try {
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute($params);
+            } catch (\PDOException $error) {
+                if ($error->getCode() === '42S22' && str_contains($sql, 'FROM cancel_service')) {
+                    $stmt = $pdo->prepare("SELECT 1 FROM cancel_service WHERE id_user = ? AND BINARY username = ? AND status IN ('waiting', 'processing') LIMIT 1");
+                    $stmt->execute([$owner, $name]);
+                } else {
+                    throw $error;
+                }
+            }
+            if ($stmt->fetchColumn() !== false) {
+                return $message;
+            }
+        }
+        return null;
+    }
+
     public static function forPayment(
         PDO $pdo, string $owner, string $username, array $reference, ?int $paymentCreatedAt = null
     ): ?array {
@@ -99,11 +174,18 @@ final class SubscriptionInvoice
         $panelData['status'] = SubscriptionStatus::providerState($panelData, time());
         $status = SubscriptionStatus::observed($current, $panelData['status']);
         $panelData = ServiceSearch::preservePanelUserId($invoice, $panelData);
+        $cached = json_decode((string) ($invoice['user_info'] ?? ''), true);
+        $cached = is_array($cached) && ($cached['username'] ?? $invoice['username']) === $invoice['username'] ? $cached : [];
         if ($usageOnly) {
-            $cached = json_decode((string) ($invoice['user_info'] ?? ''), true);
             $panelData = array_intersect_key($panelData, array_flip([
                 'status', 'panel_user_id', 'username', 'expire', 'used_traffic', 'data_limit', 'online_at', 'on_hold_expire_duration',
-            ])) + (is_array($cached) && ($cached['username'] ?? $invoice['username']) === $invoice['username'] ? $cached : []);
+            ])) + $cached;
+        }
+        $sample = TrafficTrend::sample($panelData, $cached, time());
+        if ($sample === null) {
+            unset($panelData['traffic_sample']);
+        } else {
+            $panelData['traffic_sample'] = $sample;
         }
         $json = json_encode($panelData, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE);
         if ($json === false || strlen($json) > 65535) {
@@ -111,6 +193,8 @@ final class SubscriptionInvoice
         }
         $clearInvalidation = $status === 'active' && $status !== $current && array_key_exists('invalidated_at', $invoice)
             ? ', invalidated_at = NULL' : '';
+        $startReminder = $status === 'send_on_hold' && $status !== $current && array_key_exists('notifctions', $invoice)
+            ? ", notifctions = JSON_SET(IF(JSON_VALID(notifctions), notifctions, '{}'), '$.on_hold_reminded', 0)" : '';
         $params = [$json, $status, $invoice['id_invoice'], $invoice['id_user'], $invoice['username'], $invoice['Service_location'], $current];
         $where = 'id_invoice = ? AND id_user = ? AND BINARY username = ? AND Service_location = ? AND Status = ?';
         if (array_key_exists('user_info', $invoice)) {
@@ -121,7 +205,7 @@ final class SubscriptionInvoice
             $where .= ' AND subscription_token <=> ?';
             $params[] = $invoice['subscription_token'];
         }
-        $stmt = $pdo->prepare("UPDATE invoice SET user_info = ?, Status = ? $clearInvalidation WHERE $where");
+        $stmt = $pdo->prepare("UPDATE invoice SET user_info = ?, Status = ? $clearInvalidation $startReminder WHERE $where");
         if ($status !== $current) {
             \Faoxima\Admin\Activity\ActivityActor::observeSubscription($pdo, static fn () => $stmt->execute($params));
         } else {

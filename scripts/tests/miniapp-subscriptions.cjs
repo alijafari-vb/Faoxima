@@ -6,9 +6,11 @@ const { chromium } = require('playwright');
 
 const assets = join(__dirname, '../../app/assets');
 const secret = 'https://panel.example.test/sub/test-key';
+const paymentFailureReason = '<strong>توضیح آزمایشی درگاه</strong>';
 const name = 'customer-with-a-long-username-1234567890';
 const subscription = { username: name, id_invoice: 'my-order', panel_user_id: '11', name_product: 'Stored plan', plan_label: 'دلخواه (10گ - 30ر)', Service_location: 'پنل اصلی',
     Status: 'active', days_remaining: 4, remaining_bytes: 524288000, expires_at: 2000000000, has_queued_renewal: true };
+const expired = { ...subscription, username: 'expired-fixture', id_invoice: 'expired-order', Status: 'end_of_time', days_remaining: 0 };
 const foreign = { ...subscription, username: 'somebody-else', id_invoice: 'other-order' };
 const calls = [];
 const server = createServer(async (request, response) => {
@@ -30,8 +32,18 @@ const server = createServer(async (request, response) => {
         calls.push({ action, method: request.method, search: url.search, data });
         let payload = {};
         if (action === 'invoices') {
-            const items = data.scope === 'all' && admin ? [foreign] : [subscription];
+            const items = data.scope === 'all' && admin ? [foreign]
+                : data.status_filter === 'expired' ? [expired] : [subscription];
             payload = { items, page: 1, total: items.length, total_pages: 1, can_search_all: admin };
+        } else if (action === 'transactions') {
+            await new Promise(resolve => setTimeout(resolve, 450));
+            payload = { items: [], total: 0, page: 1 };
+        } else if (action === 'wallet_transfer_quote') {
+            payload = { min_amount: 1000, recipient_username: '@fixture-recipient' };
+        } else if (action === 'operation_tracking') {
+            payload = { reference: data.reference, kind: 'relocation', state: 'review', label: 'در انتظار بررسی', amount: 5000 };
+        } else if (action === 'ticket_departments') {
+            payload = { items: [{ id: 1, name: 'پشتیبانی' }] };
         } else if (action === 'service') {
             payload = { ...subscription, display_username: name, status: 'active', product_name: 'Stored plan',
                 panel_type: 'rebecca', total_traffic_gb: 1, remaining_traffic_gb: 0.5, order_id: 'my-order',
@@ -41,7 +53,13 @@ const server = createServer(async (request, response) => {
         } else if (action === 'pending_payments') {
             payload = { pending: [{ order_id: 'tracking-order', status: 'manual_review', amount: 10000, method_label: 'درگاه آزمایشی' }] };
         } else if (action === 'payment_status') {
-            payload = { payment_status: 'manual_review', operation_status: 'manual_review', order_id: data.order_id, method: 'plisio' };
+            if (data.order_id === 'failed-gateway-order') {
+                const statusChecks = calls.filter(call => call.action === 'payment_status' && call.data.order_id === data.order_id).length;
+                payload = { payment_status: statusChecks === 1 ? 'pending' : 'reject', order_id: data.order_id,
+                    method: 'plisio', reason: paymentFailureReason };
+            } else {
+                payload = { payment_status: 'manual_review', operation_status: 'manual_review', order_id: data.order_id, method: 'plisio' };
+            }
         } else if (action === 'countries') {
             payload = [{ id: 'rb', name: 'ربکا', is_username: true, is_username_required: true }];
         } else if (action === 'categories' || action === 'time_ranges') {
@@ -114,6 +132,12 @@ const server = createServer(async (request, response) => {
         await page.getByRole('combobox', { name: 'مرتب‌سازی' }).selectOption('remaining_bytes');
         await card.getByText(name).waitFor();
         assert.ok(calls.some(call => call.data.sort === 'remaining_bytes'));
+        await page.getByRole('button', { name: 'منقضی', exact: true }).click();
+        await page.getByText('expired-fixture').waitFor();
+        assert.ok(calls.some(call => call.action === 'invoices' && call.data.status_filter === 'expired' && call.data.page === '1'));
+        await page.getByRole('button', { name: 'همه', exact: true }).click();
+        await card.getByText(name).waitFor();
+
         const field = page.getByRole('searchbox', { name: 'جستجوی اشتراک' });
         await field.fill(secret);
         await field.press('Enter');
@@ -195,6 +219,35 @@ const server = createServer(async (request, response) => {
         assert.equal(await page.locator('#ss-connection').inputValue(), secret);
         assert.ok(calls.some(call => call.action === 'purchase' && call.data.custom_username === 'new-fixture-user'));
         assert.deepEqual(errors, []);
+        await page.goto(`${origin}/#/transfer`);
+        await page.locator('#transfer-recipient').fill('۱۲۳۴۵۶۷۸۹');
+        await page.locator('#transfer-amount').fill('۵۰۰۰');
+        await page.locator('#transfer-submit').click();
+        await page.getByText('@fixture-recipient').waitFor();
+        assert.ok(calls.some(call => call.action === 'wallet_transfer_quote' && call.data.recipient_id === '123456789'));
+        await page.goto(`${origin}/#/tracking`);
+        await page.locator('#tracking-reference').fill('FXM-۱۲۳');
+        await page.getByRole('button', { name: 'بررسی وضعیت' }).click();
+        await page.getByText('در انتظار بررسی', {exact: false}).waitFor();
+        assert.ok(calls.some(call => call.action === 'operation_tracking' && call.data.reference === 'FXM-123'));
+        await page.goto(`${origin}/#/tickets/new/my-order`);
+        await page.getByText('my-order', {exact: true}).waitFor();
+        assert.equal(await page.locator('#tk-subj').inputValue(), 'مشکل در اشتراک');
+
+        await page.goto(`${origin}/#/watch/failed-gateway-order`);
+        const failure = page.locator('.payment-outcome[data-outcome="danger"] p.muted');
+        await failure.waitFor();
+        assert.equal(await failure.textContent(), paymentFailureReason);
+        assert.equal(await failure.locator('strong').count(), 0);
+
+        const request = page.waitForRequest(req => req.url().includes('actions=transactions'));
+        await page.evaluate(() => { location.hash = '#/history'; });
+        await request;
+        await page.evaluate(() => { location.hash = '#/missing'; });
+        await page.getByRole('heading', {name: 'صفحه پیدا نشد'}).waitFor();
+        await page.waitForResponse(res => res.url().includes('actions=transactions'));
+        await page.getByRole('heading', {name: 'صفحه پیدا نشد'}).waitFor();
+        assert.equal(await page.getByRole('heading', {name: 'خطا در بارگذاری صفحه'}).count(), 0);
         console.log('Mobile cards (320–430px), exact-order details and notes, private POST, admin scope, exact-order refund retry, exact status intent, payment recovery, single-panel checkout and delivery labels passed.');
     } finally {
         await browser.close();

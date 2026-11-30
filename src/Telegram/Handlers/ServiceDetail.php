@@ -238,47 +238,17 @@ final class ServiceDetail
                     error_log('[bot subscription] provider snapshot persistence failed (' . $e::class . ')');
                 }
             }
-            if (isset($DataUserOut['msg']) && $DataUserOut['msg'] == "User not found") {
-                if (empty($nameloc['invalidated_at'])) {
-                    \Faoxima\Core\Database\Db::update("invoice", "invalidated_at", time(), "id_invoice", $nameloc['id_invoice']);
-                }
-                \Faoxima\Core\Database\Db::update("invoice", "Status", "disabledn", "id_invoice", $nameloc['id_invoice']);
-                $keyboard_remove = [
-                    'inline_keyboard' => [
-                        [
-                            ['text' => $textbotlang['users']['stateus']['deleteFromListBtn'], 'callback_data' => 'deletelist-' . $nameloc['id_invoice']]
-                        ],
-                        [
-                            ['text' => $textbotlang['users']['stateus']['backlist'], 'callback_data' => 'backorder']
-                        ]
-                    ]
-                ];
-                $keyboard_remove = json_encode($keyboard_remove);
-                $msg = $textbotlang['users']['stateus']['UserNotFound'] . "\n\n" . $textbotlang['users']['stateus']['deleteSuggestion'];
-                sendmessage($from_id, $msg, $keyboard_remove, 'html');
-                \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                return;
-            }
-            if ($DataUserOut['status'] == "Unsuccessful") {
-                if (isset($DataUserOut['msg']) && $DataUserOut['msg'] == "Panel Not Found") {
-                    if (empty($nameloc['invalidated_at'])) {
-                        \Faoxima\Core\Database\Db::update("invoice", "invalidated_at", time(), "id_invoice", $nameloc['id_invoice']);
-                    }
-                    \Faoxima\Core\Database\Db::update("invoice", "Status", "Unsuccessful", "id_invoice", $nameloc['id_invoice']);
-                }
-                $keyboard_remove = [
-                    'inline_keyboard' => [
-                        [
-                            ['text' => $textbotlang['users']['stateus']['deleteFromListBtn'], 'callback_data' => 'deletelist-' . $nameloc['id_invoice']]
-                        ],
-                        [
-                            ['text' => $textbotlang['users']['stateus']['backlist'], 'callback_data' => 'backorder']
-                        ]
-                    ]
-                ];
-                $keyboard_remove = json_encode($keyboard_remove);
-                $msg = $textbotlang['users']['stateus']['panelNotConnected'] . "\n\n" . $textbotlang['users']['stateus']['deleteSuggestion'];
-                sendmessage($from_id, $msg, $keyboard_remove, 'html');
+            if (!is_array($DataUserOut) || ($DataUserOut['status'] ?? 'Unsuccessful') === 'Unsuccessful'
+                || ($DataUserOut['msg'] ?? '') === 'User not found') {
+                $notFound = ($DataUserOut['msg'] ?? '') === 'User not found';
+                $retry = json_encode(['inline_keyboard' => [
+                    [['text' => 'تلاش مجدد', 'callback_data' => 'product_' . $nameloc['id_invoice']]],
+                    [['text' => $textbotlang['users']['stateus']['backlist'], 'callback_data' => 'backorder']],
+                ]], JSON_UNESCAPED_UNICODE);
+                $message = $notFound
+                    ? 'اشتراک در پنل پیدا نشد. دوباره تلاش کنید یا شمارهٔ سفارش را به پشتیبانی بدهید.'
+                    : 'ارتباط با پنل اشتراک برقرار نشد. چند لحظه بعد دوباره تلاش کنید.';
+                sendmessage($from_id, $message, $retry, 'HTML');
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
                 return;
             }

@@ -2,7 +2,10 @@
 
 namespace Faoxima\Admin\Web\Pages;
 
+use Faoxima\Services\Subscriptions\ServiceSearch;
+use Faoxima\Wallet\Ledger\Ledger;
 use PDO;
+use Throwable;
 
 /**
  * Handler stage. Inherited by value: $adminnumber, $pdo.
@@ -62,7 +65,8 @@ final class UserRequest
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['_action'])) {
             $targetUid = (string)($_GET['id'] ?? '');
             $act = (string)$_POST['_action'];
-            if (in_array($act, ['user_status', 'user_balance_add', 'user_balance_lower', 'user_agent'], true)) {
+            if (in_array($act, ['user_status', 'user_balance_add', 'user_balance_lower', 'user_agent', 'user_set_discount',
+                'user_discount_add', 'user_discount_edit', 'user_gift_add', 'user_gift_edit', 'user_code_delete'], true)) {
                 \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
             }
             if ($act === 'user_status' && $targetUid !== '') {
@@ -86,48 +90,44 @@ final class UserRequest
                 header("Location: user.php?id=" . urlencode($targetUid));
                 exit;
             }
-            if ($act === 'user_balance_add' && $targetUid !== '') {
-                $amount = (int)($_POST['priceadd'] ?? 0);
-                $priceadd = number_format($amount, 0);
-                if ($amount > 0 && \Faoxima\Wallet\Balance\Balances::credit($pdo, $targetUid, $amount)) {
-                    if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                        \Faoxima\Wallet\Ledger\Ledger::record($pdo, $targetUid, 'credit', $amount, 'admin_credit', 'افزایش موجودی از پنل تحت وب');
+            if (in_array($act, ['user_balance_add', 'user_balance_lower'], true)) {
+                $isCredit = $act === 'user_balance_add';
+                $raw = $_POST[$isCredit ? 'priceadd' : 'pricelow'] ?? '';
+                $digits = is_string($raw) ? str_replace([',', '٬'], '', ServiceSearch::asciiDigits(trim($raw))) : '';
+                $amount = preg_match('/^[0-9]{1,10}$/D', $digits) === 1 ? (int) $digits : 0;
+                $operation = is_string($_POST['adjustment'] ?? null) ? $_POST['adjustment'] : '';
+                $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
+                $profile = 'user.php?id=' . urlencode($targetUid);
+                try {
+                    $applied = Ledger::adjustByAdmin($pdo, $targetUid, (string) $admin['id_admin'], $isCredit ? 'credit' : 'debit', $amount, $reason, $operation);
+                    $_SESSION['wallet_adjustment_feedback'] = ['user' => $targetUid, 'ok' => true, 'message' =>
+                        ($applied ? 'تغییر موجودی ثبت شد.' : 'این تغییر موجودی قبلاً ثبت شده است.') . ' شمارهٔ پیگیری ' . $operation];
+                    if ($applied) {
+                        $verb = $isCredit ? 'به کیف پول شما اضافه شد' : 'از کیف پول شما کسر شد';
+                        $notice = sprintf('مبلغ %s تومان %s. شمارهٔ پیگیری <code>%s</code>', number_format($amount), $verb, $operation);
+                        try {
+                            sendmessage($targetUid, $notice, null, 'HTML');
+                            if (!empty($setting['Channel_Report'])) {
+                                telegram('sendmessage', [
+                                    'chat_id' => $setting['Channel_Report'],
+                                    'message_thread_id' => $paymentreports,
+                                    'text' => 'تغییر دستی کیف پول کاربر <code>' . htmlspecialchars($targetUid, ENT_QUOTES, 'UTF-8') . '</code>\n' . $notice,
+                                    'parse_mode' => 'HTML',
+                                ]);
+                            }
+                        } catch (Throwable $noticeError) {
+                            error_log('[wallet adjustment] notification failed for ' . $operation);
+                        }
                     }
-                    $textadd  = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_panel_user_balance_added_tpl', '💎 کاربر عزیز مبلغ {amount} T به موجودی کیف پول تان اضافه گردید.'), ['amount' => $priceadd]);
-                    sendmessage($targetUid, $textadd, null, 'HTML');
-                    if (strlen($setting['Channel_Report']) > 0) {
-                        $textaddbalance = "📌 یک ادمین موجودی کاربر را از پنل تحت وب افزایش داده است :\n\n<blockquote>🪪 ادمین : {$_SESSION['user']}</blockquote>\n<blockquote>👤 کاربر : {$targetUid}</blockquote>\n<blockquote>مبلغ : $priceadd</blockquote>";
-                        telegram('sendmessage', [
-                            'chat_id'           => $setting['Channel_Report'],
-                            'message_thread_id' => $paymentreports,
-                            'text'              => $textaddbalance,
-                            'parse_mode'        => "HTML"
-                        ]);
-                    }
-                } else {
-                    error_log('[panel_add_balance] credit failed for user ' . $targetUid . ' amount ' . $amount);
+                } catch (Throwable $error) {
+                    $_SESSION['wallet_adjustment_feedback'] = ['user' => $targetUid, 'ok' => false, 'message' => match ($error->getMessage()) {
+                        'invalid_adjustment' => 'مبلغ معتبر و دلیل تغییر موجودی را وارد کنید.',
+                        'insufficient_balance' => 'موجودی کاربر برای این کسر کافی نیست.',
+                        'adjustment_conflict' => 'این شمارهٔ درخواست قبلاً با اطلاعات دیگری ثبت شده است.',
+                        default => 'ثبت تغییر موجودی تأیید نشد. سوابق کیف پول را بررسی کنید.',
+                    }];
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
-                exit;
-            }
-            if ($act === 'user_balance_lower' && $targetUid !== '') {
-                $amount = (int)($_POST['pricelow'] ?? 0);
-                $pricelow = number_format($amount, 0);
-                $__adminDebitOk = $amount > 0 ? \Faoxima\Wallet\Balance\Balances::charge($pdo, $targetUid, $amount, 0) : ['ok' => false];
-                $__adminDebitOk = !empty($__adminDebitOk['ok']);
-                if ($__adminDebitOk && is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                    \Faoxima\Wallet\Ledger\Ledger::record($pdo, $targetUid, 'debit', $amount, 'admin_debit', 'کاهش موجودی از پنل تحت وب');
-                }
-                if ($__adminDebitOk && strlen($setting['Channel_Report']) > 0) {
-                    $textlowbalance = "📌 یک ادمین موجودی کاربر را از پنل تحت وب کسر کرده است :\n\n<blockquote>🪪 ادمین : {$_SESSION['user']}</blockquote>\n<blockquote>👤 کاربر : {$targetUid}</blockquote>\n<blockquote>مبلغ کسر شده : $pricelow</blockquote>";
-                    telegram('sendmessage', [
-                        'chat_id'           => $setting['Channel_Report'],
-                        'message_thread_id' => $paymentreports,
-                        'text'              => $textlowbalance,
-                        'parse_mode'        => "HTML"
-                    ]);
-                }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . $profile, true, 303);
                 exit;
             }
             if ($act === 'user_agent' && $targetUid !== '') {

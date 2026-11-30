@@ -346,7 +346,7 @@ final class SubscriptionRefunds
             return ['status' => 'closed'];
         }
         $invoiceId = $request['id_invoice'];
-        if (!SubscriptionInvoice::holdChange($pdo, $invoiceId)) {
+        if (!SubscriptionInvoice::holdChange($pdo, $invoiceId) || SubscriptionInvoice::hasOpenTransfer($pdo, $invoiceId)) {
             return ['status' => 'busy'];
         }
         if (\Faoxima\Core\Database\Db::rxTableColumnPresent($pdo, 'queued_renewal', 'id_invoice')) {

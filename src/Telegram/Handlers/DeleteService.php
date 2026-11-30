@@ -40,20 +40,11 @@ final class DeleteService
         switch ($telegramRoute) {
         case 'delete_prompt':
             $id_invoice = $dataget[1];
-            $nameloc = \Faoxima\Core\Database\Db::select("invoice", "*", "id_invoice", $id_invoice, "select");
-            if (is_array($nameloc) && (string) $nameloc['id_user'] === (string) $from_id) {
-                if (method_exists(\Faoxima\Payments\Settlement\PendingInvoices::class, 'deleteInvoiceFromList')) {
-                    \Faoxima\Payments\Settlement\PendingInvoices::deleteInvoiceFromList($id_invoice, $from_id);
-                } else {
-                    $stmtDelete = $pdo->prepare("DELETE FROM invoice WHERE id_invoice = :invoice_id AND id_user = :user_id");
-                    $stmtDelete->bindParam(':invoice_id', $id_invoice);
-                    $stmtDelete->bindParam(':user_id', $from_id);
-                    $stmtDelete->execute();
-                }
-                sendmessage($from_id, $datatextbot['dyn_errors_service_removed'] ?? "📌 سرویس از لیست شما حذف شد", null, 'html');
-            } else {
-                sendmessage($from_id, $datatextbot['dyn_errors_service_removal_unavailable'] ?? "❌ امکان حذف سرویس وجود ندارد.", null, 'html');
-            }
+            $deleted = \Faoxima\Payments\Settlement\PendingInvoices::deleteInvoiceFromList($id_invoice, $from_id);
+            $message = $deleted
+                ? ($datatextbot['dyn_errors_service_removed'] ?? 'سفارش پرداخت‌نشده حذف شد.')
+                : \Faoxima\Services\Subscriptions\InvoiceDeletion::RESTRICTION;
+            sendmessage($from_id, $message, null, 'HTML');
             break;
         case 'delete_start':
             $id_invoice = $dataget[1];

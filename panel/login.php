@@ -29,12 +29,7 @@ register_shutdown_function(static function () {
        . '</body></html>';
 });
 
-ini_set('session.cookie_samesite', 'Lax');
-ini_set('session.cookie_httponly', '1');
-if ((!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {
-    ini_set('session.cookie_secure', '1');
-}
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
 require_once __DIR__ . '/lib/csrf.php';
@@ -109,6 +104,7 @@ unset($adminWebPage);
             <?php endif; ?>
 
             <form method="post" action="<?php echo htmlspecialchars($_SERVER['PHP_SELF'], ENT_QUOTES, 'UTF-8'); ?>">
+                <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
                 <div class="form-group">
                     <label class="form-label">نام کاربری</label>
                     <div class="input-icon-wrap">
