@@ -1123,7 +1123,7 @@ if (!function_exists('removeReplyKeyboardOnStartIfNeeded')) {
 
             $rxRkrResult = telegram('sendmessage', [
                 'chat_id' => $chatId,
-                'text' => '.',
+                'text' => '⏳',
                 'reply_markup' => json_encode(['remove_keyboard' => true], JSON_UNESCAPED_UNICODE),
                 '_rx_already_transformed' => true,
             ]);
