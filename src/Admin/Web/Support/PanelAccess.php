@@ -110,10 +110,17 @@ final class PanelAccess
             header('Allow: GET, HEAD, POST');
             self::reject(405, 'method');
         }
-        if ($method === 'POST' && !self::sameOriginPost($_SERVER)) {
+        $publicOrigin = defined('APP_ORIGIN') && is_string(APP_ORIGIN) ? APP_ORIGIN : null;
+        if ($method === 'POST' && !self::sameOriginPost($_SERVER, $publicOrigin)) {
             self::reject(403, 'origin');
         }
-        if ($page === 'login.php' || ($page === 'ad_api.php' && ($_GET['action'] ?? '') === 'banner' && $method === 'GET')) {
+        if ($page === 'login.php') {
+            if ($method === 'POST') {
+                Csrf::fx_csrf_guard();
+            }
+            return;
+        }
+        if ($page === 'ad_api.php' && ($_GET['action'] ?? '') === 'banner' && $method === 'GET') {
             return;
         }
         if ($pdo === null) {
@@ -148,14 +155,15 @@ final class PanelAccess
         self::$admin = $admin;
     }
 
-    public static function sameOriginPost(array $server): bool
+    public static function sameOriginPost(array $server, ?string $publicOrigin = null): bool
     {
         $site = $server['HTTP_SEC_FETCH_SITE'] ?? '';
         if ($site !== '' && !in_array($site, ['same-origin', 'none'], true)) {
             return false;
         }
         $origin = $server['HTTP_ORIGIN'] ?? '';
-        if ($origin === '') {
+        // A no-referrer policy can hide the browser's form origin. The session token is still required.
+        if ($origin === '' || $origin === 'null') {
             return true;
         }
         $parts = is_string($origin) ? parse_url($origin) : false;
@@ -166,6 +174,10 @@ final class PanelAccess
         $https = (!empty($server['HTTPS']) && strtolower((string) $server['HTTPS']) !== 'off') || (int) ($server['SERVER_PORT'] ?? 0) === 443;
         if ($https && $parts['scheme'] !== 'https') {
             return false;
+        }
+        // This browser-controlled value describes the public URL even if a reverse proxy replaces Host.
+        if ($site === 'same-origin' || ($publicOrigin !== null && strcasecmp(rtrim($publicOrigin, '/'), $origin) === 0)) {
+            return true;
         }
         $host = strtolower($parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : ''));
         return $host === strtolower((string) ($server['HTTP_HOST'] ?? ''));

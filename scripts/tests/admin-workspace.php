@@ -54,6 +54,17 @@ check(PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'https://panel.test', 'HTTP_
     && !PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'http://panel.test', 'HTTP_HOST' => 'panel.test', 'HTTPS' => 'on'])
     && !PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'https://sibling.test', 'HTTP_HOST' => 'panel.test', 'HTTP_SEC_FETCH_SITE' => 'same-site']),
     'Origin checks restrict cross-site writes, including sibling domains and mismatched scheme');
+$proxied = ['HTTP_ORIGIN' => 'https://panel.test', 'HTTP_HOST' => 'backend.internal:8080'];
+check(PanelAccess::sameOriginPost($proxied + ['HTTP_SEC_FETCH_SITE' => 'same-origin'])
+    && PanelAccess::sameOriginPost($proxied, 'https://panel.test/')
+    && !PanelAccess::sameOriginPost($proxied + ['HTTP_X_FORWARDED_HOST' => 'panel.test'])
+    && !PanelAccess::sameOriginPost($proxied + ['HTTP_SEC_FETCH_SITE' => 'cross-site'], 'https://panel.test'),
+    'Public origins work behind a proxy without trusting forwarded Host or allowing a cross-site POST');
+check(PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'null', 'HTTP_SEC_FETCH_SITE' => 'same-origin'])
+    && PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'null'])
+    && !PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'null', 'HTTP_SEC_FETCH_SITE' => 'cross-site'])
+    && !PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'https://sender.test/path', 'HTTP_SEC_FETCH_SITE' => 'same-origin']),
+    'An opaque origin may proceed to the session token check while malformed and cross-site origins are denied');
 check(WebAccess::allowsIp('["2001:db8::1"]', '2001:0db8:0:0:0:0:0:1', [\Faoxima\Admin\Web\Support\Csrf::class, 'fx_admin_decode_ip_entries']),
     'Equivalent IPv6 spellings match the IP policy');
 $sessionDirectory = sys_get_temp_dir() . '/faoxima-test-session-' . bin2hex(random_bytes(6));

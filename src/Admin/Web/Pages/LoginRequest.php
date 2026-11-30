@@ -31,7 +31,6 @@ final class LoginRequest
         $ip_denied = false;
 
         if (isset($_POST['login'])) {
-            \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
             try {
                 $now = time();
                 if (!\Faoxima\Admin\Security\LoginAttempts::admit($pdo, $user_ip, $now)) {

@@ -103,7 +103,7 @@ unset($adminWebPage);
                 </div>
             <?php endif; ?>
 
-            <form method="post" action="<?php echo htmlspecialchars($_SERVER['PHP_SELF'], ENT_QUOTES, 'UTF-8'); ?>">
+            <form method="post">
                 <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
                 <div class="form-group">
                     <label class="form-label">نام کاربری</label>
