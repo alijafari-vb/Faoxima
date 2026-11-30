@@ -6,6 +6,9 @@ namespace Faoxima\Api\Handlers;
 
 use DateTime;
 use DateTimeZone;
+use Faoxima\Services\Subscriptions\ServiceSearch;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
+use Faoxima\Services\Subscriptions\SubscriptionStatus;
 use ManagePanel;
 use Throwable;
 
@@ -145,7 +148,8 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             }
         }
 
-        if ($remote === null) {
+        $fresh = $remote === null;
+        if ($fresh) {
             $managePanel = new ManagePanel();
             try {
                 $remote = $managePanel->DataUser($invoice['Service_location'], $invoice['username'], $clientType, (string) $invoice['id_invoice']);
@@ -166,7 +170,13 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             $remoteStatus = is_array($remote) ? strtolower((string) ($remote['status'] ?? '')) : '';
             if ($savedLink !== '' && !in_array($remoteStatus, ['disabled', 'expired', 'limited'], true)) {
                 return [
-                    'status' => ($invoice['Status'] ?? '') === 'send_on_hold' ? 'on_hold' : 'active',
+                    'status' => match ($invoice['Status']) {
+                        'send_on_hold', 'on_hold' => 'on_hold',
+                        'end_of_time', 'expired' => 'expired',
+                        'end_of_volume', 'limited' => 'limited',
+                        'disabled', 'disablebyadmin' => 'disabled',
+                        default => 'active',
+                    },
                     'invoice_status' => $invoice['Status'],
                     'username' => $invoice['username'],
                     'product_name' => $invoice['name_product'],
@@ -188,57 +198,24 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             return null;
         }
 
-        $remoteStatus = strtolower((string)($remote['status'] ?? ''));
-        $expireTs = isset($remote['expire']) && is_numeric($remote['expire']) ? (int)$remote['expire'] : 0;
-        $dataLimitBytes = is_numeric($remote['data_limit'] ?? null) ? (float)$remote['data_limit'] : 0.0;
-        $usedBytes      = is_numeric($remote['used_traffic'] ?? null) ? (float)$remote['used_traffic'] : 0.0;
-
-        if ($expireTs > 0 && $expireTs <= time()) {
-            $remoteStatus = 'expired';
-            $remote['status'] = 'expired';
-        } elseif ($dataLimitBytes > 0.0 && $usedBytes >= $dataLimitBytes) {
-            $remoteStatus = 'limited';
-            $remote['status'] = 'limited';
-        }
-
-        $dbStatus = null;
-        if ($remoteStatus === 'expired') {
-            $dbStatus = 'end_of_time';
-        } elseif ($remoteStatus === 'limited') {
-            $dbStatus = 'end_of_volume';
-        } elseif ($remoteStatus === 'on_hold') {
-            $dbStatus = 'send_on_hold';
-        } elseif ($remoteStatus === 'disabled') {
-            $dbStatus = ($invoice['Status'] ?? '') === 'disablebyadmin' ? 'disablebyadmin' : 'disabled';
-        } elseif ($remoteStatus === 'active') {
-            $dbStatus = 'active';
-        }
-
-        if ($dbStatus !== null && \Faoxima\Services\Subscriptions\SubscriptionStatus::syncObserved(
-            \Faoxima\Api\Runtime\Db::pdo(), $invoice, $dbStatus
-        )) {
-            $invoice['Status'] = $dbStatus;
-        }
-
+        $remoteStatus = $remote['status'] = SubscriptionStatus::providerState($remote, time());
         $effectiveClientType = self::normalizeClientType($remote['client_type'] ?? 'links');
+        $db = \Faoxima\Api\Runtime\Db::pdo();
+        if (($panel['type'] ?? '') === 'rebecca') {
+            $remote['panel_user_id'] = ServiceSearch::detailPanelUserId($db, $invoice, $remote['panel_user_id'] ?? null);
+        }
+        if ($fresh) {
+            try {
+                $invoice['Status'] = SubscriptionInvoice::savePanelSnapshot($db, $invoice, $remote,
+                    usageOnly: $effectiveClientType !== 'links' || ($savedLink !== '' && empty($remote['subscription_url'])));
+            } catch (Throwable $e) {
+                error_log('[mini app subscription] provider snapshot persistence failed (' . $e::class . ')');
+            }
+        }
         $clientDocuments = [];
         if ($effectiveClientType !== 'links') {
             $clientDocuments = is_array($remote['links'] ?? null) ? array_values(array_filter($remote['links'], 'is_string')) : [];
             $remote['links'] = [];
-        } else {
-            try {
-                if ($savedLink === '' || !empty($remote['subscription_url'])) {
-                    if (($panel['type'] ?? '') === 'rebecca') {
-                        $remote['panel_user_id'] = \Faoxima\Services\Subscriptions\ServiceSearch::detailPanelUserId(
-                            \Faoxima\Api\Runtime\Db::pdo(), $invoice, $remote['panel_user_id'] ?? null
-                        );
-                    }
-                    \Faoxima\Services\Subscriptions\SubscriptionInvoice::savePanelSnapshot(
-                        \Faoxima\Api\Runtime\Db::pdo(), $invoice, $remote
-                    );
-                }
-            } catch (Throwable $e) {
-            }
         }
 
         $dataLimitBytes = is_numeric($remote['data_limit']) ? (float)$remote['data_limit'] : 0.0;
@@ -371,7 +348,11 @@ final class ServiceHandler extends \Faoxima\Api\Handlers\BaseHandler
         else                                $lastOnline = jdate('Y/m/d H:i:s', strtotime((string)$onlineRaw));
 
         $expireTs = isset($remote['expire']) && is_numeric($remote['expire']) ? (int)$remote['expire'] : 0;
-        $expirationDate = $expireTs > 0 ? jdate('Y/m/d', $expireTs) : 'نامحدود';
+        $expirationDate = match (true) {
+            $remoteStatus === 'on_hold' => 'پس از اولین اتصال',
+            $expireTs > 0 => jdate('Y/m/d', $expireTs),
+            default => 'نامحدود',
+        };
 
         $disabledActions = $this->computeDisabledActions($panel, $invoice, $remote, $config);
 

@@ -89,23 +89,45 @@ final class SubscriptionInvoice
         return $parsed === false ? null : $parsed;
     }
 
-    public static function savePanelSnapshot(PDO $pdo, array $invoice, array $panelData): void
+    public static function savePanelSnapshot(PDO $pdo, array $invoice, array $panelData, bool $usageOnly = false): string
     {
-        $json = json_encode($panelData, JSON_UNESCAPED_UNICODE);
-        if ($json === false || strlen($json) > 65535) {
-            return;
+        $current = $invoice['Status'];
+        if (($panelData['username'] ?? $invoice['username']) !== $invoice['username']
+            || !isset($panelData['status']) || $panelData['status'] === 'Unsuccessful') {
+            return $current;
         }
-        $params = [$json, $invoice['id_invoice'], $invoice['id_user'], $invoice['username'], $invoice['Service_location']];
-        $where = 'id_invoice = ? AND id_user = ? AND BINARY username = ? AND Service_location = ?';
+        $panelData['status'] = SubscriptionStatus::providerState($panelData, time());
+        $status = SubscriptionStatus::observed($current, $panelData['status']);
+        $panelData = ServiceSearch::preservePanelUserId($invoice, $panelData);
+        if ($usageOnly) {
+            $cached = json_decode((string) ($invoice['user_info'] ?? ''), true);
+            $panelData = array_intersect_key($panelData, array_flip([
+                'status', 'panel_user_id', 'username', 'expire', 'used_traffic', 'data_limit', 'online_at', 'on_hold_expire_duration',
+            ])) + (is_array($cached) && ($cached['username'] ?? $invoice['username']) === $invoice['username'] ? $cached : []);
+        }
+        $json = json_encode($panelData, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE);
+        if ($json === false || strlen($json) > 65535) {
+            return $current;
+        }
+        $clearInvalidation = $status === 'active' && $status !== $current && array_key_exists('invalidated_at', $invoice)
+            ? ', invalidated_at = NULL' : '';
+        $params = [$json, $status, $invoice['id_invoice'], $invoice['id_user'], $invoice['username'], $invoice['Service_location'], $current];
+        $where = 'id_invoice = ? AND id_user = ? AND BINARY username = ? AND Service_location = ? AND Status = ?';
+        if (array_key_exists('user_info', $invoice)) {
+            $where .= ' AND BINARY user_info <=> ?';
+            $params[] = $invoice['user_info'];
+        }
         if (array_key_exists('subscription_token', $invoice)) {
             $where .= ' AND subscription_token <=> ?';
             $params[] = $invoice['subscription_token'];
         }
-        $stmt = $pdo->prepare("UPDATE invoice SET user_info = ? WHERE $where");
+        $stmt = $pdo->prepare("UPDATE invoice SET user_info = ?, Status = ? $clearInvalidation WHERE $where");
         $stmt->execute($params);
         if ($stmt->rowCount() > 0) {
             \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
+            return $status;
         }
+        return $current;
     }
 
     public static function paymentReference(array $invoice): array

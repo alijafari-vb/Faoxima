@@ -2,6 +2,8 @@
 
 namespace Faoxima\Cron\Services;
 
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
+use Faoxima\Services\Subscriptions\SubscriptionStatus;
 use ManagePanel;
 use PDO;
 use Throwable;
@@ -87,31 +89,11 @@ final class ServiceMonitor
 
     private function persistProviderState(array $data, array $invoice): array
     {
-        $currentUStatus = strtolower((string)($data['userData']['status'] ?? ''));
-        $currentUExp = is_numeric($data['userData']['expire'] ?? null) ? (int)$data['userData']['expire'] : 0;
-        $currentUDl = is_numeric($data['userData']['data_limit'] ?? null) ? (float)$data['userData']['data_limit'] : 0.0;
-        $currentUUt = is_numeric($data['userData']['used_traffic'] ?? null) ? (float)$data['userData']['used_traffic'] : 0.0;
-        if ($currentUExp > 0 && $currentUExp <= time()) {
-            $currentUStatus = 'expired';
-            $data['userData']['status'] = 'expired';
-        } elseif ($currentUDl > 0.0 && $currentUUt >= $currentUDl) {
-            $currentUStatus = 'limited';
-            $data['userData']['status'] = 'limited';
-        }
+        $data['userData']['status'] = SubscriptionStatus::providerState($data['userData'], time());
         try {
-            \Faoxima\Core\Database\Db::update("invoice", "user_info", json_encode($data['userData'], JSON_UNESCAPED_UNICODE), "id_invoice", $invoice['id_invoice']);
+            SubscriptionInvoice::savePanelSnapshot($this->pdo, $invoice, $data['userData']);
         } catch (Throwable $e) {
             error_log('[cron:notifications] provider snapshot persistence failed for invoice ' . $invoice['id_invoice'] . ': ' . get_class($e));
-        }
-        if ($currentUStatus === 'expired' && ($data['invoice']['Status'] ?? '') !== 'end_of_time') {
-            \Faoxima\Core\Database\Db::update("invoice", "Status", "end_of_time", "id_invoice", $invoice['id_invoice']);
-            $data['invoice']['Status'] = 'end_of_time';
-        } elseif ($currentUStatus === 'limited' && ($data['invoice']['Status'] ?? '') !== 'end_of_volume') {
-            \Faoxima\Core\Database\Db::update("invoice", "Status", "end_of_volume", "id_invoice", $invoice['id_invoice']);
-            $data['invoice']['Status'] = 'end_of_volume';
-        } elseif ($currentUStatus === 'on_hold' && ($data['invoice']['Status'] ?? '') !== 'send_on_hold') {
-            \Faoxima\Core\Database\Db::update("invoice", "Status", "send_on_hold", "id_invoice", $invoice['id_invoice']);
-            $data['invoice']['Status'] = 'send_on_hold';
         }
         return $data;
     }
@@ -153,7 +135,7 @@ final class ServiceMonitor
         list($w, $n) = method_exists(\Faoxima\Cron\Runtime\CronRuntime::class, 'rx_cron_shard') ? \Faoxima\Cron\Runtime\CronRuntime::rx_cron_shard() : [0, 1];
         $shard = ($n > 1) ? " AND MOD(id_invoice, $n) = $w " : "";
         $limit = method_exists(\Faoxima\Cron\Runtime\CronBatches::class, 'rx_cron_batch_size') ? \Faoxima\Cron\Runtime\CronBatches::rx_cron_batch_size(50) : 30;
-        $QUERY = "SELECT id_invoice, id_user, username, Service_location, name_product, bottype, Status, time_cron, notifctions, uuid FROM invoice WHERE Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold') AND name_product != 'سرویس تست' AND (time_cron <= '$time_hours' OR time_cron IS NULL)$shard ORDER BY time_cron LIMIT " . (int) $limit;
+        $QUERY = "SELECT * FROM invoice WHERE Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'on_hold') AND name_product != 'سرویس تست' AND (time_cron <= '$time_hours' OR time_cron IS NULL)$shard ORDER BY time_cron LIMIT " . (int) $limit;
         $stmt = $this->pdo->prepare($QUERY);
         $stmt->execute();
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -172,9 +154,9 @@ final class ServiceMonitor
         if ($user == false) return false;
 
 
-        $userData = $this->Panel->DataUser($invoice['Service_location'], $username);
+        $userData = $this->Panel->DataUser($invoice['Service_location'], $username, 'links', (string) $invoice['id_invoice']);
         if (($userData['paused_by'] ?? '') === 'credit') return false;
-        if (!is_array($userData) || ($userData['status'] ?? '') == "Unsuccessful") return;
+        if (!is_array($userData) || ($userData['status'] ?? '') == "Unsuccessful" || ($userData['username'] ?? $username) !== $username) return;
         return [
             'invoice' => $invoice,
             'panel' => $panelInfo,
@@ -354,13 +336,7 @@ final class ServiceMonitor
     }
     private function checkTimeExpiration($invoice, $user, $userData, $username, $userDone = false, $reportDone = false, $cycle = 0)
     {
-        $validStatuses = ['expired', 'on_hold', 'limited'];
-        if (in_array($userData['status'], $validStatuses)) {
-            if ($userData['status'] === 'expired' && ($invoice['Status'] ?? '') !== 'end_of_time') {
-                \Faoxima\Core\Database\Db::update("invoice", "Status", "end_of_time", "id_invoice", $invoice['id_invoice']);
-            } elseif ($userData['status'] === 'limited' && ($invoice['Status'] ?? '') !== 'end_of_volume') {
-                \Faoxima\Core\Database\Db::update("invoice", "Status", "end_of_volume", "id_invoice", $invoice['id_invoice']);
-            }
+        if (in_array($userData['status'], ['expired', 'on_hold', 'limited', 'disabled'], true)) {
             return;
         }
         $timeRemaining = $userData['expire'] - time();

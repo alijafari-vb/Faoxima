@@ -132,9 +132,18 @@ final class SubscriptionsPage
         if ($snapshot['username'] !== $invoice['username']) {
             return ['state' => 'unavailable'];
         }
+        $invoiceStatus = $invoice['Status'];
+        if (in_array($invoiceStatus, ['send_on_hold', 'on_hold'], true) && !$snapshot['pending']) {
+            try {
+                $invoiceStatus = SubscriptionInvoice::savePanelSnapshot($pdo, $invoice, $live, usageOnly: true);
+            } catch (Throwable $error) {
+                error_log('[admin subscription] provider snapshot persistence failed (' . $error::class . ')');
+            }
+        }
         $link = $live['subscription_url'] ?? null;
         $snapshot['raw'] = array_intersect_key($snapshot['raw'], ['paused_by' => true]);
-        return ['state' => 'live', 'checked_at' => time(), 'panel_user_id' => ServiceSearch::numericId($live['panel_user_id'] ?? null),
+        return ['state' => 'live', 'checked_at' => time(), 'invoice_status' => $invoiceStatus,
+            'panel_user_id' => ServiceSearch::numericId($live['panel_user_id'] ?? null),
             'online_at' => is_scalar($live['online_at'] ?? null) ? (string) $live['online_at'] : '',
             'link' => ServiceDelivery::rxValidSubscriptionUrl($link) ? ServiceDelivery::rxNormalizeSubscriptionUrl($link) : ''] + $snapshot;
     }

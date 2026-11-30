@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Faoxima\Api\Runtime\MiniApp;
 use Faoxima\Services\Renewal\ReservationStore;
 
+// Start the Rebecca fixture with: php -S 127.0.0.1:43497 scripts/tests/service-search.php
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 
 $dsn = getenv('FAOXIMA_TEST_DSN') ?: throw new RuntimeException('Use a disposable MariaDB/MySQL database.');
@@ -31,6 +32,12 @@ if (!isset($argv[1])) {
             || ($payload['obj']['total'] ?? null) !== 4 || $actual !== $expected) {
             throw new RuntimeException("Mini App invoices failed for $scenario. Response: $raw");
         }
+        $byId = array_column($items, null, 'id_invoice');
+        if ($byId['recent-a']['status'] !== 'active' || $byId['recent-a']['Status'] !== 'active'
+            || $byId['recent-a']['expires_at'] !== 2000000000 || $byId['recent-a']['days_remaining'] < 1
+            || $byId['recent-b']['status'] !== 'send_on_hold' || $byId['recent-b']['days_remaining'] !== null) {
+            throw new RuntimeException("Mini App failed to display the activation and expiry consistently for $scenario.");
+        }
         echo "Mini App invoices: $scenario passed.\n";
     }
     exit;
@@ -43,14 +50,14 @@ $pdo = new PDO($dsn, getenv('FAOXIMA_TEST_DB_USER') ?: 'root', getenv('FAOXIMA_T
     PDO::ATTR_EMULATE_PREPARES => false,
 ]);
 
-$pdo->exec("CREATE TEMPORARY TABLE setting (redis_enabled VARCHAR(10))");
-$pdo->exec("INSERT INTO setting VALUES ('off')");
+$pdo->exec("CREATE TEMPORARY TABLE setting (redis_enabled VARCHAR(10), panel_curl_timeout INT)");
+$pdo->exec("INSERT INTO setting VALUES ('off', 5)");
 $pdo->exec("CREATE TEMPORARY TABLE admin (id_admin VARCHAR(40), rule VARCHAR(30))");
 $pdo->exec("CREATE TEMPORARY TABLE channels (link VARCHAR(100))");
 $pdo->exec("CREATE TEMPORARY TABLE user (id VARCHAR(40), token VARCHAR(40), User_Status VARCHAR(30), joinchannel VARCHAR(20))");
 $pdo->exec("INSERT INTO user VALUES ('10', 'test-customer-token', 'Active', 'active')");
-$pdo->exec("CREATE TEMPORARY TABLE marzban_panel (name_panel VARCHAR(100), type VARCHAR(30))");
-$pdo->exec("INSERT INTO marzban_panel VALUES ('east', 'Manualsale'), ('west', 'Manualsale')");
+$pdo->exec("CREATE TEMPORARY TABLE marzban_panel (name_panel VARCHAR(100), type VARCHAR(30), url_panel VARCHAR(250), api_key VARCHAR(50))");
+$pdo->exec("INSERT INTO marzban_panel VALUES ('east', 'rebecca', 'http://127.0.0.1:43497/east', 'fixture-api-key'), ('west', 'Manualsale', '', '')");
 $pdo->exec("CREATE TEMPORARY TABLE invoice (
     id_invoice VARCHAR(40) PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(100), Service_location VARCHAR(100),
     Status VARCHAR(40), time_sell BIGINT, Service_time INT, name_product VARCHAR(100), user_info TEXT
@@ -58,8 +65,9 @@ $pdo->exec("CREATE TEMPORARY TABLE invoice (
 
 $order = $pdo->prepare("INSERT INTO invoice VALUES (?, ?, ?, ?, ?, ?, 30, 'test-plan', '{}')");
 $now = time();
-$order->execute(['recent-a', '10', 'same-name', 'east', 'active', $now - 10]);
-$order->execute(['recent-b', '10', 'same-name', 'west', 'active', $now - 20]);
+$order->execute(['recent-a', '10', 'same-name', 'east', 'send_on_hold', $now - 10]);
+$order->execute(['recent-b', '10', 'same-name', 'west', 'send_on_hold', $now - 20]);
+$pdo->exec("UPDATE invoice SET user_info = '{\"status\":\"on_hold\",\"expire\":null,\"data_limit\":500,\"used_traffic\":250}' WHERE id_invoice = 'recent-b'");
 $order->execute(['recent-c', '10', 'third', 'east', 'active', $now - 30]);
 $order->execute(['old', '10', 'fourth', 'east', 'active', $now - 40]);
 $order->execute(['other-owner', '20', 'same-name', 'east', 'active', $now - 5]);

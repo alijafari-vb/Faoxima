@@ -186,6 +186,7 @@ final class SubscriptionActions
             $panel = SubscriptionsPage::panel($invoice);
             SubscriptionStatus::invalidate($invoice['Service_location'], $invoice['username'], $id);
             $snapshot = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
+            $invoice['Status'] = $snapshot['invoice_status'] ?? $invoice['Status'];
             $action = $preview['action'];
             if (!isset(self::available($invoice, $panel, $snapshot)[$action])
                 || self::identity($invoice, $panel, $snapshot, ServiceSearch::livePanelUserId($pdo, $invoice, $snapshot['panel_user_id'])) !== $preview['identity']) {

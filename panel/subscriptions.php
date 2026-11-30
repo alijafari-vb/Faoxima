@@ -148,6 +148,7 @@ if ($invoice !== null) {
         exit;
     }
     $snapshot = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
+    $invoice['Status'] = $snapshot['invoice_status'] ?? $invoice['Status'];
     $actions = SubscriptionActions::available($invoice, $panel, $snapshot);
     $history = SubscriptionsPage::detailsHistory($pdo, $id);
     $feedback = $_SESSION['fx_subscription_feedback'] ?? [];

@@ -3,6 +3,8 @@
 namespace Faoxima\Telegram\Handlers;
 
 use Faoxima\Services\Subscriptions\ServiceSearch;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
+use Faoxima\Services\Subscriptions\SubscriptionStatus;
 use Faoxima\Telegram\Support\SubscriptionText;
 
 use CURLFile;
@@ -211,7 +213,7 @@ final class ServiceDetail
                 return;
             }
             $username = $nameloc['id_invoice'];
-            if (!in_array($nameloc['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'disabled', 'disablebyadmin'])) {
+            if (!in_array($nameloc['Status'], ['active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'on_hold', 'disabled', 'disablebyadmin', 'limited', 'expired'])) {
                 sendmessage($from_id, $datatextbot['dyn_errors_view_account_unavailable'] ?? "❌ امکان مشاهده اطلاعات اکانت درحال حاضر وجود ندارد", $keyboard, 'html');
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
                 return;
@@ -231,19 +233,9 @@ final class ServiceDetail
                     $DataUserOut['panel_user_id'] = $panelUserId;
                 }
                 try {
-                    \Faoxima\Services\Subscriptions\SubscriptionInvoice::savePanelSnapshot($pdo, $nameloc, $DataUserOut);
+                    $nameloc['Status'] = SubscriptionInvoice::savePanelSnapshot($pdo, $nameloc, $DataUserOut);
                 } catch (Throwable $e) {
-                }
-                $observed = match (strtolower((string) $DataUserOut['status'])) {
-                    'expired' => 'end_of_time',
-                    'limited' => 'end_of_volume',
-                    'on_hold' => 'send_on_hold',
-                    'disabled' => 'disabled',
-                    'active' => $nameloc['Status'] === 'sendedwarn' ? 'sendedwarn' : 'active',
-                    default => null,
-                };
-                if ($observed !== null && \Faoxima\Services\Subscriptions\SubscriptionStatus::syncObserved($pdo, $nameloc, $observed)) {
-                    $nameloc['Status'] = $observed;
+                    error_log('[bot subscription] provider snapshot persistence failed (' . $e::class . ')');
                 }
             }
             if (isset($DataUserOut['msg']) && $DataUserOut['msg'] == "User not found") {
@@ -292,15 +284,7 @@ final class ServiceDetail
             }
             $lastonline = \Faoxima\Services\Delivery\ServiceDelivery::formatOnlineAtLabel($DataUserOut['online_at'] ?? null, $DataUserOut['is_online'] ?? null);
 
-            $status = $DataUserOut['status'];
-            $bExp2 = is_numeric($DataUserOut['expire'] ?? null) ? (int)$DataUserOut['expire'] : 0;
-            $bDl2 = is_numeric($DataUserOut['data_limit'] ?? null) ? (float)$DataUserOut['data_limit'] : 0.0;
-            $bUt2 = is_numeric($DataUserOut['used_traffic'] ?? null) ? (float)$DataUserOut['used_traffic'] : 0.0;
-            if ($bExp2 > 0 && $bExp2 <= time()) {
-                $status = 'expired';
-            } elseif ($bDl2 > 0.0 && $bUt2 >= $bDl2) {
-                $status = 'limited';
-            }
+            $status = SubscriptionStatus::providerState($DataUserOut, time());
             $status_map2 = [
                 'active' => $textbotlang['users']['stateus']['active'],
                 'limited' => $textbotlang['users']['stateus']['limited'],
@@ -315,9 +299,11 @@ final class ServiceDetail
             ];
             $status_var = $status_map2[$status] ?? ($textbotlang['users']['stateus']['active'] ?? 'فعال');
 
-            $expirationDate = $DataUserOut['expire']
-                ? jdate('Y/m/d', $DataUserOut['expire'])
-                : (($DataUserOut['status'] ?? '') === 'on_hold' ? $textbotlang['users']['stateus']['PendingFirstConnection'] : $textbotlang['users']['stateus']['Unlimited']);
+            $expirationDate = match (true) {
+                $status === 'on_hold' => $textbotlang['users']['stateus']['PendingFirstConnection'],
+                !empty($DataUserOut['expire']) => jdate('Y/m/d', $DataUserOut['expire']),
+                default => $textbotlang['users']['stateus']['Unlimited'],
+            };
 
             $LastTraffic = $DataUserOut['data_limit'] ? \Faoxima\Core\Support\Formatting::formatBytes($DataUserOut['data_limit']) : $textbotlang['users']['stateus']['Unlimited'];
 

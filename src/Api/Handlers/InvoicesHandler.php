@@ -91,32 +91,28 @@ final class InvoicesHandler extends \Faoxima\Api\Handlers\BaseHandler
         foreach ($rows as &$row) {
             $cached = json_decode((string) ($row['user_info'] ?? ''), true);
             $panelUsage = $row['panel_usage'] ?? null;
-            $remote = $panelUsage ?? (is_array($cached) ? $cached : []);
+            $cached = is_array($cached) ? $cached : [];
             $localStatus = $row['Status'] ?? 'active';
             $soldAt = (int) ($row['time_sell'] ?? 0);
             $duration = (int) ($row['Service_time'] ?? 0);
             $unit = ($row['name_product'] ?? '') === 'سرویس تست' ? 3600 : 86400;
             if ($panelUsage === null && in_array($localStatus, ['active', 'sendedwarn'], true)
                 && $soldAt > 0 && $duration > 0 && $soldAt + $duration * $unit <= time()
-                && (!is_numeric($remote['expire'] ?? null) || (int) $remote['expire'] <= time())) {
+                && (!is_numeric($cached['expire'] ?? null) || (int) $cached['expire'] <= time())) {
                 try {
                     $panel = new ManagePanel();
                     $live = $panel->DataUser($row['Service_location'], $row['username'], 'links', (string) $row['id_invoice']);
                     if (is_array($live) && !empty($live['status']) && $live['status'] !== 'Unsuccessful') {
-                        $remote = \Faoxima\Services\Subscriptions\ServiceSearch::preservePanelUserId($row, $live);
-                        \Faoxima\Core\Database\Db::update('invoice', 'user_info', json_encode($remote, JSON_UNESCAPED_UNICODE), 'id_invoice', $row['id_invoice']);
+                        $row['Status'] = \Faoxima\Services\Subscriptions\SubscriptionInvoice::savePanelSnapshot($db, $row, $live);
+                        $row['panel_usage'] = $live;
                     }
                 } catch (Throwable $e) {
                     // Keep the last known state when the panel is temporarily unavailable.
                 }
             }
-            $row['status'] = in_array($localStatus, ['disabled', 'disablebyadmin'], true) ? $localStatus : match ($remote['status'] ?? '') {
-                'expired' => 'end_of_time', 'limited' => 'end_of_volume', 'on_hold' => 'send_on_hold',
-                'active' => $localStatus === 'sendedwarn' ? 'sendedwarn' : 'active',
-                'disabled' => 'disabled', default => $localStatus,
-            };
-            $row['panel_usage'] = $remote;
-            $row = array_replace($row, \Faoxima\Services\Subscriptions\ServiceSearch::usage($row, time()));
+            $now = time();
+            $row['status'] = \Faoxima\Services\Subscriptions\ServiceSearch::listStatus($row, $now);
+            $row = array_replace($row, \Faoxima\Services\Subscriptions\ServiceSearch::usage($row, $now));
             unset($row['panel_usage']);
             $row['plan_label'] = \Faoxima\Services\Subscriptions\PlanLabel::display($row);
             $row['has_queued_renewal'] = isset($queuedOrders[(string) $row['id_invoice']]);

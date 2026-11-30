@@ -493,8 +493,8 @@ final class ServiceSearch
             $value = "JSON_UNQUOTE(JSON_EXTRACT($json, '$.$field'))";
             return "CASE WHEN $value REGEXP '^[0-9]{1,19}$' THEN CAST($value AS $type) END";
         };
-        $expires = $jsonNumber('expire');
-        $limit = $jsonNumber('data_limit');
+        $expires = "CASE WHEN JSON_TYPE(JSON_EXTRACT($json, '$.expire')) = 'NULL' THEN 0 ELSE " . $jsonNumber('expire') . ' END';
+        $limit = "CASE WHEN JSON_TYPE(JSON_EXTRACT($json, '$.data_limit')) = 'NULL' THEN 0 ELSE " . $jsonNumber('data_limit') . ' END';
         $used = $jsonNumber('used_traffic');
         $notStarted = "Status IN ('on_hold', 'send_on_hold')";
         return match ($sort) {
@@ -511,8 +511,8 @@ final class ServiceSearch
     public static function usage(array $row, int $now): array
     {
         $cached = json_decode((string) ($row['user_info'] ?? ''), true);
-        $info = ($row['panel_usage'] ?? []) + (is_array($cached) ? $cached : []);
-        $status = $row['panel_usage']['status'] ?? $row['Status'];
+        $info = $row['panel_usage'] ?? (is_array($cached) ? $cached : []);
+        $status = self::listStatus($row, $now);
         $onHold = in_array($status, ['on_hold', 'send_on_hold'], true);
         $expired = in_array($status, ['expired', 'end_of_time'], true);
         $depleted = in_array($status, ['limited', 'end_of_volume'], true);
@@ -526,6 +526,15 @@ final class ServiceSearch
             'days_remaining' => $expired ? 0 : ($expires === null ? null : ($expires === 0 ? -1 : (int) ceil(max(0, $expires - $now) / 86400))),
             'remaining_bytes' => $depleted ? 0 : ($limit === 0 ? -1 : ($limit > 0 && $used !== null ? max(0, $limit - $used) : null)),
         ];
+    }
+
+    public static function listStatus(array $row, int $now): string
+    {
+        $status = $row['Status'];
+        if (in_array($status, ['disabled', 'disablebyadmin'], true)) {
+            return $status;
+        }
+        return SubscriptionStatus::observed($status, SubscriptionStatus::providerState($row['panel_usage'] ?? [], $now));
     }
 
     private static function compare($left, $right, string $sort, bool $ascending): int
@@ -613,6 +622,21 @@ final class ServiceSearch
             $account = $accounts[$row['Service_location'] ?? ''][$row['username'] ?? ''] ?? [];
             if (!isset($account['panel_user_id'])) {
                 $account['panel_user_id'] = $useCachedId ? self::cachedPanelUserId($row) : null;
+            }
+            $usage = $account['panel_usage'] ?? [];
+            if (isset($row['id_user'], $row['id_invoice'], $row['Status']) && array_key_exists('user_info', $row)
+                && in_array($row['Status'], ['send_on_hold', 'on_hold'], true)
+                && in_array($usage['status'] ?? '', ['active', 'expired', 'limited', 'disabled'], true)
+                && array_key_exists('expire', $usage) && ($usage['expire'] === null || is_numeric($usage['expire']))) {
+                try {
+                    $row['Status'] = SubscriptionInvoice::savePanelSnapshot($pdo, $row, $usage + [
+                        'panel_user_id' => $account['panel_user_id'],
+                        'username' => $row['username'],
+                        'on_hold_expire_duration' => null,
+                    ], usageOnly: true);
+                } catch (\Throwable $error) {
+                    error_log('[subscription list] provider snapshot persistence failed (' . $error::class . ')');
+                }
             }
             $row = array_replace($row, $account);
         }

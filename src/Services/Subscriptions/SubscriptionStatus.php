@@ -65,20 +65,37 @@ final class SubscriptionStatus
         return ['code' => 200, 'message' => $desired === 'active' ? '✅ اشتراک فعال شد' : '✅ اشتراک غیرفعال شد'];
     }
 
-    public static function syncObserved(PDO $pdo, array $invoice, string $status): bool
+    public static function providerState(array $data, int $now): string
     {
-        if ($status === $invoice['Status'] || $invoice['Status'] === 'disablebyadmin') {
-            return false;
+        $status = (string) ($data['status'] ?? '');
+        $normalized = strtolower($status);
+        // A new pending cycle may still have traffic from an earlier one.
+        if ($normalized === 'active') {
+            $expire = is_numeric($data['expire'] ?? null) ? (int) $data['expire'] : 0;
+            $limit = is_numeric($data['data_limit'] ?? null) ? (int) $data['data_limit'] : 0;
+            if ($expire > 0 && $expire <= $now) {
+                return 'expired';
+            }
+            if ($limit > 0 && is_numeric($data['used_traffic'] ?? null) && (int) $data['used_traffic'] >= $limit) {
+                return 'limited';
+            }
         }
-        $clearInvalidation = $status === 'active' && array_key_exists('invalidated_at', $invoice) ? ', invalidated_at = NULL' : '';
-        $stmt = $pdo->prepare("UPDATE invoice SET Status = ? $clearInvalidation
-            WHERE id_invoice = ? AND id_user = ? AND BINARY username = ? AND Service_location = ? AND Status = ?");
-        $stmt->execute([$status, $invoice['id_invoice'], $invoice['id_user'], $invoice['username'], $invoice['Service_location'], $invoice['Status']]);
-        if ($stmt->rowCount() !== 1) {
-            return false;
+        return in_array($normalized, ['active', 'expired', 'limited', 'on_hold', 'disabled'], true) ? $normalized : $status;
+    }
+
+    public static function observed(string $local, string $provider): string
+    {
+        if (in_array($local, ['disablebyadmin', 'disabledn'], true)) {
+            return $local;
         }
-        \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
-        return true;
+        return match ($provider) {
+            'active' => $local === 'sendedwarn' ? 'sendedwarn' : 'active',
+            'expired' => 'end_of_time',
+            'limited' => 'end_of_volume',
+            'on_hold' => 'send_on_hold',
+            'disabled' => 'disabled',
+            default => $local,
+        };
     }
 
     public static function invalidate(string $panel, string $username, string $invoice): void

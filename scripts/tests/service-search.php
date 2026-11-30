@@ -279,6 +279,19 @@ same(
 );
 $oneGigabyte = 1024 ** 3;
 $baseRow = ['id_invoice' => 'e123', 'username' => 'same-name', 'panel_user_id' => '91', 'Status' => 'active'];
+$now = time();
+$beforeConnection = array_replace($baseRow, ['Status' => 'send_on_hold']);
+$afterConnection = $beforeConnection + ['panel_usage' => ['status' => 'active', 'expire' => $now + 1800, 'data_limit' => 500, 'used_traffic' => 250]];
+$afterConnection += ServiceSearch::usage($afterConnection, $now);
+$firstConnectionTable = SubscriptionTable::buttons([$afterConnection], 'days_remaining', 'a', 'svctable', 'quickview_');
+same(['🟢 same-name (91)', '250B', '1'], array_column($firstConnectionTable[1], 'text'), 'Telegram immediately shows the active state and one day for the last few hours');
+$stillWaiting = $beforeConnection + ['panel_usage' => ['status' => 'on_hold', 'expire' => null, 'data_limit' => 500, 'used_traffic' => 500]];
+same('send_on_hold', ServiceSearch::listStatus($stillWaiting, $now), 'traffic counters never override the panel’s pending state');
+same(null, ServiceSearch::usage($stillWaiting, $now)['days_remaining'], 'a genuine pending state has no running expiry');
+$unlimited = $beforeConnection + ['panel_usage' => ['status' => 'active', 'expire' => null]];
+same(-1, ServiceSearch::usage($unlimited, $now)['days_remaining'], 'an active subscription with an explicit null expiry is unlimited');
+$missingExpiry = $beforeConnection + ['panel_usage' => ['status' => 'active']];
+same(null, ServiceSearch::usage($missingExpiry, $now)['days_remaining'], 'a missing expiry is unknown');
 $warningRows = array_map(static fn(array $usage): array => $baseRow + $usage, [
     ['days_remaining' => 4, 'remaining_bytes' => $oneGigabyte],
     ['days_remaining' => 5, 'remaining_bytes' => $oneGigabyte - 1],

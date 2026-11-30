@@ -42,14 +42,9 @@ final class SubscriptionTable
             $headings[] = self::button($label . $arrow, "$tablePrefix:$field:$nextDirection:1");
         }
         $buttons = [$headings];
+        $now = time();
         foreach ($rows as $row) {
-            $localStatus = $row['Status'];
-            $panelStatus = $row['panel_usage']['status'] ?? $localStatus;
-            if (in_array($localStatus, ['disabled', 'disablebyadmin'], true)
-                || ($localStatus === 'sendedwarn' && $panelStatus === 'active')) {
-                $panelStatus = $localStatus;
-            }
-            $status = match ($panelStatus) {
+            $status = match (ServiceSearch::listStatus($row, $now)) {
                 'disabled', 'disablebyadmin' => '🔴',
                 'end_of_time', 'expired' => '⌛',
                 'end_of_volume', 'limited' => '📉',
@@ -106,7 +101,7 @@ final class SubscriptionTable
         $pages = max(1, (int) ceil($total / $limit));
         $page = min((int) $page, $pages);
         $rows = ServiceSearch::invoicePage($pdo, $scope, $params, $limit, ($page - 1) * $limit, $sort, $direction === 'a',
-            'id_invoice, username, Service_location, Status, time_sell, user_info', !$cached && $total <= 50);
+            'id_invoice, id_user, username, Service_location, Status, time_sell, user_info', !$cached && $total <= 50);
         $current = "$prefix:$sort:$direction:$page";
         $rowTarget = is_string($details) ? $details : static fn(array $row): string => $details($row, $current);
         $buttons = self::buttons($rows, $sort, $direction, $prefix, $rowTarget);

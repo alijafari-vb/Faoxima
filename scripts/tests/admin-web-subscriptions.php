@@ -5,9 +5,11 @@ declare(strict_types=1);
 use Faoxima\Admin\Web\Pages\SubscriptionActions;
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\BulkDelete;
+use Faoxima\Cron\Services\ServiceMonitor;
 use Faoxima\Services\Renewal\ReservationExecution;
 use Faoxima\Services\Renewal\ReservationOrders;
 use Faoxima\Services\Renewal\ReservationStore;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
 
 // FAOXIMA_TEST_PANEL_STATE="$(mktemp -d)/panel.json" php -S 127.0.0.1:43498 scripts/tests/admin-web-subscriptions.php
 // Use a disposable MariaDB/MySQL database with CREATE/ALTER privileges.
@@ -26,6 +28,12 @@ if (PHP_SAPI === 'cli-server') {
         echo '["depleted"]';
     } elseif ($path === '/api/user/depleted') {
         echo json_encode($live);
+    } elseif ($path === '/api/user/activated' || $path === '/api/user/waiting') {
+        $activated = str_ends_with($path, '/activated');
+        echo json_encode([
+            'id' => $activated ? 47 : 48, 'username' => basename($path), 'status' => $activated ? 'active' : 'on_hold',
+            'expire' => $activated ? time() + 3600 : null, 'data_limit' => 500, 'used_traffic' => $activated ? 250 : 500,
+        ]);
     } elseif ($path === '/api/user/offline') {
         http_response_code(503);
         echo '{"detail":"unavailable"}';
@@ -216,4 +224,35 @@ $job = ReservationOrders::reservationByPaymentRef($pdo, 'web-admin:' . $queued['
 $pdo->exec("UPDATE invoice SET id_user = '46' WHERE id_invoice = 'Exact-Order'");
 check(ReservationExecution::reservationProcessRow($pdo, $provider, $job, $due + 1)['reason'] === 'subscription_identity_changed',
     'A scheduled job cannot modify a subscription transferred to another user');
+
+$insert->execute(['first-connection', '100', 'activated', 'send_on_hold', 'main', null, '{"subscription_url":"https://saved.test/sub/token"}']);
+$insert->execute(['waiting-connection', '100', 'waiting', 'send_on_hold', 'main', null, '{}']);
+$pending = SubscriptionsPage::find($pdo, 'first-connection');
+$activated = SubscriptionsPage::snapshot($pdo, $provider, $pending, $panel);
+$current = SubscriptionsPage::find($pdo, 'first-connection');
+$cached = json_decode($current['user_info'], true);
+check($activated['status'] === 'active' && $activated['invoice_status'] === 'active' && $current['Status'] === 'active'
+    && $cached['expire'] === $activated['expire'] && $cached['used_traffic'] === 250
+    && $cached['subscription_url'] === 'https://saved.test/sub/token', 'Opening admin details synchronizes a first connection without replacing the saved delivery link');
+check(SubscriptionInvoice::savePanelSnapshot($pdo, $pending, ['status' => 'on_hold', 'expire' => null]) === 'send_on_hold'
+    && SubscriptionsPage::find($pdo, 'first-connection')['Status'] === 'active', 'An older observation cannot undo a committed state and expiry');
+check(SubscriptionsPage::listing($pdo, '100', 'order:first-connection', 'active', '', 1)['rows'][0]['days_remaining'] === 1,
+    'Cached admin listing and active filter agree after the first connection');
+check(SubscriptionsPage::snapshot($pdo, $provider, SubscriptionsPage::find($pdo, 'waiting-connection'), $panel)['pending']
+    && ids('order:waiting-connection', status: 'send_on_hold') === ['waiting-connection'], 'Traffic by itself does not replace a confirmed pending state');
+
+$pdo->exec('ALTER TABLE setting ADD cron_status TEXT');
+$pdo->exec("UPDATE setting SET cron_status = '{\"volume\":false,\"day\":false,\"remove\":false,\"remove_volume\":false}'");
+$pdo->exec("CREATE TEMPORARY TABLE topicid (report VARCHAR(30), idreport VARCHAR(30))");
+$pdo->exec("INSERT INTO topicid VALUES ('reportcron', 'fixture')");
+$pdo->exec("INSERT INTO textbot VALUES ('text_Purchased_services', 'اشتراک‌های من')");
+$pdo->exec('ALTER TABLE user ADD status_cron INT DEFAULT 0');
+$pdo->exec("ALTER TABLE marzban_panel ADD inboundstatus VARCHAR(20) DEFAULT 'off'");
+$pdo->exec('ALTER TABLE invoice ADD time_cron BIGINT, ADD bottype VARCHAR(50)');
+$pdo->exec('UPDATE invoice SET time_cron = UNIX_TIMESTAMP()');
+$pdo->exec("UPDATE invoice SET Status = 'on_hold', user_info = '{}', time_cron = NULL WHERE id_invoice = 'first-connection'");
+$pdo->exec("UPDATE invoice SET time_cron = NULL WHERE id_invoice = 'waiting-connection'");
+(new ServiceMonitor())->RunNotifactions();
+check(SubscriptionsPage::listing($pdo, '100', 'order:first-connection', 'active', '', 1)['rows'][0]['days_remaining'] === 1
+    && SubscriptionsPage::find($pdo, 'waiting-connection')['Status'] === 'send_on_hold', 'Scheduled checks synchronize the first connection even with all notifications disabled');
 echo "Web admin subscription search, confirmed operations, and history passed.\n";
