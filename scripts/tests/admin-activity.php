@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Faoxima\Admin\Activity\ActivityActor;
+use Faoxima\Admin\Activity\ActivityContext;
 use Faoxima\Admin\Activity\ActivityHistory;
 use Faoxima\Admin\Activity\ActivitySchema;
 use Faoxima\Services\Renewal\ReservationStore;
@@ -154,6 +155,53 @@ check($invalid['total'] === 0 && array_keys($invalid['invalid_filters']) === ['a
 check(ActivityHistory::directory($pdo, ['activity_phase' => 'b', 'activity_source' => 'invoice'])['total'] === 1,
     'Imported baselines can be filtered independently by source and phase.');
 check(ActivityHistory::page($pdo, '', '', [])['total'] === 0, 'An empty embedded scope cannot return the global directory.');
+
+foreach ([
+    'fx_activity_wallet_ledger_i_v2' => 'fx_activity_wallet_ledger_i',
+    ActivityContext::TRIGGER => ActivityContext::LEGACY_TRIGGER,
+] as $current => $legacy) {
+    $definition = $pdo->query("SHOW CREATE TRIGGER `$current`")->fetch(PDO::FETCH_NUM)[2];
+    $legacyDefinition = str_replace($current, $legacy, $definition);
+    if ($legacy === 'fx_activity_wallet_ledger_i') {
+        $legacyDefinition = preg_replace(
+            "/CAST\(CASE WHEN NEW.ref_table = 'service_other' AND NEW.ref_id REGEXP '[^']+' THEN NEW.ref_id END AS UNSIGNED\)/",
+            'CAST(NEW.ref_id AS UNSIGNED)',
+            $legacyDefinition
+        );
+        check(str_contains($legacyDefinition, 'CAST(NEW.ref_id AS UNSIGNED)'), 'The fixture restores the unguarded legacy expression.');
+    }
+    $pdo->exec("DROP TRIGGER `$current`");
+    $pdo->exec($legacyDefinition);
+}
+$recordCount = (int) $pdo->query('SELECT COUNT(*) FROM fx_activity')->fetchColumn();
+check(ActivitySchema::install($pdo, false) === [] && ActivitySchema::install($pdo, false) === [],
+    'The trigger-only upgrade completes and can be repeated.');
+check((int) $pdo->query('SELECT COUNT(*) FROM fx_activity')->fetchColumn() === $recordCount,
+    'Replacing the old triggers retains existing activity without duplicate imports.');
+$triggerNames = $pdo->query('SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()')
+    ->fetchAll(PDO::FETCH_COLUMN);
+check(in_array('fx_activity_wallet_ledger_i_v2', $triggerNames, true) && in_array(ActivityContext::TRIGGER, $triggerNames, true)
+    && !in_array('fx_activity_wallet_ledger_i', $triggerNames, true) && !in_array(ActivityContext::LEGACY_TRIGGER, $triggerNames, true),
+    'Both old trigger definitions are retired.');
+
+$pdo->exec("INSERT INTO invoice VALUES ('84d4499b', '42', 'mixed-order', 'main', 'unpaid', 'Thirty', '130000',
+    UNIX_TIMESTAMP(), '20', 'GB', '30', NULL, 0, NULL, NULL)");
+$pdo->exec("INSERT INTO wallet_ledger (id_user, direction, amount, balance_after, category, id_order, ref_table, ref_id)
+    VALUES ('42','debit',130000,-120000,'purchase','84d4499b','invoice','84d4499b')");
+$debits = $history('42', '84d4499b', ['activity_kind' => 'wallet_entry']);
+check($debits['total'] === 1 && (int) $debits['items'][0]['amount'] === -130000
+    && (int) json_decode($debits['items'][0]['details'], true)['balance'] === -120000,
+    'Mixed-character invoice references and negative reseller balances remain auditable after the upgrade.');
+$pdo->exec("INSERT INTO service_other (id_user, username, value, type, time, price, status)
+    VALUES ('42','mixed-order','{\"invoice_id\":\"84d4499b\"}','extra_user',UNIX_TIMESTAMP(),'10','done')");
+$operationId = $pdo->lastInsertId();
+$ledger = $pdo->prepare("INSERT INTO wallet_ledger (id_user, direction, amount, category, ref_table, ref_id)
+    VALUES ('42','debit',10,'service_action','service_other',?)");
+$ledger->execute([$operationId]);
+$ledger->execute(['84d4499b']);
+check($history('42', '84d4499b', ['activity_kind' => 'wallet_entry'])['total'] === 2,
+    'Numeric operation references still resolve, while malformed operation references remain unlinked.');
+
 ActivitySchema::stop($pdo);
 $count = $history('42')['total'];
 $pdo->exec("UPDATE user SET Balance = 1800 WHERE id = '42'");

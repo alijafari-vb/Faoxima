@@ -78,7 +78,10 @@ final class ActivitySources
 
         $reference = self::invoiceReference('NEW.id_invoice');
         $operationInvoice = self::operationInvoice('NEW');
-        $walletOperation = '(SELECT ' . self::operationInvoice('o') . ' FROM service_other o WHERE o.id = CAST(NEW.ref_id AS UNSIGNED))';
+        $isOperationRef = "NEW.ref_table = 'service_other' AND NEW.ref_id REGEXP '^[0-9]{1,10}$'";
+        // A subquery can evaluate its lookup key before the outer CASE chooses a branch.
+        $walletOperationId = "CAST(CASE WHEN $isOperationRef THEN NEW.ref_id END AS UNSIGNED)";
+        $walletOperation = '(SELECT ' . self::operationInvoice('o') . " FROM service_other o WHERE o.id = $walletOperationId)";
         $wallet = [
             'user' => 'NEW.id_user', 'kind' => "CASE
                 WHEN NEW.category IN ('admin_credit', 'admin_debit') THEN 'wallet_admin'
@@ -88,7 +91,7 @@ final class ActivitySources
                 WHEN NEW.category LIKE '%gift%' OR NEW.category LIKE '%bonus%' THEN 'wallet_gift'
                 ELSE 'wallet_entry' END",
             'invoice' => self::invoiceReference("CASE WHEN NEW.ref_table = 'invoice' THEN NEW.ref_id
-                WHEN NEW.ref_table = 'service_other' AND NEW.ref_id REGEXP '^[0-9]{1,10}$' THEN $walletOperation ELSE NEW.id_order END"),
+                WHEN $isOperationRef THEN $walletOperation ELSE NEW.id_order END"),
             'amount' => "CASE WHEN NEW.direction = 'debit' THEN -CAST(NEW.amount AS SIGNED) ELSE CAST(NEW.amount AS SIGNED) END",
             'legacy_time' => 'UNIX_TIMESTAMP(NEW.created_at)',
             'details' => self::object(['category' => 'NEW.category', 'balance' => 'NEW.balance_after']),

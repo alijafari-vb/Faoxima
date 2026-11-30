@@ -9,7 +9,8 @@ use PDO;
 
 final class ActivityContext
 {
-    public const TRIGGER = 'fx_activity_capture_subject';
+    public const TRIGGER = 'fx_activity_capture_subject_v2';
+    public const LEGACY_TRIGGER = 'fx_activity_capture_subject';
 
     public static function install(PDO $pdo): void
     {
@@ -21,9 +22,10 @@ final class ActivityContext
                 ADD COLUMN subject_context TEXT NULL,
                 ADD INDEX fx_activity_subject (subject_invoice, occurred_at, id)");
         }
-        $exists = $pdo->query("SELECT 1 FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()
-            AND TRIGGER_NAME = '" . self::TRIGGER . "'")->fetchColumn();
-        if (!$exists) {
+        $triggers = $pdo->query("SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()
+            AND EVENT_OBJECT_TABLE = 'fx_activity'")->fetchAll(PDO::FETCH_COLUMN);
+        $replacing = in_array(self::LEGACY_TRIGGER, $triggers, true);
+        if (!in_array(self::TRIGGER, $triggers, true)) {
             $resolved = self::reference($pdo, 'NEW');
             $snapshot = "SELECT JSON_OBJECT('username', i.username, 'panel', i.Service_location, 'panel_user_id', CASE
                 WHEN JSON_VALID(i.user_info) THEN CASE
@@ -32,12 +34,16 @@ final class ActivityContext
                     THEN JSON_UNQUOTE(JSON_EXTRACT(i.user_info, '$.panel_user_id')) END END)
                 FROM invoice i WHERE i.id_invoice = CONVERT(NEW.subject_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     AND BINARY i.id_invoice = BINARY NEW.subject_invoice LIMIT 1";
-            $pdo->exec('CREATE TRIGGER ' . self::TRIGGER . " BEFORE INSERT ON fx_activity FOR EACH ROW BEGIN
+            $order = $replacing ? ' FOLLOWS ' . self::LEGACY_TRIGGER : '';
+            $pdo->exec('CREATE TRIGGER ' . self::TRIGGER . " BEFORE INSERT ON fx_activity FOR EACH ROW$order BEGIN
                 SET NEW.subject_invoice = $resolved, NEW.subject_checked = 1;
                 IF NEW.channel <> 'legacy' AND NEW.subject_invoice IS NOT NULL THEN
                     SET NEW.subject_context = ($snapshot);
                 END IF;
             END");
+        }
+        if ($replacing) {
+            $pdo->exec('DROP TRIGGER ' . self::LEGACY_TRIGGER);
         }
 
         // Resolve ambiguous references from the first release without rewriting the original audit rows.

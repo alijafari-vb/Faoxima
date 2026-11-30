@@ -9,8 +9,8 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 $action = $argv[1] ?? '';
-if (!in_array($action, ['install', 'stop'], true)) {
-    fwrite(STDERR, "Usage: php scripts/activity-history.php install|stop\n");
+if (!in_array($action, ['install', 'upgrade', 'stop'], true)) {
+    fwrite(STDERR, "Usage: php scripts/activity-history.php install|upgrade|stop\n");
     exit(2);
 }
 
@@ -27,7 +27,7 @@ try {
         echo "Activity recording stopped. Existing activity is retained.\n";
         exit;
     }
-    foreach (ActivitySchema::install($pdo) as $source => $count) {
+    foreach (ActivitySchema::install($pdo, $action === 'install') as $source => $count) {
         printf("%s: %d legacy rows added\n", $source, $count);
     }
     echo "ACTIVITY READY\n";

@@ -10,6 +10,9 @@ use Throwable;
 
 final class ActivitySchema
 {
+    private const LEGACY_WALLET_TRIGGER = 'fx_activity_wallet_ledger_i';
+    private const WALLET_TRIGGER = 'fx_activity_wallet_ledger_i_v2';
+
     public static function install(PDO $pdo, bool $backfill = true): array
     {
         return self::withLock($pdo, static fn (): array => self::installSources($pdo, $backfill));
@@ -42,6 +45,7 @@ final class ActivitySchema
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $sources = ActivitySources::definitions($pdo);
         ActivityContext::install($pdo);
+        $replacingWallet = self::triggerExists($pdo, self::LEGACY_WALLET_TRIGGER);
         $created = [];
         try {
             foreach ($sources as $table => $rules) {
@@ -56,7 +60,15 @@ final class ActivitySchema
                         $row = self::selection($table, $phase, $event);
                         $body .= 'IF ' . $row['where'] . ' THEN ' . self::insert() . ' VALUES (' . $row['values'] . '); END IF; ';
                     }
-                    $pdo->exec("CREATE TRIGGER `$trigger` AFTER $verb ON `$table` FOR EACH ROW BEGIN $body END");
+                    $order = '';
+                    if ($trigger === self::WALLET_TRIGGER && $replacingWallet) {
+                        // The legacy trigger writes first until it is removed. Keep one event per ledger row.
+                        $body = "IF NOT EXISTS (SELECT 1 FROM fx_activity WHERE source_table = 'wallet_ledger'
+                            AND source_id = CONVERT(NEW.id USING utf8mb4) COLLATE utf8mb4_bin AND phase = 'i')
+                            THEN $body END IF;";
+                        $order = ' FOLLOWS ' . self::LEGACY_WALLET_TRIGGER;
+                    }
+                    $pdo->exec("CREATE TRIGGER `$trigger` AFTER $verb ON `$table` FOR EACH ROW$order BEGIN $body END");
                     $created[] = $trigger;
                 }
             }
@@ -65,6 +77,9 @@ final class ActivitySchema
                 $pdo->exec("DROP TRIGGER IF EXISTS `$name`");
             }
             throw $error;
+        }
+        if ($replacingWallet) {
+            $pdo->exec('DROP TRIGGER ' . self::LEGACY_WALLET_TRIGGER);
         }
         $counts = [];
         if ($backfill) {
@@ -90,7 +105,9 @@ final class ActivitySchema
                     }
                 }
             }
+            $pdo->exec('DROP TRIGGER IF EXISTS ' . self::LEGACY_WALLET_TRIGGER);
             $pdo->exec('DROP TRIGGER IF EXISTS ' . ActivityContext::TRIGGER);
+            $pdo->exec('DROP TRIGGER IF EXISTS ' . ActivityContext::LEGACY_TRIGGER);
         });
     }
 
@@ -109,6 +126,9 @@ final class ActivitySchema
 
     private static function triggerName(string $source, string $phase): string
     {
+        if ($source === 'wallet_ledger' && $phase === 'i') {
+            return self::WALLET_TRIGGER;
+        }
         return 'fx_activity_' . strtolower($source) . '_' . $phase;
     }
 
