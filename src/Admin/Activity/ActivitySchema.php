@@ -41,6 +41,7 @@ final class ActivitySchema
             baseline TINYINT NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $sources = ActivitySources::definitions($pdo);
+        ActivityContext::install($pdo);
         $created = [];
         try {
             foreach ($sources as $table => $rules) {
@@ -89,6 +90,7 @@ final class ActivitySchema
                     }
                 }
             }
+            $pdo->exec('DROP TRIGGER IF EXISTS ' . ActivityContext::TRIGGER);
         });
     }
 

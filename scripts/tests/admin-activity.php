@@ -27,6 +27,9 @@ $pdo->exec("CREATE TABLE wallet_ledger (id INT AUTO_INCREMENT PRIMARY KEY, id_us
     balance_after BIGINT, category VARCHAR(50), id_order VARCHAR(60), ref_table VARCHAR(40), ref_id VARCHAR(40), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
 $pdo->exec("CREATE TABLE Payment_report (id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40), id_invoice VARCHAR(60), time VARCHAR(25),
     at_updated VARCHAR(25), price VARCHAR(20), Payment_Method VARCHAR(20), payment_Status VARCHAR(30), card_photo_file_id TEXT)");
+$pdo->exec("CREATE TABLE checkout_order (id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40), target VARCHAR(60), meta TEXT,
+    operation VARCHAR(40), status VARCHAR(20), final_price BIGINT, updated_at INT, payment_method VARCHAR(60),
+    wallet_amount BIGINT, external_amount BIGINT, fulfillment_state VARCHAR(20))");
 $pdo->exec("CREATE TABLE service_other (id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(70), value TEXT, output TEXT,
     type VARCHAR(80), time VARCHAR(30), price VARCHAR(20), status VARCHAR(30))");
 $pdo->exec("CREATE TABLE cancel_service (id INT AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(40), id_invoice VARCHAR(60), username VARCHAR(70), status VARCHAR(40),
@@ -58,6 +61,8 @@ SQL);
 check(array_sum(ActivitySchema::install($pdo)) === 5 && array_sum(ActivitySchema::install($pdo)) === 0, 'Backfill should be complete and idempotent.');
 check($history('42', 'AbC')['total'] === 2 && $history('42', 'abc')['total'] === 0, 'Subscription history is case-sensitive and requires an explicit reference.');
 check($history('42')['total'] === 4 && $history('99')['total'] === 1, 'User histories must be isolated before any transfer.');
+$legacy = $history('42', 'AbC', ['activity_kind' => 'volume'])['items'][0]['subscription'];
+check($legacy['username'] === 'vpn-user' && $legacy['panel_user_id'] === null, 'Old events retain recorded names without inventing a historical panel ID.');
 
 ActivityActor::identify($pdo, 'web', 'admin', '11');
 $pdo->beginTransaction();
@@ -77,7 +82,7 @@ ActivityActor::identify($pdo, 'miniapp', 'user', '42');
 $pdo->exec("INSERT INTO Payment_report (id_user,id_invoice,price,Payment_Method,payment_Status,card_photo_file_id)
     VALUES ('42','AbC','500','test_method','unpaid','PRIVATE-RECEIPT')");
 $pdo->exec("UPDATE Payment_report SET payment_Status = 'paid' WHERE id = 1");
-$pdo->exec("UPDATE invoice SET user_info = '{\"subscription_url\":\"PRIVATE-LINK\"}' WHERE id_invoice = 'AbC'");
+$pdo->exec("UPDATE invoice SET user_info = '{\"panel_user_id\":123,\"subscription_url\":\"PRIVATE-LINK\"}' WHERE id_invoice = 'AbC'");
 ActivityHistory::recordRotation($pdo, ['id_user' => '42', 'id_invoice' => 'AbC']);
 $pdo->exec("INSERT INTO cancel_service (id_user,id_invoice,username,status,description) VALUES ('42','AbC','vpn-user','pending','PRIVATE-REASON')");
 $pdo->exec("INSERT INTO invoice VALUES ('Trial', '42', 'trial', 'main', 'send_on_hold', 'سرویس تست', '0', UNIX_TIMESTAMP(), '100', 'MB', '1', NULL, 0, NULL, NULL)");
@@ -102,6 +107,22 @@ $pdo->exec("UPDATE DiscountSell SET price = '60' WHERE id = 1");
 $pdo->exec("DELETE FROM DiscountSell WHERE id = 1");
 $codes = $history('42', '', ['activity_kind' => 'discount_manage']);
 check($codes['total'] === 3 && !str_contains(json_encode($codes), 'PRIVATE-DISCOUNT'), 'Code management is tracked without recording usable codes.');
+$pdo->exec("INSERT INTO checkout_order (id_user,target,meta,operation,status,final_price) VALUES ('42','AbC','{}','extend','completed',30)");
+$pdo->exec("INSERT INTO checkout_order (id_user,target,meta,operation,status,final_price) VALUES ('42','vpn-user','{\"invoice_id\":\"AbC\"}','extend','completed',32)");
+$pdo->exec("INSERT INTO wallet_ledger (id_user,direction,amount,category,id_order) VALUES ('42','credit',19,'topup_crypto','AbC')");
+$pdo->exec("INSERT INTO wallet_ledger (id_user,direction,amount,category,ref_table,ref_id) VALUES ('42','debit',20,'service_action','invoice','AbC')");
+$pdo->exec("UPDATE fx_activity SET subject_checked = 0, subject_invoice = NULL, subject_context = NULL WHERE source_table = 'checkout_order'");
+ActivitySchema::install($pdo);
+check($history('42', 'AbC', ['activity_kind' => 'checkout'])['total'] === 1 && $history('42', '', ['activity_kind' => 'checkout'])['total'] === 2,
+    'The migration resolves checkout by explicit metadata and retains unlinked events in the user history.');
+check($history('42', 'AbC', ['activity_kind' => 'wallet_topup'])['total'] === 0
+    && $history('42', '', ['activity_order' => 'AbC', 'activity_kind' => 'wallet_entry'])['total'] === 1,
+    'A payment number collision cannot attach a wallet top-up to an unrelated subscription.');
+$pdo->exec("UPDATE invoice SET username = 'new-name', user_info = '{\"panel_user_id\":456}' WHERE id_invoice = 'AbC'");
+$rotation = $history('42', 'AbC', ['activity_kind' => 'rotate_link'])['items'][0]['subscription'];
+check($rotation['username'] === 'vpn-user' && $rotation['panel_user_id'] === '123'
+    && $rotation['current_username'] === 'new-name' && $rotation['current_panel_user_id'] === '456',
+    'Historical identity and current invoice data remain distinct across rename and panel ID changes.');
 $pdo->exec("UPDATE invoice SET id_user = '99' WHERE id_invoice = 'AbC'");
 $both = ['activity_kind' => 'transfer'];
 check($history('42', '', $both)['total'] === 1 && $history('99', '', $both)['total'] === 1, 'A transfer is visible to both the former and new owner.');

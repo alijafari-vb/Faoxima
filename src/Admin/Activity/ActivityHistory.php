@@ -64,8 +64,8 @@ final class ActivityHistory
     {
         $filters = self::filters($input);
         $result = ['items' => [], 'total' => 0, 'page' => 1, 'pages' => 1, 'filters' => $filters, 'available' => true];
-        $parts = [$invoiceId !== '' ? 'invoice_id = ?' : '(user_id = ? OR related_user_id = ?)'];
-        $args = $invoiceId !== '' ? [$invoiceId] : [$userId, $userId];
+        $parts = $invoiceId === '' ? ['(user_id = ? OR related_user_id = ?)'] : [];
+        $args = $invoiceId === '' ? [$userId, $userId] : [];
         foreach (['activity_kind' => 'kind', 'activity_actor' => 'actor_kind', 'activity_channel' => 'channel'] as $key => $field) {
             if (isset($filters[$key])) {
                 $parts[] = "$field = ?";
@@ -93,7 +93,6 @@ final class ActivityHistory
                 $args[] = ($key === 'activity_to' ? $date->modify('+1 day') : $date)->getTimestamp();
             }
         }
-        $where = implode(' AND ', $parts);
         $requestedPage = is_scalar($input['activity_page'] ?? null) ? max(1, min(1000000, (int) $input['activity_page'])) : 1;
         $perPage = 25;
         $order = match ($filters['activity_sort'] ?? 'newest') {
@@ -103,15 +102,36 @@ final class ActivityHistory
             default => 'occurred_at DESC, id DESC',
         };
         try {
+            $contextReady = $pdo->query("SHOW COLUMNS FROM fx_activity LIKE 'subject_checked'")->fetchColumn() !== false;
+            $orderRef = $invoiceId !== '' ? $invoiceId : ($filters['activity_order'] ?? '');
+            $trustedOld = "source_table NOT IN ('checkout_order', 'wallet_ledger')";
+            if ($orderRef !== '') {
+                $oldScope = "invoice_id = ? AND BINARY invoice_id = ? AND $trustedOld";
+                $parts[] = $contextReady
+                    ? "((subject_checked = 1 AND subject_invoice = ? AND BINARY subject_invoice = ?) OR (subject_checked = 0 AND $oldScope))"
+                    : "($oldScope)";
+                array_push($args, ...array_fill(0, $contextReady ? 4 : 2, $orderRef));
+            }
+            $where = implode(' AND ', $parts);
             $count = $pdo->prepare("SELECT COUNT(*) FROM fx_activity WHERE $where");
             $count->execute($args);
             $result['total'] = (int) $count->fetchColumn();
             $result['pages'] = max(1, (int) ceil($result['total'] / $perPage));
             $result['page'] = min($requestedPage, $result['pages']);
             $offset = ($result['page'] - 1) * $perPage;
-            $query = $pdo->prepare("SELECT * FROM fx_activity WHERE $where ORDER BY $order LIMIT $perPage OFFSET $offset");
+            $resolved = "CASE WHEN $trustedOld THEN invoice_id END";
+            if ($contextReady) {
+                $resolved = "CASE WHEN subject_checked = 1 THEN subject_invoice ELSE $resolved END";
+            }
+            $query = $pdo->prepare("SELECT *, ($resolved) AS resolved_order FROM fx_activity WHERE $where ORDER BY $order LIMIT $perPage OFFSET $offset");
             $query->execute($args);
             $result['items'] = $query->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($result['items'] as &$item) {
+                $item['invoice_id'] = $item['resolved_order'];
+                unset($item['resolved_order']);
+            }
+            unset($item);
+            ActivityContext::attach($pdo, $result['items']);
         } catch (PDOException $error) {
             if (($error->errorInfo[0] ?? '') !== '42S02') {
                 error_log('[activity] reading history failed (' . $error->getCode() . ')');
@@ -181,6 +201,12 @@ final class ActivityHistory
         $result = [];
         if (is_string($input['activity_by'] ?? null) && ($actor = ServiceSearch::numericId($input['activity_by'])) !== null) {
             $result['activity_by'] = $actor;
+        }
+        if (is_string($input['activity_order'] ?? null)) {
+            $order = trim($input['activity_order']);
+            if (preg_match('/^[A-Za-z0-9_-]{1,200}$/D', $order)) {
+                $result['activity_order'] = $order;
+            }
         }
         foreach ([
             'activity_kind' => self::kinds(), 'activity_group' => self::GROUPS, 'activity_actor' => self::ACTORS,

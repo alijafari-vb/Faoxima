@@ -45,7 +45,8 @@
     padding-block: 12px 18px;
 }
 
-.fx-activity__filters label {
+.fx-activity__filters label,
+.fx-profile-sub-filters label {
     display: grid;
     gap: 5px;
     min-width: 0;
@@ -54,7 +55,8 @@
     font-size: .82rem;
 }
 
-.fx-activity__filters :is(input, select) {
+.fx-activity__filters :is(input, select),
+.fx-profile-sub-filters select {
     width: 100%;
     min-width: 0;
     min-height: 40px;
@@ -76,6 +78,15 @@
     grid-column: 1 / -1;
 }
 
+.fx-profile-sub-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 180px)) auto;
+    align-items: end;
+    justify-content: start;
+    gap: 8px;
+    margin-block: 8px 16px;
+}
+
 .fx-activity__list {
     display: grid;
     gap: 8px;
@@ -84,8 +95,8 @@
 .fx-activity__event {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 16px;
-    padding: 12px 14px;
+    gap: 9px 16px;
+    padding: 14px;
     border: 1px solid var(--border, rgba(127, 145, 169, .33));
     border-radius: 10px;
     background: var(--surface-2, transparent);
@@ -143,13 +154,15 @@
     grid-column: 1 / -1;
 }
 .fx-activity__details summary {
-    display: list-item;
-    width: fit-content;
-    min-height: 30px;
-    padding-block: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 36px;
+    padding-block: 6px 0;
+    border-top: 1px solid var(--border, #333);
     cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    color: var(--accent, inherit);
 }
 .fx-activity__details dl {
     display: grid;
@@ -179,7 +192,8 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 9px;
     }
-    .fx-activity__filters :is(input, select) {
+    .fx-activity__filters :is(input, select),
+    .fx-profile-sub-filters select {
         font-size: 16px;
     }
     .fx-activity__type {
@@ -193,5 +207,109 @@
         display: flex;
         flex-wrap: wrap;
         gap: 4px 12px;
+    }
+}
+
+.fx-workspace {
+    display: grid;
+    gap: 16px;
+    margin-block: 24px 8px;
+}
+.fx-workspace > :is(.user-subscriptions, .fx-activity, .subscription-surface) {
+    margin-block: 0;
+}
+#user-subscriptions,
+#subscription-details,
+#subscription-operations,
+#subscription-reservations {
+    scroll-margin-block-start: 76px;
+}
+.fx-workspace-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-block: 12px 20px;
+}
+.fx-workspace-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 12px;
+    border: 1px solid var(--border, #333);
+    border-radius: 8px;
+    color: var(--text-muted, #a1a1aa);
+    background: var(--surface-2, transparent);
+}
+.fx-workspace-links a:hover {
+    color: var(--text, inherit);
+    border-color: var(--accent, #8d76e9);
+}
+.fx-activity__event:has(details[open]) {
+    border-color: var(--accent, #8d76e9);
+}
+.fx-activity__state {
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--surface, transparent);
+}
+.fx-activity__details summary::-webkit-details-marker {
+    display: none;
+}
+.fx-activity__details[open] summary svg {
+    transform: rotate(-90deg);
+}
+.fx-activity__record {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-block-start: 8px;
+}
+.fx-activity__record-section {
+    padding: 12px;
+    min-width: 0;
+    border: 1px solid var(--border, #333);
+    border-radius: 8px;
+    background: var(--surface, transparent);
+}
+.fx-activity__record-section h3 {
+    font-size: .86rem;
+    margin: 0 0 8px;
+    color: var(--text, inherit);
+}
+.fx-activity__record-section dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+}
+.fx-activity__record-section dt,
+.fx-activity__record-section small {
+    color: var(--text-muted, #a1a1aa);
+    font-size: .76rem;
+}
+.fx-activity__record-section small {
+    display: block;
+}
+.fx-activity__record-section a {
+    color: var(--accent, inherit);
+    text-decoration: underline;
+}
+.fx-activity__record-section--changes {
+    grid-column: 1 / -1;
+}
+.fx-activity__change dd {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.fx-activity__execution > summary {
+    font-weight: 600;
+    cursor: pointer;
+}
+.fx-activity__execution[open] > summary {
+    margin-block-end: 12px;
+}
+@media (max-width: 610px) {
+    .fx-activity__record {
+        grid-template-columns: minmax(0, 1fr);
     }
 }

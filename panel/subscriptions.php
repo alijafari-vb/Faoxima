@@ -155,6 +155,9 @@ if ($invoice !== null) {
     }
     $snapshot = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
     $invoice['Status'] = $snapshot['invoice_status'] ?? $invoice['Status'];
+    $panelId = $snapshot['state'] === 'live'
+        ? ServiceSearch::detailPanelUserId($pdo, $invoice, $snapshot['panel_user_id'])
+        : ServiceSearch::cachedPanelUserId($invoice);
     $actions = SubscriptionActions::available($invoice, $panel, $snapshot);
     $history = SubscriptionsPage::detailsHistory($pdo, $id);
     $feedback = $_SESSION['fx_subscription_feedback'] ?? [];
@@ -213,7 +216,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
     <link rel="stylesheet" href="css/subscriptions.css?v=4">
-    <link rel="stylesheet" href="css/activity.css?v=1">
+    <link rel="stylesheet" href="css/activity.css?v=2">
     <script src="js/theme.js?v=dark62" defer></script>
     <script src="js/subscriptions.js?v=3" defer></script>
 </head>
@@ -250,11 +253,17 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
                 <div class="subscription-buttons">
                     <a class="btn btn-outline" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><?= Icons::icon('user') ?> مدیریت کاربر</a>
                     <a class="btn btn-outline subscription-refresh" href="<?= $subscriptionEscape($detailUrl) ?>"><?= Icons::icon('refresh') ?> بررسی دوباره</a>
-                    <?php if ($actions !== []): ?><a class="btn btn-primary" href="#subscription-operations"><?= Icons::icon('sliders') ?> عملیات اشتراک</a><?php endif; ?>
-                    <a class="btn btn-outline" href="#activity-history"><?= Icons::icon('clock') ?> سوابق فعالیت</a>
                 </div>
             <?php endif; ?>
         </div>
+        <?php if ($invoice !== null): ?>
+            <nav class="fx-workspace-links" aria-label="بخش‌های اشتراک">
+                <a href="#activity-history"><?= Icons::icon('clock') ?> سوابق فعالیت</a>
+                <a href="#subscription-details"><?= Icons::icon('circle-info') ?> جزئیات اشتراک</a>
+                <?php if ($actions !== []): ?><a href="#subscription-operations"><?= Icons::icon('sliders') ?> عملیات اشتراک</a><?php endif; ?>
+                <?php if ($history['reservations'] !== []): ?><a href="#subscription-reservations"><?= Icons::icon('hourglass') ?> رزروها</a><?php endif; ?>
+            </nav>
+        <?php endif; ?>
     <?php endif; ?>
 
     <?php foreach ($notices as $kind => $message): ?>
@@ -263,18 +272,22 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
 
     <?php if ($id === ''): ?>
         <?php require __DIR__ . '/lib/subscriptions/list.php'; ?>
-    <?php elseif ($invoice !== null): ?>
-        <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
-        <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
-        <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
     <?php endif; ?>
     <?php if ($invoice !== null || $archived !== null):
         $activityUser = (string) ($invoice['id_user'] ?? $archived['user_id']);
         $activityInvoice = $id;
         $activityPath = 'subscriptions.php';
         $activityScope = array_filter($detailParams, static fn ($value): bool => $value !== '');
+        $activityCurrentPanelId = $panelId ?? null;
         require __DIR__ . '/lib/activity/timeline.php';
     endif; ?>
+    <?php if ($invoice !== null): ?>
+        <div id="subscription-details" class="fx-workspace">
+            <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
+            <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
+            <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
+        </div>
+    <?php endif; ?>
 </div>
 </section>
 </section>

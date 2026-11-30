@@ -49,7 +49,7 @@ unset($adminWebPage);
     <title>مدیریت کاربر <?php echo htmlspecialchars($user['username'], ENT_QUOTES, 'UTF-8'); ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
     <link rel="stylesheet" href="css/subscriptions.css?v=3">
-    <link rel="stylesheet" href="css/activity.css?v=1">
+    <link rel="stylesheet" href="css/activity.css?v=2">
 <script src="js/money-input.js?v=fx1" defer></script>
 <script src="js/theme.js?v=dark62" defer>
 
@@ -92,17 +92,21 @@ unset($adminWebPage);
             </div>
 
             <?php if ($__hdr_can_manage_subscriptions && !empty($user['id'])):
-                if (empty($user['activity_archive'])) {
-                    require __DIR__ . '/lib/subscriptions/profile.php';
-                }
                 $activityUser = (string) $user['id'];
                 $activityInvoice = '';
                 $activityPath = 'user.php';
                 $activityScope = ['id' => $activityUser];
-                require __DIR__ . '/lib/activity/timeline.php';
-            endif; ?>
+            ?>
+                <?php if (empty($user['activity_archive'])): ?>
+                    <nav class="fx-workspace-links" aria-label="بخش‌های پروفایل">
+                        <a href="#user-subscriptions"><?= \Faoxima\Admin\Web\Support\Icons::icon('package') ?> اشتراک‌ها</a>
+                        <a href="#activity-history"><?= \Faoxima\Admin\Web\Support\Icons::icon('clock') ?> سوابق فعالیت</a>
+                    </nav>
+                <?php endif; ?>
+            <?php endif; ?>
 
             <?php if (!empty($user['activity_archive'])): ?>
+            <?php require __DIR__ . '/lib/activity/timeline.php'; ?>
         </div>
     </section>
 </section>
@@ -301,6 +305,12 @@ unset($adminWebPage);
                 </div>
             </div>
 
+            <?php if (isset($activityUser)): ?>
+                <div class="fx-workspace">
+                    <?php require __DIR__ . '/lib/subscriptions/profile.php'; ?>
+                    <?php require __DIR__ . '/lib/activity/timeline.php'; ?>
+                </div>
+            <?php endif; ?>
         </div>
     </section>
 </section>

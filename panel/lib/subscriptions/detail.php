@@ -3,12 +3,10 @@
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Services\Subscriptions\PlanLabel;
-use Faoxima\Services\Subscriptions\ServiceSearch;
 use Faoxima\Services\Subscriptions\SubscriptionTable;
 
 $live = $snapshot['state'] === 'live';
 $liveState = $live ? $snapshot['status'] : $snapshot['state'];
-$panelId = $live ? ServiceSearch::detailPanelUserId($pdo, $invoice, $snapshot['panel_user_id']) : ServiceSearch::cachedPanelUserId($invoice);
 $liveLabel = match ($liveState) {
     'missing' => 'ناموجود در پنل',
     'ambiguous' => 'هویت اشتراک نامشخص',

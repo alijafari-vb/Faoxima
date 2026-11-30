@@ -45,11 +45,9 @@ foreach ($history['status'] as $row) {
 }
 usort($events, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
 ?>
-<section class="subscription-surface subscription-history" aria-labelledby="subscription-history-heading">
-    <div class="subscription-section-head"><h2 id="subscription-history-heading"><?= Icons::icon('clock') ?> سوابق عملیات مدیریتی</h2></div>
-    <?php if ($events === []): ?>
-        <p class="subscription-history-empty">هنوز عملیات مدیریتی برای این اشتراک ثبت نشده است.</p>
-    <?php else: ?>
+<?php if ($events !== []): ?>
+<details class="subscription-surface subscription-history fx-activity__execution">
+    <summary><?= Icons::icon('clock') ?> جزئیات اجرای عملیات مدیریتی</summary>
         <div class="subscription-table-wrap">
             <table class="subscription-table subscription-history-table">
                 <thead><tr><th>زمان آخرین تغییر</th><th>عملیات</th><th>شناسهٔ مدیر</th><th>دلیل</th><th>قبل</th><th>نتیجه یا هدف</th><th>وضعیت</th></tr></thead>
@@ -68,8 +66,8 @@ usort($events, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
                 </tbody>
             </table>
         </div>
-    <?php endif; ?>
-</section>
+</details>
+<?php endif; ?>
 <?php if ($history['reservations'] !== []): ?>
     <section class="subscription-surface subscription-history" id="subscription-reservations">
         <div class="subscription-section-head"><h2><?= Icons::icon('hourglass') ?> تمدیدهای رزروی</h2></div>
