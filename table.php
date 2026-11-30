@@ -4314,11 +4314,9 @@ if ($rxRenewalIdentifierProblems !== []) {
 // These migrations depend on tables created by the earlier installation stages.
 rxSafeAddColumn($connect, 'user', 'ui_section', 'VARCHAR(24) NULL');
 rxSafeAddColumn($connect, 'invoice', 'inboundid', 'TEXT NULL');
-rxSafeAddColumn($connect, 'invoice', 'notice_days', 'SMALLINT UNSIGNED NULL');
-rxSafeAddColumn($connect, 'invoice', 'notice_gb', 'SMALLINT UNSIGNED NULL');
 rxSafeAddColumn($connect, 'service_other', 'recheck_after', 'INT UNSIGNED NOT NULL DEFAULT 0');
 rxSafeAddCompositeIndex($connect, 'service_other', 'idx_service_other_recheck', ['recheck_after', 'id']);
-foreach (['user' => ['ui_section'], 'invoice' => ['inboundid', 'notice_days', 'notice_gb'], 'service_other' => ['recheck_after']] as $rxTable => $rxColumns) {
+foreach (['user' => ['ui_section'], 'invoice' => ['inboundid'], 'service_other' => ['recheck_after']] as $rxTable => $rxColumns) {
     foreach ($rxColumns as $rxColumn) {
         if (!\Faoxima\Core\Database\Db::rxTableColumnPresent($pdo, $rxTable, $rxColumn)) {
             throw new RuntimeException("{$rxTable}.{$rxColumn} upgrade failed");

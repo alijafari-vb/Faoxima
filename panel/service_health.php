@@ -1,6 +1,8 @@
 <?php
 
 use Faoxima\Admin\Web\Support\Csrf;
+use Faoxima\Admin\Web\Support\Icons;
+use Faoxima\Admin\Web\Support\Pagination;
 use Faoxima\Cron\Monitoring\PanelHealth;
 
 require_once __DIR__ . '/../src/bootstrap.php';
@@ -26,6 +28,14 @@ try {
     $error = true;
     error_log('[panel health] listing failed: ' . $exception::class);
 }
+$checks = ['success' => 0, 'failed' => 0, 'waiting' => 0];
+foreach ($panels as &$panel) {
+    $panel['network_state'] = $panel['checked_at'] === null ? 'waiting' : ((int) $panel['reachable'] === 1 ? 'success' : 'failed');
+    $checks[$panel['network_state']]++;
+}
+unset($panel);
+$networkLabels = ['success' => 'در دسترس', 'failed' => 'آزمون ناموفق', 'waiting' => 'بدون نمونه'];
+$num = static fn (mixed $value): string => Pagination::fx_persian_num(number_format((int) $value));
 ?>
 <!doctype html>
 <html lang="fa" dir="rtl" data-theme="dark">
@@ -33,7 +43,8 @@ try {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>سلامت موقعیت‌ها</title>
-    <link rel="stylesheet" href="css/theme.css">
+    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
+    <link rel="stylesheet" href="css/activity.css?v=3">
     <script src="js/theme.js?v=dark62" defer></script>
 </head>
 <body>
@@ -41,41 +52,41 @@ try {
     <?php require __DIR__ . '/header.php'; ?>
     <main id="main-content" class="fx-page-list">
         <div class="wrapper fx-page-list">
-            <header class="page-head">
-                <div>
-                    <h1 class="page-head__title">سلامت موقعیت‌ها</h1>
-                    <p class="page-head__sub">آخرین آزمون دسترسی شبکه، سفارش‌های باز و صف تمدید هر پنل</p>
+            <header class="fx-ops-heading">
+                <div class="fx-activity__heading">
+                    <span class="fx-activity__symbol"><?= Icons::icon('chart-bar') ?></span>
+                    <div><h1>سلامت موقعیت‌ها</h1><p>نتیجهٔ آخرین پایش شبکه و وضعیت سفارش و تمدید هر موقعیت</p></div>
                 </div>
-                <a class="btn btn-outline" href="service.php?state=open">عملیات معلق</a>
+                <a class="btn btn-outline" href="service.php?state=open"><?= Icons::icon('list') ?> عملیات معلق</a>
             </header>
-            <div class="card">
-                <?php if ($error): ?>
-                    <p role="alert">دادهٔ پایش در دسترس نیست. وضعیت نصب پایگاه داده را بررسی کنید.</p>
-                <?php elseif ($panels === []): ?>
-                    <p>هنوز موقعیتی ثبت نشده است.</p>
-                <?php else: ?>
-                    <div class="table-wrap">
-                        <table class="app-table">
-                            <thead><tr><th scope="col">موقعیت</th><th scope="col">فروش</th><th scope="col">شبکه</th>
-                                <th scope="col">آخرین آزمون</th><th scope="col">آخرین اتصال موفق</th><th scope="col">سفارش باز</th><th scope="col">صف تمدید</th></tr></thead>
-                            <tbody>
-                            <?php foreach ($panels as $panel): ?>
-                                <tr>
-                                    <td><?= $escape($panel['name_panel']) ?></td>
-                                    <td><?= $panel['status'] === 'active' ? 'باز' : 'غیرفعال' ?></td>
-                                    <td><?= $panel['checked_at'] === null ? 'نمونه‌ای ثبت نشده' : ((int) $panel['reachable'] === 1 ? 'در دسترس' : 'آزمون ناموفق') ?></td>
-                                    <td><bdi><?= $escape($when($panel['checked_at'])) ?></bdi></td>
-                                    <td><bdi><?= $escape($when($panel['successful_at'])) ?></bdi></td>
-                                    <td><?= (int) $panel['delivery_waiting'] ?></td>
-                                    <td><?= (int) $panel['renewals'] ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                    <p class="muted">نتیجه بر اساس آخرین اجرای پایش شبکه است. وضعیت تحویل سفارش را از صف عملیات پیگیری کنید.</p>
-                <?php endif; ?>
-            </div>
+            <?php if ($error): ?>
+                <p class="fx-activity__empty" role="alert">دادهٔ پایش در دسترس نیست. وضعیت اتصال پایگاه داده را بررسی کنید.</p>
+            <?php elseif ($panels === []): ?>
+                <p class="fx-activity__empty" role="status">هنوز موقعیتی ثبت نشده است.</p>
+            <?php else: ?>
+                <dl class="fx-health-totals">
+                    <?php foreach ($networkLabels as $state => $label): ?>
+                        <div><dt><span class="fx-ops-badge" data-result="<?= $state ?>"><?= $label ?></span></dt><dd><?= $num($checks[$state]) ?></dd></div>
+                    <?php endforeach; ?>
+                </dl>
+                <div class="fx-health-grid">
+                    <?php foreach ($panels as $panel): ?>
+                        <article class="fx-health-panel">
+                            <header>
+                                <div><h2><?= $escape($panel['name_panel']) ?></h2><span><bdi><?= $escape($panel['type']) ?></bdi> · <?= $panel['status'] === 'active' ? 'فروش فعال' : 'فروش غیرفعال' ?></span></div>
+                                <span class="fx-ops-badge" data-result="<?= $panel['network_state'] ?>"><?= $networkLabels[$panel['network_state']] ?></span>
+                            </header>
+                            <dl>
+                                <div><dt>آخرین آزمون</dt><dd><bdi><?= $escape($when($panel['checked_at'])) ?></bdi></dd></div>
+                                <div><dt>آخرین اتصال موفق</dt><dd><bdi><?= $escape($when($panel['successful_at'])) ?></bdi></dd></div>
+                                <div><dt>سفارش باز</dt><dd><?= $num($panel['delivery_waiting']) ?></dd></div>
+                                <div><dt>صف تمدید</dt><dd><?= $num($panel['renewals']) ?></dd></div>
+                            </dl>
+                            <a class="btn btn-outline btn-sm" href="subscriptions.php?panel=<?= rawurlencode($panel['name_panel']) ?>">اشتراک‌های این موقعیت <?= Icons::icon('chevron-left') ?></a>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </div>
     </main>
 </section>

@@ -91,8 +91,6 @@ final class ServiceMonitor
         if (!is_array($check_send)) {
             $check_send = [];
         }
-        $invoice['notice_days'] ??= $data['invoice']['notice_days'] ?? null;
-        $invoice['notice_gb'] ??= $data['invoice']['notice_gb'] ?? null;
         $data['invoice'] = $invoice;
         $this->applyMaintenancePolicy($data, $invoice, $check_send, $volumeCycle, $timeCycle);
     }
@@ -187,7 +185,7 @@ final class ServiceMonitor
     private function checkVolumeThreshold($invoice, $user, $userData, $username, $userDone = false, $reportDone = false, $cycle = 0)
     {
         $remainingVolume = $userData['data_limit'] - $userData['used_traffic'];
-        $volumeWarningThreshold = (int) ($invoice['notice_gb'] ?? $this->setting['volumewarn']) * 1024 ** 3;
+        $volumeWarningThreshold = (int) $this->setting['volumewarn'] * 1024 ** 3;
         $isVolumeWarning = $remainingVolume <= $volumeWarningThreshold && $remainingVolume > 0 && in_array($userData['status'], ['active', 'Unknown']);
 
         if ($isVolumeWarning) {
@@ -351,7 +349,7 @@ final class ServiceMonitor
         }
         $timeRemaining = $userData['expire'] - time();
         $daysRemaining = intval($timeRemaining / self::SECONDS_PER_DAY);
-        $warningThreshold = (int) ($invoice['notice_days'] ?? $this->setting['daywarn']) * self::SECONDS_PER_DAY;
+        $warningThreshold = (int) $this->setting['daywarn'] * self::SECONDS_PER_DAY;
 
         $isTimeWarning = $timeRemaining <= $warningThreshold && $timeRemaining > 0;
 

@@ -639,8 +639,6 @@ function rx_table_migrations_verify_ready(array $dbInfo, ?array &$diagnostics = 
         ['setting', 'user_rich_sections'],
         ['invoice', 'invalidated_at'],
         ['invoice', 'inboundid'],
-        ['invoice', 'notice_days'],
-        ['invoice', 'notice_gb'],
         ['service_other', 'recheck_after'],
         ['admin_login_attempt', 'client_key'],
         ['admin_login_attempt', 'window_started'],

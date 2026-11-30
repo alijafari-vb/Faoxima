@@ -42,6 +42,7 @@ if (!$signatureValid) {
 }
 
 $data = json_decode($rawBody, true);
+\Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'payment', 'system', legacy: $connect);
 if (!is_array($data)) {
     \Faoxima\Payments\Gateways\Tronado\Callbacks::tronado_log_event('TRONADO_BAD_BODY', 'Callback body was not valid JSON', [
         'remote_ip' => $_SERVER['REMOTE_ADDR'] ?? 'unknown',

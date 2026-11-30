@@ -63,7 +63,6 @@ final class MiniApp
     {
         return [
             'user_info'              => \Faoxima\Api\Handlers\UserInfoHandler::class,
-            'operation_tracking'    => \Faoxima\Api\Handlers\OperationTrackingHandler::class,
             'invoices'               => \Faoxima\Api\Handlers\InvoicesHandler::class,
             'service'                => \Faoxima\Api\Handlers\ServiceHandler::class,
             'countries'              => \Faoxima\Api\Handlers\CountriesHandler::class,
@@ -104,7 +103,6 @@ final class MiniApp
             'notification_save'      => ['class' => \Faoxima\Api\Handlers\NotificationHandler::class, 'mode' => 'save'],
             'notification_delete'    => ['class' => \Faoxima\Api\Handlers\NotificationHandler::class, 'mode' => 'delete'],
             'notification_dismiss'   => ['class' => \Faoxima\Api\Handlers\NotificationHandler::class, 'mode' => 'dismiss'],
-            'service_preferences'    => \Faoxima\Api\Handlers\SubscriptionPreferencesHandler::class,
             'service_configs'        => \Faoxima\Api\Handlers\ServiceConfigsHandler::class,
             'pending_payments'       => \Faoxima\Api\Handlers\PendingPaymentsHandler::class,
             'transactions'           => \Faoxima\Api\Handlers\TransactionHistoryHandler::class,

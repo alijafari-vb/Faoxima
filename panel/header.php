@@ -481,6 +481,7 @@ if (isset($pdo) && $pdo instanceof PDO) {
             <div class="nav-group__panel">
                 <ul class="sidebar-menu">
                     <?php if ($__hdr_can_manage_subscriptions): ?>
+                        <li><a href="activity.php"><span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon('clock', 'svg-icon') ?></span><span>سوابق فعالیت‌ها</span></a></li>
                         <li><a href="service_health.php"><span class="menu-symbol"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('chart-bar', 'svg-icon'); ?></span><span>سلامت موقعیت‌ها</span></a></li>
                         <li><a href="subscriptions.php"><span class="menu-symbol"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('list', 'svg-icon'); ?></span><span>اشتراک‌ها</span></a></li>
                     <?php endif; ?>

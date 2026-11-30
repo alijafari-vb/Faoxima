@@ -24,6 +24,7 @@ require_once 'config.php';
 require_once 'botapi.php';
 require_once 'panels.php';
 require_once 'function.php';
+\Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'provider', 'system', legacy: $connect);
 
 $rawWebhookBody = file_get_contents("php://input");
 $decodedBody = json_decode($rawWebhookBody, true);

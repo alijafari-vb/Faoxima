@@ -47,12 +47,27 @@ final class ActivityHistory
 
     public const ACTORS = ['user' => 'کاربر', 'admin' => 'مدیر', 'system' => 'خودکار', 'unknown' => 'نامشخص'];
     public const CHANNELS = ['telegram' => 'بات', 'miniapp' => 'مینی‌اپ', 'web' => 'پنل وب', 'management' => 'API مدیریت',
-        'cron' => 'کار زمان‌بندی‌شده', 'database' => 'ثبت پایگاه داده', 'legacy' => 'سابقهٔ پیشین'];
+        'cron' => 'کار زمان‌بندی‌شده', 'payment' => 'وب‌هوک پرداخت', 'provider' => 'وب‌هوک پنل',
+        'database' => 'ثبت پایگاه داده', 'legacy' => 'سابقهٔ پیشین'];
     public const SORTS = ['newest' => 'جدیدترین', 'oldest' => 'قدیمی‌ترین', 'amount_high' => 'بیشترین مبلغ', 'amount_low' => 'کمترین مبلغ'];
+    public const SOURCES = [
+        'invoice' => 'سفارش اشتراک', 'user' => 'حساب کاربر', 'service_other' => 'عملیات اشتراک',
+        'wallet_ledger' => 'دفتر کیف پول', 'Payment_report' => 'پرداخت', 'checkout_order' => 'تسویهٔ سفارش',
+        'payment_fulfillment' => 'اجرای پرداخت', 'renewal_operation' => 'اجرای تمدید', 'queued_renewal' => 'رزرو تمدید',
+        'cancel_service' => 'درخواست بازگشت وجه', 'support_message' => 'پشتیبانی', 'Requestagent' => 'درخواست نمایندگی',
+        'Discount' => 'هدیه', 'DiscountSell' => 'تخفیف', 'Giftcodeconsumed' => 'مصرف کد', 'admin' => 'مدیریت دسترسی',
+        'test_account_user_override' => 'سهمیهٔ تست', 'user_card_block' => 'محدودیت کارت', 'affiliate_referral_claims' => 'معرفی کاربر',
+    ];
+    public const PHASES = ['i' => 'ایجاد', 'u' => 'تغییر یا اقدام', 'd' => 'حذف', 'b' => 'ورود سابقهٔ پیشین'];
+    public const EXACT_FILTERS = [
+        'activity_by' => 'شناسهٔ انجام‌دهنده', 'activity_user' => 'شناسهٔ تلگرام کاربر',
+        'activity_order' => 'شماره سفارش اشتراک', 'activity_from' => 'از تاریخ', 'activity_to' => 'تا تاریخ',
+    ];
     public const OUTCOMES = [
         'success' => ['تکمیل‌شده', ['done', 'active', 'verified', 'paid', 'applied', 'completed', 'approved', 'accept', 'accepted', 'refunded']],
-        'waiting' => ['در جریان', ['unpaid', 'pending', 'processing', 'waiting', 'applying', 'awaiting_choice', 'review', 'manual_review', 'retry', 'uncertain', 'send_on_hold', 'on_hold']],
+        'waiting' => ['در جریان', ['unpaid', 'pending', 'processing', 'waiting', 'applying', 'awaiting_choice', 'send_on_hold', 'on_hold']],
         'failed' => ['ناموفق یا لغوشده', ['failed', 'reject', 'rejected', 'cancelled', 'canceled', 'cancel', 'reversed', 'expired']],
+        'review' => ['نیازمند بررسی', ['review', 'manual_review', 'retry', 'uncertain']],
     ];
 
     public static function kinds(): array
@@ -62,11 +77,50 @@ final class ActivityHistory
 
     public static function page(PDO $pdo, string $userId, string $invoiceId, array $input): array
     {
+        return self::query($pdo, $userId, $invoiceId, $input, false);
+    }
+
+    public static function directory(PDO $pdo, array $input): array
+    {
+        return self::query($pdo, '', '', $input, true);
+    }
+
+    private static function query(PDO $pdo, string $userId, string $invoiceId, array $input, bool $directory): array
+    {
         $filters = self::filters($input);
-        $result = ['items' => [], 'total' => 0, 'page' => 1, 'pages' => 1, 'filters' => $filters, 'available' => true];
-        $parts = $invoiceId === '' ? ['(user_id = ? OR related_user_id = ?)'] : [];
-        $args = $invoiceId === '' ? [$userId, $userId] : [];
-        foreach (['activity_kind' => 'kind', 'activity_actor' => 'actor_kind', 'activity_channel' => 'channel'] as $key => $field) {
+        if (!$directory) {
+            unset($filters['activity_user']);
+        }
+        if ($invoiceId !== '') {
+            unset($filters['activity_order']);
+        }
+        $rawSearch = $input['activity_q'] ?? '';
+        $invalidSearch = !is_string($rawSearch) || (trim($rawSearch) !== '' && !isset($filters['activity_q']));
+        $invalidFilters = [];
+        foreach (array_diff_key(self::EXACT_FILTERS, $filters) as $key => $label) {
+            if (($key === 'activity_user' && !$directory) || ($key === 'activity_order' && $invoiceId !== '')) {
+                continue;
+            }
+            $value = $input[$key] ?? '';
+            if (!is_string($value) || trim($value) !== '') {
+                $invalidFilters[$key] = $label;
+            }
+        }
+        $result = [
+            'items' => [], 'total' => 0, 'page' => 1, 'pages' => 1, 'filters' => $filters,
+            'available' => true, 'invalid_search' => $invalidSearch, 'invalid_filters' => $invalidFilters,
+        ];
+        if ($invalidSearch || $invalidFilters !== [] || (!$directory && $userId === '' && $invoiceId === '')) {
+            return $result;
+        }
+        $parts = $directory || $invoiceId !== '' ? [] : ['(user_id = ? OR related_user_id = ?)'];
+        $args = $parts === [] ? [] : [$userId, $userId];
+        if ($directory && isset($filters['activity_user'])) {
+            $parts[] = '(user_id = ? OR related_user_id = ?)';
+            array_push($args, $filters['activity_user'], $filters['activity_user']);
+        }
+        foreach (['activity_kind' => 'kind', 'activity_actor' => 'actor_kind', 'activity_channel' => 'channel',
+            'activity_source' => 'source_table', 'activity_phase' => 'phase'] as $key => $field) {
             if (isset($filters[$key])) {
                 $parts[] = "$field = ?";
                 $args[] = $filters[$key];
@@ -94,7 +148,7 @@ final class ActivityHistory
             }
         }
         $requestedPage = is_scalar($input['activity_page'] ?? null) ? max(1, min(1000000, (int) $input['activity_page'])) : 1;
-        $perPage = 25;
+        $perPage = $directory ? 25 : 5;
         $order = match ($filters['activity_sort'] ?? 'newest') {
             'oldest' => 'occurred_at IS NULL, occurred_at ASC, id ASC',
             'amount_high' => 'amount IS NULL, amount DESC, occurred_at DESC, id DESC',
@@ -105,6 +159,10 @@ final class ActivityHistory
             $contextReady = $pdo->query("SHOW COLUMNS FROM fx_activity LIKE 'subject_checked'")->fetchColumn() !== false;
             $orderRef = $invoiceId !== '' ? $invoiceId : ($filters['activity_order'] ?? '');
             $trustedOld = "source_table NOT IN ('checkout_order', 'wallet_ledger')";
+            $resolved = "CASE WHEN $trustedOld THEN invoice_id END";
+            if ($contextReady) {
+                $resolved = "CASE WHEN subject_checked = 1 THEN subject_invoice ELSE $resolved END";
+            }
             if ($orderRef !== '') {
                 $oldScope = "invoice_id = ? AND BINARY invoice_id = ? AND $trustedOld";
                 $parts[] = $contextReady
@@ -112,17 +170,16 @@ final class ActivityHistory
                     : "($oldScope)";
                 array_push($args, ...array_fill(0, $contextReady ? 4 : 2, $orderRef));
             }
-            $where = implode(' AND ', $parts);
+            if (isset($filters['activity_q'])) {
+                self::applySearch($parts, $args, $filters['activity_q'], $resolved, $contextReady);
+            }
+            $where = $parts === [] ? '1=1' : implode(' AND ', $parts);
             $count = $pdo->prepare("SELECT COUNT(*) FROM fx_activity WHERE $where");
             $count->execute($args);
             $result['total'] = (int) $count->fetchColumn();
             $result['pages'] = max(1, (int) ceil($result['total'] / $perPage));
             $result['page'] = min($requestedPage, $result['pages']);
             $offset = ($result['page'] - 1) * $perPage;
-            $resolved = "CASE WHEN $trustedOld THEN invoice_id END";
-            if ($contextReady) {
-                $resolved = "CASE WHEN subject_checked = 1 THEN subject_invoice ELSE $resolved END";
-            }
             $query = $pdo->prepare("SELECT *, ($resolved) AS resolved_order FROM fx_activity WHERE $where ORDER BY $order LIMIT $perPage OFFSET $offset");
             $query->execute($args);
             $result['items'] = $query->fetchAll(PDO::FETCH_ASSOC);
@@ -141,11 +198,37 @@ final class ActivityHistory
         return $result;
     }
 
+    private static function applySearch(array &$parts, array &$args, string $term, string $resolved, bool $contextReady): void
+    {
+        $matches = ['user_id = ?', 'related_user_id = ?', 'actor_id = ?', 'source_id = ?', "BINARY ($resolved) = ?",
+            "LOCATE(?, CASE WHEN JSON_VALID(details) THEN CONCAT_WS(' ',
+                JSON_UNQUOTE(JSON_EXTRACT(details, '$.username')), JSON_UNQUOTE(JSON_EXTRACT(details, '$.panel')),
+                JSON_UNQUOTE(JSON_EXTRACT(details, '$.plan')), JSON_UNQUOTE(JSON_EXTRACT(details, '$.tracking'))) END) > 0"];
+        array_push($args, ...array_fill(0, count($matches), $term));
+        if (($eventId = ServiceSearch::numericId($term)) !== null) {
+            $matches[] = 'id = CAST(? AS UNSIGNED)';
+            $args[] = $eventId;
+        }
+        if ($contextReady) {
+            $matches[] = "LOCATE(?, CASE WHEN JSON_VALID(subject_context) THEN CONCAT_WS(' ',
+                JSON_UNQUOTE(JSON_EXTRACT(subject_context, '$.username')), JSON_UNQUOTE(JSON_EXTRACT(subject_context, '$.panel')),
+                JSON_UNQUOTE(JSON_EXTRACT(subject_context, '$.panel_user_id'))) END) > 0";
+            $args[] = $term;
+        }
+        $kinds = array_keys(array_filter(self::kinds(), static fn (string $label): bool => mb_stripos($label, $term) !== false));
+        if ($kinds !== []) {
+            $matches[] = 'kind IN (' . implode(', ', array_fill(0, count($kinds), '?')) . ')';
+            array_push($args, ...$kinds);
+        }
+        $parts[] = '(' . implode(' OR ', $matches) . ')';
+    }
+
     public static function archive(PDO $pdo, string $invoiceId): ?array
     {
         try {
-            $query = $pdo->prepare('SELECT user_id, invoice_id, details FROM fx_activity WHERE invoice_id = ? AND source_table = ? ORDER BY id DESC LIMIT 1');
-            $query->execute([$invoiceId, 'invoice']);
+            $query = $pdo->prepare('SELECT user_id, invoice_id, details FROM fx_activity
+                WHERE invoice_id = ? AND BINARY invoice_id = ? AND source_table = ? ORDER BY id DESC LIMIT 1');
+            $query->execute([$invoiceId, $invoiceId, 'invoice']);
             return $query->fetch(PDO::FETCH_ASSOC) ?: null;
         } catch (PDOException $error) {
             if (($error->errorInfo[0] ?? '') !== '42S02') {
@@ -202,6 +285,15 @@ final class ActivityHistory
         if (is_string($input['activity_by'] ?? null) && ($actor = ServiceSearch::numericId($input['activity_by'])) !== null) {
             $result['activity_by'] = $actor;
         }
+        if (is_string($input['activity_user'] ?? null) && ($user = ServiceSearch::numericId($input['activity_user'])) !== null) {
+            $result['activity_user'] = $user;
+        }
+        if (is_string($input['activity_q'] ?? null)) {
+            $term = ServiceSearch::asciiDigits(trim($input['activity_q']));
+            if (strlen($term) <= 400 && preg_match('/\A[\p{L}\p{N}\p{M} @._‌-]{1,100}\z/u', $term) === 1) {
+                $result['activity_q'] = $term;
+            }
+        }
         if (is_string($input['activity_order'] ?? null)) {
             $order = trim($input['activity_order']);
             if (preg_match('/^[A-Za-z0-9_-]{1,200}$/D', $order)) {
@@ -211,6 +303,7 @@ final class ActivityHistory
         foreach ([
             'activity_kind' => self::kinds(), 'activity_group' => self::GROUPS, 'activity_actor' => self::ACTORS,
             'activity_channel' => self::CHANNELS, 'activity_state' => self::OUTCOMES, 'activity_sort' => self::SORTS,
+            'activity_source' => self::SOURCES, 'activity_phase' => self::PHASES,
         ] as $key => $choices) {
             if (is_string($input[$key] ?? null) && isset($choices[$input[$key]])) {
                 $result[$key] = $input[$key];

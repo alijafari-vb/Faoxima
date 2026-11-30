@@ -18,7 +18,11 @@ final class ServiceRequestHelpers
             $whereParams[':operation_type'] = strtoupper($id[1]) === 'M' ? 'change_location' : 'transfertouser';
         } else {
             $svcLike = '%' . $term . '%';
-            $whereSql .= ' AND (id_user LIKE :l1 OR username LIKE :l2)';
+            $operationId = preg_match('/^[1-9][0-9]{0,9}$/D', $term) === 1;
+            $whereSql .= ' AND (id_user LIKE :l1 OR username LIKE :l2' . ($operationId ? ' OR id = :plain_id' : '') . ')';
+            if ($operationId) {
+                $whereParams[':plain_id'] = $term;
+            }
             $whereParams[':l1'] = $svcLike;
             $whereParams[':l2'] = $svcLike;
         }

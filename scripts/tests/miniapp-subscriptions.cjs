@@ -12,6 +12,7 @@ const subscription = { username: name, id_invoice: 'my-order', panel_user_id: '1
     Status: 'active', days_remaining: 4, remaining_bytes: 524288000, expires_at: 2000000000, has_queued_renewal: true };
 const expired = { ...subscription, username: 'expired-fixture', id_invoice: 'expired-order', Status: 'end_of_time', days_remaining: 0 };
 const foreign = { ...subscription, username: 'somebody-else', id_invoice: 'other-order' };
+const transferUser = 73421;
 const calls = [];
 const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
@@ -20,6 +21,7 @@ const server = createServer(async (request, response) => {
         response.end(`<!doctype html><html lang="fa" dir="rtl"><meta name="viewport" content="width=device-width,initial-scale=1">
             <link rel="stylesheet" href="/css/app.css"><div class="app-shell"><main id="view"></main></div><div id="toast-host"></div>
             <script type="module">import {start} from '/v1.3.5/router.js';
+            window.Telegram = { WebApp: { initDataUnsafe: { user: { id: ${transferUser} } } } };
             sessionStorage.setItem('faoxima.token', location.search.includes('admin') ? 'admin' : 'buyer'); start();</script>`);
         return;
     }
@@ -40,14 +42,19 @@ const server = createServer(async (request, response) => {
             payload = { items: [], total: 0, page: 1 };
         } else if (action === 'wallet_transfer_quote') {
             payload = { min_amount: 1000, recipient_username: '@fixture-recipient' };
-        } else if (action === 'operation_tracking') {
-            payload = { reference: data.reference, kind: 'relocation', state: 'review', label: 'در انتظار بررسی', amount: 5000 };
+        } else if (action === 'wallet_transfer_confirm') {
+            if (calls.filter(call => call.action === action).length === 1) {
+                response.writeHead(503, { 'Content-Type': 'application/json' });
+                response.end(JSON.stringify({ status: false, msg: 'نتیجهٔ آزمایشی نامشخص' }));
+                return;
+            }
+            payload = { operation_id: data.operation_id, new_balance: 2000 };
         } else if (action === 'ticket_departments') {
             payload = { items: [{ id: 1, name: 'پشتیبانی' }] };
         } else if (action === 'service') {
             payload = { ...subscription, display_username: name, status: 'active', product_name: 'Stored plan',
                 panel_type: 'rebecca', total_traffic_gb: 1, remaining_traffic_gb: 0.5, order_id: 'my-order',
-                ambiguous_username: true };
+                ambiguous_username: true, warning_days: 3, warning_gb: 2 };
         } else if (action === 'service_simple_action' && data.action === 'toggle_status') {
             payload = { kind: 'done', message: 'اشتراک غیرفعال شد', status: data.desired_status };
         } else if (action === 'pending_payments') {
@@ -115,6 +122,7 @@ const server = createServer(async (request, response) => {
         await recent.click();
         await page.locator('#service-body').getByText('شناسهٔ اشتراک').waitFor();
         await page.locator('#service-body').getByText('دلخواه (10گ - 30ر)', { exact: false }).waitFor();
+        assert.doesNotMatch(await page.locator('#service-body').innerText(), /یادآوری/);
         assert.ok(calls.some(call => call.action === 'service' && call.data.order_id === 'my-order'));
 
         await page.goto(`${origin}/#/services`);
@@ -179,6 +187,8 @@ const server = createServer(async (request, response) => {
 
         await page.goto(`${origin}/#/account`);
         const paymentLink = page.getByRole('link', { name: /نیازمند بررسی پشتیبانی/ });
+        await paymentLink.waitFor();
+        assert.equal(await page.locator('a[href="#/tracking"]').count(), 0);
         await paymentLink.click();
         await page.getByRole('heading', { name: 'نیازمند بررسی' }).waitFor();
         assert.match(await page.locator('#view').innerText(), /tracking-order/);
@@ -199,6 +209,7 @@ const server = createServer(async (request, response) => {
         await page.goto(`${origin}/#/buy`);
         const offer = page.locator('[data-id="offer"]');
         await offer.waitFor();
+        assert.doesNotMatch(await page.locator('#view').innerText(), /مقایسه/);
         assert.equal(await page.locator('#panel-list').count(), 0);
         assert.match(await page.locator('.buy-step-count').innerText(), /از\s+۴/);
         assert.equal(await offer.locator('.plan-title').innerText(), '۲۰ گیگ، ۶۰ روز');
@@ -225,11 +236,18 @@ const server = createServer(async (request, response) => {
         await page.locator('#transfer-submit').click();
         await page.getByText('@fixture-recipient').waitFor();
         assert.ok(calls.some(call => call.action === 'wallet_transfer_quote' && call.data.recipient_id === '123456789'));
-        await page.goto(`${origin}/#/tracking`);
-        await page.locator('#tracking-reference').fill('FXM-۱۲۳');
-        await page.getByRole('button', { name: 'بررسی وضعیت' }).click();
-        await page.getByText('در انتظار بررسی', {exact: false}).waitFor();
-        assert.ok(calls.some(call => call.action === 'operation_tracking' && call.data.reference === 'FXM-123'));
+        await page.locator('#confirm-submit').click();
+        await page.getByText(/نتیجهٔ انتقال هنوز تأیید نشده است/).waitFor();
+        await page.reload();
+        const retry = page.getByRole('button', { name: 'بررسی و تلاش مجدد' });
+        await page.getByText(/کد مرجع برای پشتیبانی/).waitFor();
+        await retry.click();
+        await page.getByRole('heading', { name: 'موجودی با موفقیت منتقل شد' }).waitFor();
+        const transfers = calls.filter(call => call.action === 'wallet_transfer_confirm');
+        assert.equal(transfers.length, 2);
+        assert.ok(transfers[0].data.operation_id.length >= 8);
+        assert.deepEqual(transfers[0].data, transfers[1].data);
+        assert.equal(await page.evaluate(id => localStorage.getItem(`faoxima.wallet-transfer.${id}`), transferUser), null);
         await page.goto(`${origin}/#/tickets/new/my-order`);
         await page.getByText('my-order', {exact: true}).waitFor();
         assert.equal(await page.locator('#tk-subj').inputValue(), 'مشکل در اشتراک');
@@ -243,12 +261,12 @@ const server = createServer(async (request, response) => {
         const request = page.waitForRequest(req => req.url().includes('actions=transactions'));
         await page.evaluate(() => { location.hash = '#/history'; });
         await request;
-        await page.evaluate(() => { location.hash = '#/missing'; });
+        await page.evaluate(() => { location.hash = '#/tracking'; });
         await page.getByRole('heading', {name: 'صفحه پیدا نشد'}).waitFor();
         await page.waitForResponse(res => res.url().includes('actions=transactions'));
         await page.getByRole('heading', {name: 'صفحه پیدا نشد'}).waitFor();
         assert.equal(await page.getByRole('heading', {name: 'خطا در بارگذاری صفحه'}).count(), 0);
-        console.log('Mobile cards (320–430px), exact-order details and notes, private POST, admin scope, exact-order refund retry, exact status intent, payment recovery, single-panel checkout and delivery labels passed.');
+        console.log('Mobile subscriptions, exact-order actions, retired customer controls, payment recovery, transfer retry after reload, and checkout passed.');
     } finally {
         await browser.close();
         await new Promise(resolve => server.close(resolve));

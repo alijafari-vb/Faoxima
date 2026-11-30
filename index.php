@@ -71,14 +71,14 @@ try {
     require_once 'keyboard.php';
     require_once 'vendor/autoload.php';
     require_once 'panels.php';
-    \Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'telegram', 'user', (string) ($from_id ?: ''));
+    \Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'telegram', 'user', (string) ($from_id ?: ''), $connect);
     if (\Faoxima\Telegram\Runtime\Webhook::run() !== true) {
         return;
     }
 
     if (in_array($from_id, $admin_ids)) {
         $GLOBALS['rx_admin_scope'] = true;
-        \Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'telegram', 'admin', (string) $from_id);
+        \Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'telegram', 'admin', (string) $from_id, $connect);
         require_once 'admin.php';
     }
 

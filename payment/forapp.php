@@ -24,6 +24,7 @@ if (!is_string($raw) || $raw === '') {
     \Faoxima\Payments\Receipts\ForappCallbacks::forapp_respond(400, ['ok' => false, 'error' => 'empty_body']);
 }
 
+\Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'payment', 'system', legacy: $connect);
 [$code, $body] = \Faoxima\Payments\Receipts\DepositMatching::ingest($pdo, \Faoxima\Payments\Receipts\DepositMatching::header('X-API-Key'), \Faoxima\Payments\Receipts\DepositMatching::header('Idempotency-Key'), $raw);
 
 if ($code === 200 && isset($body['id']) && is_numeric($body['id'])) {

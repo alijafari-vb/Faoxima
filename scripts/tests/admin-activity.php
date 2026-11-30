@@ -135,6 +135,25 @@ check($history('42', '', ['activity_from' => '2026-11-25', 'activity_to' => '202
     'Date ranges use Tehran local time with an inclusive final day.');
 $jalali = gregorian_to_jalali(2026, 11, 25, '/');
 check($history('42', '', ['activity_from' => $jalali, 'activity_to' => $jalali])['total'] === 1, 'Jalali and Gregorian filters are equivalent.');
+$first = $history('42');
+$second = $history('42', '', ['activity_page' => 2]);
+check(count($first['items']) === 5 && count($second['items']) === 5
+    && array_intersect(array_column($first['items'], 'id'), array_column($second['items'], 'id')) === [],
+    'The embedded activity pages contain five distinctly ordered events at a time.');
+check(count($history('99', 'AbC')['items']) === 5, 'The embedded subscription timeline also stays at five events.');
+$filtered = ActivityHistory::directory($pdo, ['activity_user' => '۹۹', 'activity_order' => 'AbC', 'activity_kind' => 'transfer']);
+check($filtered['total'] === 1 && $filtered['items'][0]['related_user_id'] === '42', 'The directory can combine user and order filters.');
+check(ActivityHistory::directory($pdo, ['activity_q' => 'vpn-user'])['total'] >= 1, 'Search finds a historically captured subscription name.');
+$eventId = $filtered['items'][0]['id'];
+check(in_array($eventId, array_column(ActivityHistory::directory($pdo, ['activity_q' => (string) $eventId])['items'], 'id'), true),
+    'The event identifier in the expanded details is searchable.');
+check(ActivityHistory::directory($pdo, ['activity_q' => 'https://example.test/private'])['invalid_search'], 'Private URLs are rejected as search terms.');
+$invalid = ActivityHistory::directory($pdo, ['activity_user' => 'user-name', 'activity_from' => '1405/19/01']);
+check($invalid['total'] === 0 && array_keys($invalid['invalid_filters']) === ['activity_user', 'activity_from'],
+    'Invalid scope and date filters cannot fall back to an unfiltered directory.');
+check(ActivityHistory::directory($pdo, ['activity_phase' => 'b', 'activity_source' => 'invoice'])['total'] === 1,
+    'Imported baselines can be filtered independently by source and phase.');
+check(ActivityHistory::page($pdo, '', '', [])['total'] === 0, 'An empty embedded scope cannot return the global directory.');
 ActivitySchema::stop($pdo);
 $count = $history('42')['total'];
 $pdo->exec("UPDATE user SET Balance = 1800 WHERE id = '42'");

@@ -1,10 +1,11 @@
 <?php
 
+use Faoxima\Admin\Activity\ActivityHistory;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\Pagination;
 
 $showActivityValue = static fn (mixed $value): string => $value === null || $value === '' ? 'ثبت نشده' : $escapeActivity($value);
-$source = $activitySources[$entry['source_table']] ?? 'ثبت عملیات';
+$source = ActivityHistory::SOURCES[$entry['source_table']] ?? 'ثبت عملیات';
 $subjectLabel = $subscription !== null ? 'اشتراک هنگام اقدام' : 'حساب کاربر';
 ?>
 <details class="fx-activity__details">
@@ -45,6 +46,8 @@ $subjectLabel = $subscription !== null ? 'اشتراک هنگام اقدام' : 
         <section class="fx-activity__record-section" aria-label="ثبت و نتیجهٔ اقدام">
             <h3>ثبت و نتیجهٔ اقدام</h3>
             <dl>
+                <div><dt>شناسهٔ رویداد</dt><dd><bdi><?= $escapeActivity($entry['id']) ?></bdi></dd></div>
+                <div><dt>مرحلهٔ ثبت</dt><dd><?= $escapeActivity(ActivityHistory::PHASES[$entry['phase']] ?? 'ثبت‌شده') ?></dd></div>
                 <div><dt>زمان ثبت</dt><dd><bdi><?= $escapeActivity($activityTime) ?></bdi></dd></div>
                 <div><dt>انجام‌دهنده</dt><dd><?= $escapeActivity($actor) ?><?php if (!empty($entry['actor_id'])): ?> <bdi><?= $escapeActivity($entry['actor_id']) ?></bdi><?php endif; ?></dd></div>
                 <div><dt>مسیر ثبت</dt><dd><?= $escapeActivity($channel) ?></dd></div>

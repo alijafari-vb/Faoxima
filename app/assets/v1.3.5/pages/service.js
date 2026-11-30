@@ -952,20 +952,6 @@ function renderBody($body, info, username, reload) {
         </section>
         `)}
 
-        ${info.order_id && !isManual && !isStock && Object.hasOwn(info, 'warning_days') ? `
-            <details class="sd-panel">
-                <summary>یادآوری تمدید و حجم</summary>
-                <form id="sd-warning-form">
-                    <p class="muted">فیلد خالی یعنی پیش‌فرض فروشگاه. عدد صفر همان یادآوری را خاموش می‌کند.</p>
-                    <label for="sd-warning-days">روز مانده</label>
-                    <input id="sd-warning-days" inputmode="numeric" maxlength="3" value="${escapeHtml(info.warning_days ?? '')}">
-                    <label for="sd-warning-gb">گیگابایت مانده</label>
-                    <input id="sd-warning-gb" inputmode="numeric" maxlength="5" value="${escapeHtml(info.warning_gb ?? '')}">
-                    <button type="submit" class="btn btn-outline">ذخیرهٔ یادآوری</button>
-                    <span aria-live="polite" class="muted" id="sd-warning-result"></span>
-                </form>
-            </details>
-        ` : ''}
         <section class="sd-panel sd-details" aria-label="اطلاعات اتصال">
             <h2 class="sd-section-title">اطلاعات اتصال</h2>
             <div class="kv">
@@ -1033,29 +1019,6 @@ function renderBody($body, info, username, reload) {
 
         <div id="action-panel-host"></div>
     `;
-    const warningForm = $body.querySelector('#sd-warning-form');
-    warningForm?.addEventListener('submit', async event => {
-        event.preventDefault();
-        const button = warningForm.querySelector('button');
-        const result = warningForm.querySelector('#sd-warning-result');
-        if (button.disabled) return;
-        button.disabled = true;
-        result.textContent = 'در حال ذخیره…';
-        try {
-            const response = await call('service_preferences', { method: 'POST', body: {
-                username, order_id: info.order_id,
-                warning_days: warningForm.querySelector('#sd-warning-days').value.trim(),
-                warning_gb: warningForm.querySelector('#sd-warning-gb').value.trim(),
-            } });
-            result.textContent = response?.obj?.message || 'ذخیره شد.';
-        } catch (error) {
-            result.textContent = error.message || 'ذخیره انجام نشد.';
-        } finally {
-            button.disabled = false;
-        }
-    });
-
-
     const $cfgHost = $body.querySelector('#service-config-host');
     const outputs = Array.isArray(info.service_output) ? info.service_output : [];
     if (outputs.length === 0) {

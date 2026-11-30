@@ -5,20 +5,18 @@ use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\Pagination;
 use Faoxima\Core\Support\Formatting;
 
-$activity = ActivityHistory::page($pdo, $activityUser, $activityInvoice, $_GET);
+$activityDirectory = $activityDirectory ?? false;
+$activity = $activityDirectory ? ActivityHistory::directory($pdo, $_GET) : ActivityHistory::page($pdo, $activityUser, $activityInvoice, $_GET);
 $activityFilters = $activity['filters'];
 $escapeActivity = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$activityUrl = static fn (array $extras = []): string => $activityPath . '?' . http_build_query($activityScope + $extras, '', '&', PHP_QUERY_RFC3986) . '#activity-history';
+$activityUrl = static function (array $extras = []) use ($activityPath, $activityScope): string {
+    $query = http_build_query($activityScope + $extras, '', '&', PHP_QUERY_RFC3986);
+    return $activityPath . ($query === '' ? '' : '?' . $query) . '#activity-history';
+};
 $activityKinds = ActivityHistory::kinds();
-$activitySources = [
-    'invoice' => 'سفارش اشتراک', 'user' => 'حساب کاربر', 'service_other' => 'عملیات اشتراک',
-    'wallet_ledger' => 'دفتر کیف پول', 'Payment_report' => 'پرداخت', 'checkout_order' => 'تسویهٔ سفارش',
-    'payment_fulfillment' => 'اجرای پرداخت', 'renewal_operation' => 'اجرای تمدید', 'queued_renewal' => 'رزرو تمدید',
-    'cancel_service' => 'درخواست بازگشت وجه', 'support_message' => 'پشتیبانی', 'Requestagent' => 'درخواست نمایندگی',
-    'Discount' => 'هدیه', 'DiscountSell' => 'تخفیف', 'Giftcodeconsumed' => 'مصرف کد', 'admin' => 'مدیریت دسترسی',
-];
 $activityStates = [
-    'done' => 'انجام‌شده', 'active' => 'فعال', 'Active' => 'فعال', 'block' => 'مسدود',
+    'done' => 'انجام‌شده', 'waiting' => 'در انتظار', 'retry' => 'در انتظار تلاش دوباره',
+    'uncertain' => 'نتیجه نامشخص', 'cancel' => 'لغوشده', 'reversed' => 'برگشت داده شد', 'active' => 'فعال', 'Active' => 'فعال', 'block' => 'مسدود',
     'verified' => 'تأییدشده', 'processing' => 'در حال انجام', 'pending' => 'در انتظار', 'unpaid' => 'پرداخت‌نشده',
     'paid' => 'پرداخت‌شده', 'accept' => 'پذیرفته‌شده', 'accepted' => 'پذیرفته‌شده', 'approved' => 'تأییدشده', 'applied' => 'اعمال‌شده',
     'completed' => 'تکمیل‌شده', 'reject' => 'ردشده', 'rejected' => 'ردشده', 'failed' => 'ناموفق', 'cancelled' => 'لغوشده',
@@ -52,83 +50,149 @@ $activityValue = static function (string $key, mixed $value) use ($activityState
     if (in_array($key, ['before_expiry', 'after_expiry', 'trigger_at'], true) && is_numeric($value)) {
         return (int) $value === 0 ? 'نامحدود' : jdate('Y/m/d H:i', (int) $value);
     }
+    if (in_array($key, ['balance', 'Balance', 'wallet_amount', 'external_amount'], true) && is_numeric($value)) {
+        return Pagination::fx_persian_num(number_format((int) $value)) . ' تومان';
+    }
+    if (($key === 'register' || $key === 'expire') && is_numeric($value) && (int) $value >= 1000000000) {
+        return jdate('Y/m/d H:i', (int) $value);
+    }
+    if (is_bool($value)) {
+        return $value ? 'بله' : 'خیر';
+    }
     if ($key === 'agent') {
         return ['f' => 'مشتری', 'n' => 'نماینده', 'n2' => 'نمایندهٔ پیشرفته'][(string) $value] ?? (string) $value;
     }
     return ($key === 'Status' || $key === 'User_Status' ? ($activityStates[strtolower((string) $value)] ?? null) : null) ?? (string) $value;
 };
 $activityChoices = [
-    ['activity_kind', 'نوع اقدام', $activityKinds, 'همهٔ اقدام‌ها'],
-    ['activity_group', 'دسته', array_map(static fn (array $entry): string => $entry[0], ActivityHistory::GROUPS), 'همهٔ دسته‌ها'],
-    ['activity_actor', 'انجام‌دهنده', ActivityHistory::ACTORS, 'همه'],
-    ['activity_channel', 'مسیر ثبت', ActivityHistory::CHANNELS, 'همهٔ مسیرها'],
-    ['activity_state', 'نتیجه', array_map(static fn (array $entry): string => $entry[0], ActivityHistory::OUTCOMES), 'همهٔ وضعیت‌ها'],
-    ['activity_sort', 'ترتیب', ActivityHistory::SORTS, null],
+    'activity_kind' => ['نوع اقدام', $activityKinds],
+    'activity_group' => ['دسته', array_map(static fn (array $entry): string => $entry[0], ActivityHistory::GROUPS)],
+    'activity_actor' => ['انجام‌دهنده', ActivityHistory::ACTORS],
+    'activity_channel' => ['مسیر ثبت', ActivityHistory::CHANNELS],
+    'activity_state' => ['نتیجه', array_map(static fn (array $entry): string => $entry[0], ActivityHistory::OUTCOMES)],
+    'activity_source' => ['منبع ثبت', ActivityHistory::SOURCES],
+    'activity_phase' => ['مرحله', ActivityHistory::PHASES],
 ];
+$advancedFilters = array_diff_key($activityFilters, array_flip(['activity_q', 'activity_sort']));
+$directoryScope = $activityDirectory ? array_intersect_key($advancedFilters, array_flip(['activity_user', 'activity_order'])) : [];
+$filterInput = static function (string $key) use ($activityFilters, $activity, $escapeActivity): string {
+    $raw = $_GET[$key] ?? '';
+    return $escapeActivity(isset($activity['invalid_filters'][$key]) && is_string($raw)
+        ? mb_substr($raw, 0, 200)
+        : ($activityFilters[$key] ?? ''));
+};
+$directoryFilters = $activityFilters;
+if ($activityInvoice !== '') {
+    $directoryFilters['activity_order'] = $activityInvoice;
+} elseif ($activityUser !== '') {
+    $directoryFilters['activity_user'] = $activityUser;
+}
+$directoryUrl = 'activity.php?' . http_build_query($directoryFilters, '', '&', PHP_QUERY_RFC3986) . '#activity-history';
+$activityTitle = $activityDirectory ? 'فهرست رویدادها' : ($activityInvoice === '' ? 'سوابق فعالیت کاربر' : 'سوابق فعالیت اشتراک');
+$groupIcons = ['subscription' => 'package', 'finance' => 'coins', 'account' => 'user', '' => 'clock'];
+$kindGroups = [];
+foreach (ActivityHistory::GROUPS as $key => [, $kinds]) {
+    $kindGroups += array_fill_keys(array_keys($kinds), $key);
+}
 ?>
 <section class="fx-activity subscription-surface" id="activity-history" aria-labelledby="activity-heading">
-    <div class="subscription-section-head fx-activity__head">
-        <h2 id="activity-heading"><?= Icons::icon('clock') ?> <?= $activityInvoice === '' ? 'سوابق فعالیت کاربر' : 'سوابق این اشتراک' ?></h2>
-        <?php if ($activity['available']): ?><span class="fx-activity__count"><?= Pagination::fx_persian_num(number_format($activity['total'])) ?> رویداد</span><?php endif; ?>
-    </div>
+    <header class="fx-activity__head">
+        <div class="fx-activity__heading">
+            <span class="fx-activity__symbol"><?= Icons::icon('clock') ?></span>
+            <div>
+                <h2 id="activity-heading"><?= $activityTitle ?></h2>
+                <?php if ($activity['available'] && !$activity['invalid_search'] && $activity['invalid_filters'] === []): ?>
+                    <p>نمایش <?= Pagination::fx_persian_num(count($activity['items'])) ?> از <?= Pagination::fx_persian_num(number_format($activity['total'])) ?> رویداد</p>
+                <?php endif; ?>
+            </div>
+        </div>
+        <?php if (!$activityDirectory): ?>
+            <a class="btn btn-outline" href="<?= $escapeActivity($directoryUrl) ?>"><?= Icons::icon('list') ?> فهرست و جست‌وجو</a>
+        <?php endif; ?>
+    </header>
     <?php if (!$activity['available']): ?>
         <p class="fx-activity__empty" role="status">دریافت سوابق فعلاً امکان‌پذیر نیست.</p>
     <?php else: ?>
-        <details class="fx-activity__filter-panel">
-        <summary><?= Icons::icon('filter') ?> فیلتر و ترتیب
-            <?php if ($activityFilters !== []): ?><span class="fx-activity__count">· فعال</span><?php endif; ?>
-        </summary>
-        <form class="fx-activity__filters" method="get" action="<?= $escapeActivity($activityPath) ?>#activity-history">
+        <form class="fx-activity__form" method="get" action="<?= $escapeActivity($activityPath) ?>#activity-history" role="search" aria-label="جست‌وجوی سوابق فعالیت">
             <?php foreach ($activityScope as $key => $value): ?>
                 <input type="hidden" name="<?= $escapeActivity($key) ?>" value="<?= $escapeActivity($value) ?>">
             <?php endforeach; ?>
-            <?php foreach ($activityChoices as [$key, $label, $choices, $all]): ?>
-                <label<?= $key === 'activity_kind' ? ' class="fx-activity__type"' : '' ?>><span id="label-<?= $escapeActivity($key) ?>"><?= $escapeActivity($label) ?></span>
-                    <select name="<?= $escapeActivity($key) ?>" aria-labelledby="label-<?= $escapeActivity($key) ?>" data-native-select>
-                        <?php if ($all !== null): ?><option value=""><?= $escapeActivity($all) ?></option><?php endif; ?>
-                        <?php if ($key === 'activity_kind'): ?>
-                            <?php foreach (ActivityHistory::GROUPS as [$groupName, $types]): ?>
-                                <optgroup label="<?= $escapeActivity($groupName) ?>">
-                                    <?php foreach ($types as $value => $text): ?><option value="<?= $escapeActivity($value) ?>" <?= ($activityFilters[$key] ?? '') === $value ? 'selected' : '' ?>><?= $escapeActivity($text) ?></option><?php endforeach; ?>
-                                </optgroup>
-                            <?php endforeach; ?>
-                        <?php else: ?>
-                            <?php foreach ($choices as $value => $text): ?><option value="<?= $escapeActivity($value) ?>" <?= ($activityFilters[$key] ?? '') === $value ? 'selected' : '' ?>><?= $escapeActivity($text) ?></option><?php endforeach; ?>
-                        <?php endif; ?>
+            <div class="fx-activity__toolbar">
+                <label class="fx-activity__search">
+                    <span>جست‌وجو در سوابق</span>
+                    <span><?= Icons::icon('search') ?><input type="search" name="activity_q" maxlength="100" dir="auto"
+                        placeholder="شناسه، نام اشتراک یا نوع اقدام" value="<?= $escapeActivity($activityFilters['activity_q'] ?? '') ?>"></span>
+                </label>
+                <label><span>ترتیب</span>
+                    <select name="activity_sort" data-native-select>
+                        <?php foreach (ActivityHistory::SORTS as $key => $label): ?>
+                            <option value="<?= $key ?>" <?= ($activityFilters['activity_sort'] ?? 'newest') === $key ? 'selected' : '' ?>><?= $label ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </label>
-            <?php endforeach; ?>
-            <label><span>شناسهٔ انجام‌دهنده</span><input name="activity_by" inputmode="numeric" maxlength="20" value="<?= $escapeActivity($activityFilters['activity_by'] ?? '') ?>" dir="ltr"></label>
-            <?php if ($activityInvoice === ''): ?>
-                <label><span>شماره سفارش</span><input name="activity_order" maxlength="200" value="<?= $escapeActivity($activityFilters['activity_order'] ?? '') ?>" dir="ltr"></label>
-            <?php endif; ?>
-            <?php foreach (['activity_from' => 'از تاریخ', 'activity_to' => 'تا تاریخ'] as $key => $label): ?>
-                <?php $enteredDate = isset($activityFilters[$key]) ? jdate('Y/m/d', strtotime($activityFilters[$key] . ' 12:00:00 Asia/Tehran')) : ''; ?>
-                <label><span><?= $label ?></span><input name="<?= $key ?>" type="text" maxlength="10" placeholder="۱۴۰۵/۰۹/۰۱" value="<?= $escapeActivity($enteredDate) ?>" dir="ltr"></label>
-            <?php endforeach; ?>
-            <div class="fx-activity__filter-buttons">
-                <button class="btn btn-primary" type="submit"><?= Icons::icon('filter') ?> اعمال فیلتر</button>
-                <?php if ($activityFilters !== []): ?><a class="btn btn-outline" href="<?= $escapeActivity($activityUrl()) ?>">پاک‌کردن فیلترها</a><?php endif; ?>
+                <button class="btn btn-primary" type="submit"><?= Icons::icon('search') ?> جست‌وجو</button>
             </div>
+            <details class="fx-activity__filter-panel" <?= $activity['invalid_filters'] === [] ? '' : 'open' ?>>
+                <summary><?= Icons::icon('filter') ?> فیلترهای بیشتر
+                    <?php if ($advancedFilters !== []): ?><span class="fx-activity__count"><?= Pagination::fx_persian_num(count($advancedFilters)) ?> فعال</span><?php endif; ?>
+                </summary>
+                <div class="fx-activity__filters">
+                    <?php foreach ($activityChoices as $key => [$label, $choices]): ?>
+                        <label><span><?= $label ?></span><select name="<?= $key ?>" data-native-select>
+                            <option value="">همه</option>
+                            <?php foreach ($choices as $value => $text): ?>
+                                <option value="<?= $escapeActivity($value) ?>" <?= ($activityFilters[$key] ?? '') === $value ? 'selected' : '' ?>><?= $escapeActivity($text) ?></option>
+                            <?php endforeach; ?>
+                        </select></label>
+                    <?php endforeach; ?>
+                    <label><span>شناسهٔ انجام‌دهنده</span><input name="activity_by" inputmode="numeric" maxlength="20" value="<?= $filterInput('activity_by') ?>" dir="ltr"></label>
+                    <?php if ($activityDirectory): ?>
+                        <label><span>شناسهٔ تلگرام کاربر</span><input name="activity_user" inputmode="numeric" maxlength="20" value="<?= $filterInput('activity_user') ?>" dir="ltr"></label>
+                    <?php endif; ?>
+                    <?php if ($activityInvoice === ''): ?>
+                        <label><span>شماره سفارش اشتراک</span><input name="activity_order" maxlength="200" value="<?= $filterInput('activity_order') ?>" dir="ltr"></label>
+                    <?php endif; ?>
+                    <?php foreach (['activity_from' => 'از تاریخ', 'activity_to' => 'تا تاریخ'] as $key => $label): ?>
+                        <?php $day = isset($activityFilters[$key]) ? jdate('Y/m/d', strtotime($activityFilters[$key] . ' 12:00:00 Asia/Tehran')) : ''; ?>
+                        <label><span><?= $label ?></span><input name="<?= $key ?>" maxlength="10" placeholder="۱۴۰۵/۰۹/۰۱" value="<?= $day === '' ? $filterInput($key) : $escapeActivity($day) ?>" dir="ltr"></label>
+                    <?php endforeach; ?>
+                    <div class="fx-activity__filter-buttons">
+                        <button class="btn btn-primary" type="submit">اعمال فیلترها</button>
+                        <a class="btn btn-outline" href="<?= $escapeActivity($activityUrl()) ?>">پاک‌کردن فیلترها</a>
+                    </div>
+                </div>
+            </details>
+            <?php if ($directoryScope !== []): ?>
+                <ul class="fx-activity__scope" aria-label="محدودهٔ فهرست">
+                    <?php foreach ($directoryScope as $key => $value): ?>
+                        <li><?= $key === 'activity_user' ? 'کاربر' : 'شمارهٔ سفارش اشتراک' ?> <bdi><?= $escapeActivity($value) ?></bdi></li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
         </form>
-        </details>
-        <?php if ($activity['items'] === []): ?>
-            <p class="fx-activity__empty" role="status"><?= $activityFilters === [] ? 'هنوز سابقه‌ای ثبت نشده است.' : 'رویدادی با این فیلترها پیدا نشد.' ?></p>
+        <?php if ($activity['invalid_search']): ?>
+            <p class="fx-activity__empty" role="status">برای جست‌وجو از نام، شناسه یا شمارهٔ سفارش استفاده کنید.</p>
+        <?php elseif ($activity['invalid_filters'] !== []): ?>
+            <p class="fx-activity__empty" role="status">مقدار فیلترهای «<?= $escapeActivity(implode('، ', $activity['invalid_filters'])) ?>» را اصلاح کنید.</p>
+        <?php elseif ($activity['items'] === []): ?>
+            <p class="fx-activity__empty" role="status"><?= $activityFilters === [] ? 'هنوز رویدادی ثبت نشده است.' : 'رویدادی مطابق جست‌وجو یا فیلترهای انتخاب‌شده پیدا نشد.' ?></p>
         <?php else: ?>
-            <div class="fx-activity__list">
+            <ol class="fx-activity__list">
                 <?php foreach ($activity['items'] as $entry):
                     $actor = ActivityHistory::ACTORS[$entry['actor_kind']] ?? 'نامشخص';
                     $channel = ActivityHistory::CHANNELS[$entry['channel']] ?? 'نامشخص';
                     $details = json_decode((string) $entry['details'], true);
                     $details = is_array($details) ? $details : [];
+                    $before = is_array($details['before'] ?? null) ? $details['before'] : [];
+                    $after = is_array($details['after'] ?? null) ? $details['after'] : [];
                     $changes = [];
-                    foreach (is_array($details['before'] ?? null) ? $details['before'] : [] as $field => $before) {
-                        $after = $details['after'][$field] ?? null;
-                        if ($before !== $after) {
-                            $changes[$field] = [$before, $after];
+                    foreach (array_keys(array_intersect_key($before + $after, $activityFieldLabels)) as $field) {
+                        $old = $before[$field] ?? null;
+                        $new = $after[$field] ?? null;
+                        if ($old !== $new && ($old === null || is_scalar($old)) && ($new === null || is_scalar($new))) {
+                            $changes[$field] = [$old, $new];
                         }
                     }
-                    unset($details['before'], $details['after']);
                     $details = array_filter(array_intersect_key($details, $activityFieldLabels), static fn ($value): bool => is_scalar($value) && $value !== '');
                     $subscription = $entry['subscription'] ?? null;
                     if ($subscription !== null) {
@@ -138,46 +202,52 @@ $activityChoices = [
                         unset($details['username'], $details['panel']);
                     }
                     $activityTime = $entry['occurred_at'] === null ? 'زمان نامشخص' : jdate('Y/m/d · H:i:s', (int) $entry['occurred_at']);
-                    $activityState = $activityStates[$entry['state'] ?? ''] ?? 'نامشخص';
+                    $activityState = $activityStates[strtolower((string) $entry['state'])] ?? ($entry['state'] ?: 'ثبت نشده');
                     $amount = $entry['amount'] === null ? null : (int) $entry['amount'];
                     $outcome = '';
                     foreach (ActivityHistory::OUTCOMES as $key => [, $states]) {
-                        if (in_array($entry['state'], $states, true)) {
+                        if (in_array(strtolower((string) $entry['state']), $states, true)) {
                             $outcome = $key;
                             break;
                         }
                     }
+                    $group = $kindGroups[$entry['kind']] ?? '';
                 ?>
-                <article class="fx-activity__event">
+                <li class="fx-activity__event" data-kind-group="<?= $escapeActivity($group) ?>">
                     <div class="fx-activity__event-main">
-                        <div class="fx-activity__title">
-                            <strong><?= $escapeActivity($activityKinds[$entry['kind']] ?? 'عملیات ثبت‌شده') ?></strong>
-                            <?php if ($entry['state'] !== null): ?><span class="fx-activity__state" data-result="<?= $escapeActivity($outcome) ?>"><?= $escapeActivity($activityState) ?></span><?php endif; ?>
-                        </div>
-                        <div class="fx-activity__meta">
-                            <span><?= $escapeActivity($actor) ?><?php if ($entry['actor_id'] !== null): ?> <bdi><?= $escapeActivity($entry['actor_id']) ?></bdi><?php endif; ?></span>
-                            <span><?= $escapeActivity($channel) ?></span>
-                            <?php if ($activityInvoice === '' && $subscription !== null): ?>
-                                <?php if (!empty($subscription['username'])): ?><span><bdi><?= $escapeActivity($subscription['username']) ?></bdi></span><?php endif; ?>
-                                <span>سفارش <bdi><?= $escapeActivity($entry['invoice_id']) ?></bdi></span>
-                            <?php endif; ?>
+                        <span class="fx-activity__event-icon"><?= Icons::icon($groupIcons[$group]) ?></span>
+                        <div>
+                            <div class="fx-activity__title">
+                                <strong><?= $escapeActivity($activityKinds[$entry['kind']] ?? 'عملیات ثبت‌شده') ?></strong>
+                                <?php if ($entry['state'] !== null): ?><span class="fx-activity__state" data-result="<?= $escapeActivity($outcome) ?>"><?= $escapeActivity($activityState) ?></span><?php endif; ?>
+                            </div>
+                            <div class="fx-activity__meta">
+                                <?php if ($activityDirectory && $entry['user_id'] !== ''): ?>
+                                    <a href="user.php?id=<?= rawurlencode($entry['user_id']) ?>#activity-history">کاربر <bdi><?= $escapeActivity($entry['user_id']) ?></bdi></a>
+                                <?php endif; ?>
+                                <span><?= $escapeActivity($actor) ?><?php if ($entry['actor_id'] !== null): ?> <bdi><?= $escapeActivity($entry['actor_id']) ?></bdi><?php endif; ?></span>
+                                <span><?= $escapeActivity($channel) ?></span>
+                                <?php if ($activityInvoice === '' && $subscription !== null): ?>
+                                    <a href="subscriptions.php?id=<?= rawurlencode($entry['invoice_id']) ?>#activity-history">اشتراک <bdi><?= $escapeActivity($subscription['username'] ?: $entry['invoice_id']) ?></bdi></a>
+                                <?php endif; ?>
+                            </div>
                         </div>
                     </div>
                     <div class="fx-activity__event-side">
                         <?php if ($entry['occurred_at'] !== null): ?><time datetime="<?= gmdate('c', (int) $entry['occurred_at']) ?>"><?= $escapeActivity($activityTime) ?></time>
                         <?php else: ?><span><?= $escapeActivity($activityTime) ?></span><?php endif; ?>
-                        <?php if ($amount !== null && $amount !== 0): ?><span class="fx-activity__amount"><bdi><?= Pagination::fx_persian_num(number_format($amount)) ?></bdi> تومان</span><?php endif; ?>
+                        <?php if ($amount !== null): ?><span class="fx-activity__amount"><bdi><?= Pagination::fx_persian_num(number_format($amount)) ?></bdi> تومان</span><?php endif; ?>
                     </div>
                     <?php require __DIR__ . '/event-details.php'; ?>
-                </article>
+                </li>
                 <?php endforeach; ?>
-            </div>
+            </ol>
         <?php endif; ?>
         <?php if ($activity['pages'] > 1): ?>
             <nav class="fx-activity__pagination" aria-label="صفحه‌بندی سوابق">
-                <?php if ($activity['page'] > 1): ?><a class="btn btn-outline" href="<?= $escapeActivity($activityUrl($activityFilters + ['activity_page' => $activity['page'] - 1])) ?>">قبلی</a><?php endif; ?>
+                <?php if ($activity['page'] > 1): ?><a class="btn btn-outline btn-sm" rel="prev" href="<?= $escapeActivity($activityUrl($activityFilters + ['activity_page' => $activity['page'] - 1])) ?>">صفحهٔ قبل</a><?php endif; ?>
                 <span>صفحهٔ <?= Pagination::fx_persian_num($activity['page']) ?> از <?= Pagination::fx_persian_num($activity['pages']) ?></span>
-                <?php if ($activity['page'] < $activity['pages']): ?><a class="btn btn-outline" href="<?= $escapeActivity($activityUrl($activityFilters + ['activity_page' => $activity['page'] + 1])) ?>">بعدی</a><?php endif; ?>
+                <?php if ($activity['page'] < $activity['pages']): ?><a class="btn btn-outline btn-sm" rel="next" href="<?= $escapeActivity($activityUrl($activityFilters + ['activity_page' => $activity['page'] + 1])) ?>">صفحهٔ بعد</a><?php endif; ?>
             </nav>
         <?php endif; ?>
     <?php endif; ?>

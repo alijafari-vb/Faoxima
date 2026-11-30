@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Faoxima\Admin\Security\LoginAttempts;
-use Faoxima\Orders\Tracking\Operations;
 use Faoxima\Services\Subscriptions\InvoiceDeletion;
 use Faoxima\Services\Subscriptions\RelocationPolicy;
 use Faoxima\Services\Subscriptions\TrafficTrend;
@@ -35,7 +34,6 @@ $ref = 'abababababababababababababababab';
 expect(Ledger::adjustByAdmin($pdo, '10', '99', 'debit', 125, 'Fixture', $ref), 'Adjustment was applied');
 expect(!Ledger::adjustByAdmin($pdo, '10', '99', 'debit', 125, 'Fixture', $ref), 'Retry must replay');
 expect((int) $pdo->query("SELECT Balance FROM user WHERE id = '10'")->fetchColumn() === 875, 'Replay must not mutate balance');
-expect(Operations::find($pdo, '10', $ref)['amount'] === 125, 'Owner can follow a wallet adjustment');
 $pdo->exec("CREATE TEMPORARY TABLE Payment_report (id INT PRIMARY KEY, id_user VARCHAR(40), id_order VARCHAR(64), price INT,
     payment_Status VARCHAR(30), direct_payment_done INT, id_invoice VARCHAR(200))");
 $pdo->exec("CREATE TEMPORARY TABLE payment_fulfillment (id_order VARCHAR(64), state VARCHAR(30))");
@@ -48,8 +46,6 @@ $pdo->exec("INSERT INTO invoice VALUES ('live', '10', 'paid-account', 'active', 
     ('abandoned', '10', 'abandoned-account', 'unpaid', 90, NULL, '{}'),
     ('foreign', '20', 'foreign-account', 'unpaid', 90, NULL, '{}')");
 $pdo->exec("INSERT INTO service_other VALUES (123, '10', 'paid-account', 'change_location', 'review', '{\"invoice_id\":\"live\"}', 90)");
-expect(Operations::find($pdo, '10', 'FXM-123')['state'] === 'review', 'Move can be tracked');
-expect(Operations::find($pdo, '20', 'FXM-123') === null && Operations::find($pdo, '20', $ref) === null, 'Tracking is owner-scoped');
 expect(InvoiceDeletion::selected($pdo, ['live', 'abandoned', 'foreign'], '10') === 1, 'Only the owner’s unfulfilled draft can be deleted');
 expect((int) $pdo->query("SELECT COUNT(*) FROM invoice")->fetchColumn() === 2, 'Live and foreign orders survive');
 
@@ -96,4 +92,4 @@ expect($second['estimated_at'] === $base + 64800, 'Forecast is based on usage ra
 $reset = TrafficTrend::sample(['used_traffic' => 5] + $data, ['traffic_sample' => $second], $base + 22000);
 expect($reset['estimated_at'] === null, 'A counter reset invalidates the forecast');
 
-echo "Invoice protection, atomic wallet, tracking, login, webhook receipt, relocation policy and usage forecast passed.\n";
+echo "Invoice protection, atomic wallet, login, webhook receipt, relocation policy and usage forecast passed.\n";

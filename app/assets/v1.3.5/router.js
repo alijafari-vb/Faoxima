@@ -1,9 +1,8 @@
-import { tracking } from './pages/tracking.js?v=1';
 import { home } from './pages/home.js?v=0.0.104';
 import { services as servicesPage } from './pages/services.js?v=0.0.58';
 
-import { buy as buyPage } from './pages/buy.js?v=compare-0.0.73';
-import { account as accountPage } from './pages/account.js?v=0.0.59';
+import { buy as buyPage } from './pages/buy.js?v=0.0.74';
+import { account as accountPage } from './pages/account.js?v=0.0.60';
 import { settings as settingsPage } from './pages/settings.js?v=0.0.53';
 import { recharge as rechargePage } from './pages/recharge.js?v=0.0.73';
 import { icon } from './icons.js?v=0.0.52';
@@ -300,7 +299,7 @@ async function historyPage(view) {
 let _transferModulePromise = null;
 function loadTransferPage() {
     if (_transferModulePromise) return _transferModulePromise;
-    _transferModulePromise = import('./pages/transfer.js?v=0.0.3');
+    _transferModulePromise = import('./pages/transfer.js?v=0.0.4');
     return _transferModulePromise;
 }
 async function transferPage(view) {
@@ -322,7 +321,6 @@ const routes = [
     { pattern: /^\/tickets\/([^/]+)\/?$/,       render: ticketDetailPage,  key: '/account' },
     { pattern: /^\/watch\/([^/]+)\/?$/,         render: watchResumePage,   key: '/account' },
     { pattern: /^\/history\/?$/,                render: historyPage,       key: '/account' },
-    { pattern: /^\/tracking\/?$/,               render: tracking,          key: '/account' },
     { pattern: /^\/transfer\/?$/,               render: transferPage,      key: '/account' },
 ];
 

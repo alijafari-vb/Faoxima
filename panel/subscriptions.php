@@ -218,7 +218,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
     <link rel="stylesheet" href="css/subscriptions.css?v=4">
-    <link rel="stylesheet" href="css/activity.css?v=2">
+    <link rel="stylesheet" href="css/activity.css?v=3">
     <script src="js/theme.js?v=dark62" defer></script>
     <script src="js/subscriptions.js?v=3" defer></script>
 </head>
@@ -260,10 +260,10 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
         </div>
         <?php if ($invoice !== null): ?>
             <nav class="fx-workspace-links" aria-label="بخش‌های اشتراک">
-                <a href="#activity-history"><?= Icons::icon('clock') ?> سوابق فعالیت</a>
                 <a href="#subscription-details"><?= Icons::icon('circle-info') ?> جزئیات اشتراک</a>
                 <?php if ($actions !== []): ?><a href="#subscription-operations"><?= Icons::icon('sliders') ?> عملیات اشتراک</a><?php endif; ?>
                 <?php if ($history['reservations'] !== []): ?><a href="#subscription-reservations"><?= Icons::icon('hourglass') ?> رزروها</a><?php endif; ?>
+                <a href="#activity-history"><?= Icons::icon('clock') ?> سوابق فعالیت</a>
             </nav>
         <?php endif; ?>
     <?php endif; ?>
@@ -275,6 +275,13 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <?php if ($id === ''): ?>
         <?php require __DIR__ . '/lib/subscriptions/list.php'; ?>
     <?php endif; ?>
+    <?php if ($invoice !== null): ?>
+        <div id="subscription-details" class="fx-workspace">
+            <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
+            <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
+            <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
+        </div>
+    <?php endif; ?>
     <?php if ($invoice !== null || $archived !== null):
         $activityUser = (string) ($invoice['id_user'] ?? $archived['user_id']);
         $activityInvoice = $id;
@@ -283,13 +290,6 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
         $activityCurrentPanelId = $panelId ?? null;
         require __DIR__ . '/lib/activity/timeline.php';
     endif; ?>
-    <?php if ($invoice !== null): ?>
-        <div id="subscription-details" class="fx-workspace">
-            <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
-            <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
-            <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
-        </div>
-    <?php endif; ?>
 </div>
 </section>
 </section>

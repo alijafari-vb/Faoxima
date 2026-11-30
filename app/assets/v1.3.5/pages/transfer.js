@@ -78,13 +78,12 @@ export async function transfer(view) {
             <p>${escapeHtml(fmtPrice(pendingAmount))} به ${escapeHtml($confirmRecipient.textContent || pendingRecipientId)} منتقل شد.</p>
             ${obj.new_balance !== undefined ? `<p>موجودی جدید کیف پول ${escapeHtml(fmtPrice(obj.new_balance))}</p>` : ''}
             <p>شمارهٔ پیگیری <bdi>${escapeHtml(obj.operation_id || pendingOperationId)}</bdi></p>
-            <a href="#/tracking" class="btn btn-outline">پیگیری عملیات</a>
             <button type="button" class="btn btn-ghost" id="transfer-again">انتقال جدید</button>
         </section>`;
         view.querySelector('#transfer-again').addEventListener('click', () => transfer(view));
     }
 
-    async function recover() {
+    function recover() {
         if (!recoveryKey) return;
         let item;
         try { item = JSON.parse(localStorage.getItem(recoveryKey)); } catch (_) { return; }
@@ -95,17 +94,7 @@ export async function transfer(view) {
         pendingOperationId = item.operation;
         showPending(item);
         $confirmCancel.disabled = true;
-        $confirmSubmit.disabled = true;
-        $feedback.textContent = 'در حال بررسی نتیجهٔ انتقال قبلی…';
-        try {
-            const res = await call('operation_tracking', { method: 'POST', body: { reference: item.operation }, timeoutMs: 10000 });
-            if (res?.obj?.kind === 'wallet' && res.obj.state === 'completed' && res.obj.direction === 'debit') {
-                showSuccess({ operation_id: item.operation });
-                return;
-            }
-        } catch (_) { /* Keep the exact confirmed intent available for safe replay. */ }
-        if (!view.isConnected) return;
-        $feedback.textContent = `نتیجه هنوز تأیید نشده است. همین درخواست را دوباره بررسی کنید. شمارهٔ پیگیری ${item.operation}`;
+        $feedback.textContent = `نتیجهٔ انتقال قبلی هنوز تأیید نشده است. برای ادامه همان درخواست را دوباره بفرستید. کد مرجع برای پشتیبانی ${item.operation}`;
         $confirmSubmit.disabled = false;
         $confirmSubmit.textContent = 'بررسی و تلاش مجدد';
     }

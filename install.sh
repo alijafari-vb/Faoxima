@@ -1297,8 +1297,6 @@ verify_tables_created() {
         "setting:banner_start_status"
         "invoice:invalidated_at"
         "invoice:inboundid"
-        "invoice:notice_days"
-        "invoice:notice_gb"
         "Payment_report:atlaspay_order_id"
         "Payment_report:source"
         "marzban_panel:xui_api_mode"

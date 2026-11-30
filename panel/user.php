@@ -49,7 +49,7 @@ unset($adminWebPage);
     <title>مدیریت کاربر <?php echo htmlspecialchars($user['username'], ENT_QUOTES, 'UTF-8'); ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
     <link rel="stylesheet" href="css/subscriptions.css?v=3">
-    <link rel="stylesheet" href="css/activity.css?v=2">
+    <link rel="stylesheet" href="css/activity.css?v=3">
 <script src="js/money-input.js?v=fx1" defer></script>
 <script src="js/theme.js?v=dark62" defer>
 
@@ -102,6 +102,11 @@ unset($adminWebPage);
                 $activityInvoice = '';
                 $activityPath = 'user.php';
                 $activityScope = ['id' => $activityUser];
+                foreach (['profile_sub_status', 'profile_sub_sort'] as $profileFilter) {
+                    if (is_string($_GET[$profileFilter] ?? null) && strlen($_GET[$profileFilter]) <= 40) {
+                        $activityScope[$profileFilter] = $_GET[$profileFilter];
+                    }
+                }
             ?>
                 <?php if (empty($user['activity_archive'])): ?>
                     <nav class="fx-workspace-links" aria-label="بخش‌های پروفایل">
