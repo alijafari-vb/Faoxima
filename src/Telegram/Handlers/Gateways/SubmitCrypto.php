@@ -17,7 +17,7 @@ final class SubmitCrypto
         $keyboard
     ) {
         $orderId = $dsm[1];
-                $reportStmt = $connect->prepare("SELECT id_order, payment_Status FROM Payment_report WHERE id_order = ? AND id_user = ? LIMIT 1");
+                $reportStmt = $connect->prepare("SELECT id_order, payment_Status, Payment_Method FROM Payment_report WHERE id_order = ? AND id_user = ? LIMIT 1");
                 $userIdStr = (string) $from_id;
                 $reportStmt->bind_param('ss', $orderId, $userIdStr);
                 $reportStmt->execute();
@@ -25,6 +25,15 @@ final class SubmitCrypto
                 $reportStmt->close();
                 if (!is_array($rowChk)) {
                     sendmessage($from_id, $datatextbot['dyn_wallet_invoice_not_found'] ?? "❌ فاکتور یافت نشد.", $keyboard, 'HTML');
+                    return;
+                }
+                if ($rowChk['Payment_Method'] === \Faoxima\Payments\Crypto\Bep20::METHOD) {
+                    $status = match ($rowChk['payment_Status']) {
+                        'paid' => 'واریز روی شبکه تأیید شد.',
+                        'Unpaid' => 'واریز قطعی هنوز پیدا نشده است. اگر پرداخت کرده‌اید منتظر بمانید و دوباره واریز نکنید.',
+                        default => 'فاکتور بسته شده است. اگر واریز کرده‌اید کد فاکتور را به پشتیبانی بدهید.',
+                    };
+                    sendmessage($from_id, $status . "\nکد فاکتور <code>" . htmlspecialchars($orderId, ENT_QUOTES, 'UTF-8') . '</code>', $keyboard, 'HTML');
                     return;
                 }
                 if (!in_array($rowChk['payment_Status'], ['Unpaid', 'AwaitingHash'], true)) {

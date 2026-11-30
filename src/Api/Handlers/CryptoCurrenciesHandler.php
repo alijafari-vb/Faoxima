@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Faoxima\Api\Handlers;
 
+use Faoxima\Payments\Crypto\ManualCrypto;
+use Faoxima\Payments\Crypto\Bep20;
+
 final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
 {
 
@@ -17,6 +20,9 @@ final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
     public function handle(): void
     {
         $this->requireMethod('GET');
+        if (!ManualCrypto::crypto_payment_enabled()) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'واریز مستقیم رمزارز غیرفعال است.');
+        }
 
         if (!method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_active_wallets') || !method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_supported_currencies')) {
             \Faoxima\Api\Runtime\Response::fail(503, 'crypto offline درگاه روی این سرور تنظیم نشده است');
@@ -30,11 +36,15 @@ final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
         $currencies = [];
         $hasAuto = false;
         $hasManual = false;
+        $hasChainWatch = false;
+        $pdo = \Faoxima\Api\Runtime\Db::pdo();
         foreach ($activeWallets as $w) {
             $code = strtoupper((string)($w['currency'] ?? ''));
             if ($code === '' || !isset($supported[$code])) continue;
-            $isManual = isset($manualSupported[$code]);
-            if ($isManual) { $hasManual = true; } else { $hasAuto = true; }
+            $chainWatch = $code === Bep20::CURRENCY && Bep20::enabled($pdo);
+            $isManual = !$chainWatch && isset($manualSupported[$code]);
+            $hasChainWatch = $hasChainWatch || $chainWatch;
+            if ($isManual) { $hasManual = true; } elseif (!$chainWatch) { $hasAuto = true; }
 
             $meta = self::CURRENCY_META[$code] ?? [
                 'icon_key' => 'coin',
@@ -52,27 +62,31 @@ final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'network'           => $supported[$code]['network'] ?? $meta['network'],
                 'wallet_address'    => (string)($w['wallet_address'] ?? ''),
                 'memo_required'     => (bool)$meta['memo'],
-                'verification_mode' => $isManual ? 'manual' : 'automated',
+                'verification_mode' => $chainWatch ? 'chain_watch' : ($isManual ? 'manual' : 'automated'),
                 'is_manual'         => $isManual,
                 'receipt_required'  => $isManual,
             ];
         }
 
-        $minRow = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_pay_setting') ? (int) \Faoxima\Payments\Crypto\ManualCrypto::crypto_pay_setting('cryptocheck_min_irt', '0') : 0;
-        $maxRow = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_pay_setting') ? (int) \Faoxima\Payments\Crypto\ManualCrypto::crypto_pay_setting('cryptocheck_max_irt', '0') : 0;
+        [$minimum, $maximum] = ManualCrypto::crypto_payment_limits();
 
         if ($hasAuto && $hasManual) {
             $hint = 'برای شبکه‌های خودکار فقط هش تراکنش کافی است. برای شبکه‌های دستی، بعد از هش باید عکس رسید نیز ارسال شود و تایید نهایی توسط ادمین انجام می‌شود.';
         } elseif ($hasManual) {
             $hint = 'این شبکه‌ها به‌صورت خودکار بررسی نمی‌شوند. بعد از هش باید عکس رسید تراکنش نیز ارسال شود و تایید نهایی توسط ادمین انجام می‌شود.';
-        } else {
+        } elseif ($hasAuto) {
             $hint = 'پس از پرداخت، فقط هش (Hash / TxID) تراکنش کافی است — نیازی به ارسال عکس نیست.';
+        } else {
+            $hint = $hasChainWatch ? '' : 'کیف پولی برای واریز مستقیم در دسترس نیست.';
+        }
+        if ($hasChainWatch) {
+            $hint = trim($hint . ' برای تتر روی BEP20، مبلغ دقیق را بفرستید. تأیید پس از قطعی‌شدن شبکه انجام می‌شود.');
         }
 
         \Faoxima\Api\Runtime\Response::ok([
             'currencies'           => $currencies,
-            'min_amount_toman'     => $minRow,
-            'max_amount_toman'     => $maxRow,
+            'min_amount_toman'     => $minimum,
+            'max_amount_toman'     => $maximum,
             'hint'                 => $hint,
         ]);
     }

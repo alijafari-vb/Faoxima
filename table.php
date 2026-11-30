@@ -3578,6 +3578,9 @@ try {
     rxSafeAddColumn($connect, "Payment_report", "crypto_check_count",     "INT NOT NULL DEFAULT 0");
     rxSafeAddColumn($connect, "Payment_report", "crypto_last_error",      "TEXT NULL");
     rxSafeAddColumn($connect, "Payment_report", "crypto_sender_address",  "VARCHAR(255) NULL");
+    if ($pdo instanceof PDO) {
+        \Faoxima\Payments\Crypto\Bep20::install($pdo);
+    }
     rxSafeAddColumn($connect, "Payment_report", "crypto_iranian_mode",    "TINYINT(1) NOT NULL DEFAULT 0");
     rxSafeAddColumn($connect, "Payment_report", "crypto_rate_irt",        "DECIMAL(20,4) NULL");
     rxSafeAddColumn($connect, "Payment_report", "tracking_code",           "VARCHAR(100) NULL");

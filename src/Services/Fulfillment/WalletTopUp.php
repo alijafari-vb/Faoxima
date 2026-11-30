@@ -24,7 +24,7 @@ final class WalletTopUp
         $__creditAmount = $__paidAmount + $__chargeBonus;
         $Balance_confrim = intval($Balance_id['Balance']) + $__creditAmount;
         $__pm = (string) ($Payment_report['Payment_Method'] ?? '');
-        if (stripos($__pm, 'crypto') !== false || stripos($__pm, 'arze digital') !== false || stripos($__pm, 'plisio') !== false || stripos($__pm, 'nowpayment') !== false || stripos($__pm, 'digitaltron') !== false) {
+        if ($__pm === \Faoxima\Payments\Crypto\Bep20::METHOD || stripos($__pm, 'crypto') !== false || stripos($__pm, 'arze digital') !== false || stripos($__pm, 'plisio') !== false || stripos($__pm, 'nowpayment') !== false || stripos($__pm, 'digitaltron') !== false) {
             $__wlCategory = 'topup_crypto';
         } elseif (stripos($__pm, 'cart to cart') !== false || stripos($__pm, 'carttocart') !== false) {
             $__wlCategory = 'topup_card';

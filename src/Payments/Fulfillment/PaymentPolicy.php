@@ -39,6 +39,9 @@ final class PaymentPolicy
             && (string) ($payment['tonpay_gateway_mode'] ?? '') === 'custom') {
             return $created > 0 && $created <= $now;
         }
+        if (($payment['Payment_Method'] ?? '') === \Faoxima\Payments\Crypto\Bep20::METHOD) {
+            return $created > 0 && $created <= $now;
+        }
         if ((string) ($payment['Payment_Method'] ?? '') === 'tetraminator' && defined('TETRAMINATOR_RECONCILE_SECONDS')) {
             $tetraminatorCreated = (int) ($payment['tetraminator_created_at'] ?? 0);
             if ($tetraminatorCreated <= 0) {

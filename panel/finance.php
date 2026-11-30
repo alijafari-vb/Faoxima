@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 
+use Faoxima\Admin\Web\Pages\DirectCryptoSettings;
 use Faoxima\Admin\Web\Pages\FinancePage;
 use Faoxima\Admin\Web\Pages\PanelSettings;
 use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\PanelAccess;
+use Faoxima\Payments\Crypto\ManualCrypto;
+use Faoxima\Payments\Crypto\Bep20;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 
 require_once dirname(__DIR__) . '/src/bootstrap.php';
@@ -27,6 +30,13 @@ unset($_SESSION[$flashKey]);
 
 $error = '';
 $cardError = '';
+$cryptoError = '';
+$cryptoWallets = [];
+$cryptoReady = false;
+$bep20Stream = null;
+$bep20Transfers = [];
+$bep20Review = ($_GET['transfers'] ?? null) === 'review';
+$bep20Page = isset($_GET['page']) && is_string($_GET['page']) && ctype_digit($_GET['page']) ? min(10000, max(1, (int) $_GET['page'])) : 1;
 $cards = [];
 $editing = null;
 $cardParam = $_GET['card'] ?? null;
@@ -63,9 +73,42 @@ if ($selected === 'cards') {
         http_response_code(503);
     }
 }
+if ($selected === 'crypto') {
+    try {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['review_bep20_transfer'])) {
+            DirectCryptoSettings::reviewTransfer($pdo, $_POST, $admin);
+            $_SESSION[$flashKey] = 'نتیجهٔ بررسی انتقال ثبت شد.';
+            header('Location: ' . $sectionUrl . '&transfers=review#bep20-monitor', true, 303);
+            exit;
+        }
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_crypto_wallet'])) {
+            DirectCryptoSettings::save($pdo, $_POST, $sessionKey, $admin);
+            $_SESSION[$flashKey] = 'تنظیمات کیف پول ذخیره شد.';
+            header('Location: ' . $sectionUrl, true, 303);
+            exit;
+        }
+    } catch (InvalidArgumentException $exception) {
+        $cryptoError = $exception->getMessage();
+        http_response_code(422);
+    } catch (Throwable $exception) {
+        error_log('[panel crypto wallet save] ' . $exception::class . ' ' . $exception->getCode());
+        $cryptoError = 'ذخیرهٔ کیف پول ممکن نشد.';
+        http_response_code(503);
+    }
+    try {
+        $cryptoWallets = DirectCryptoSettings::wallets($pdo);
+        $cryptoReady = ManualCrypto::crypto_active_wallets($pdo) !== [];
+        $bep20Stream = Bep20::stream($pdo, trim((string) ($cryptoWallets[Bep20::CURRENCY]['wallet_address'] ?? '')));
+        $bep20Transfers = Bep20::recentTransfers($pdo, $bep20Review, $bep20Page);
+    } catch (Throwable $exception) {
+        error_log('[panel crypto wallet list] ' . $exception::class . ' ' . $exception->getCode());
+        $cryptoError = 'خواندن کیف پول‌ها ممکن نشد.';
+        http_response_code(503);
+    }
+}
 require __DIR__ . '/lib/settings-submit.php';
 
-$navIcons = ['cards' => 'credit-card', 'payments' => 'wallet', 'limits' => 'sliders', 'keys' => 'key', 'extras' => 'circle-info'];
+$navIcons = ['cards' => 'credit-card', 'payments' => 'wallet', 'crypto' => 'wallet', 'limits' => 'sliders', 'keys' => 'key', 'extras' => 'circle-info'];
 $all = array_keys($section[3]);
 $fieldGroups = match ($selected) {
     'cards' => [
@@ -76,7 +119,11 @@ $fieldGroups = match ($selected) {
     'limits' => [['شارژ بر اساس گروه کاربر', array_slice($all, 0, 2), false], ['مبالغ هر درگاه', array_slice($all, 2), true]],
     default => [['', $all, false]],
 };
-$sheetNote = $selected === 'keys' ? 'فیلدهای خالی کلیدهای فعلی را حفظ می‌کنند.' : '';
+$sheetNote = match ($selected) {
+    'keys' => 'وضعیت فیلدها از داده‌های ذخیره‌شده می‌آید. فیلد خالی کلید فعلی را حفظ می‌کند. NowPayments در صورت خالی بودن کلید اصلی از کلید قدیمی استفاده می‌کند.',
+    'crypto' => 'حداکثرِ صفر یعنی سقف عمومی تعیین نشده است. محدودیت هر کیف پول هم در صدور فاکتور اعمال می‌شود.',
+    default => '',
+};
 $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
 <!doctype html>
@@ -110,7 +157,14 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
             <?php if ($selected === 'cards'): ?>
                 <?php require __DIR__ . '/lib/finance-cards.php'; ?>
             <?php endif; ?>
+            <?php if ($selected === 'crypto' && !$cryptoReady && ($values['digistatus'] ?? null) === 'ondigi'): ?>
+                <p class="aw-notice" role="status">نمایش روشن است. پس از افزودن یک کیف پول فعال، این روش به مشتریان نشان داده می‌شود.</p>
+            <?php endif; ?>
             <?php require __DIR__ . '/lib/settings-sheet.php'; ?>
+            <?php if ($selected === 'crypto'): ?>
+                <?php require __DIR__ . '/lib/finance-crypto.php'; ?>
+                <?php require __DIR__ . '/lib/finance-bep20.php'; ?>
+            <?php endif; ?>
         </div>
     </div>
 </div></main></div></body></html>

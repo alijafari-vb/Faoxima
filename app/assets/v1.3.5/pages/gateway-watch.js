@@ -285,6 +285,11 @@ export function startGatewayWatch(view, opts) {
                 return;
             }
             if (status === 'paid') {
+                if (obj.chain_watch && !obj.chain_delivery_done) {
+                    serviceBuilding = true;
+                    setSubtitle(finalizingMsg);
+                    return;
+                }
                 if (isRialit && meta && !meta.fulfillment_done) {
                     serviceBuilding = true;
                     setSubtitle(finalizingMsg);
@@ -354,6 +359,7 @@ export function startGatewayWatch(view, opts) {
                 return;
             }
             const isReady = (!isRialit || !linkMeta(obj) || !!linkMeta(obj).fulfillment_done)
+                && (!obj.chain_watch || obj.chain_delivery_done)
                 && (mode === 'recharge' || (mode === 'pending_action' ? obj.operation_status === 'applied' : !!obj.is_service_ready));
             if (status === 'paid' && isReady) {
                 cleanup();

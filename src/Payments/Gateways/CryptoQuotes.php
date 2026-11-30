@@ -4,34 +4,24 @@ namespace Faoxima\Payments\Gateways;
 
 final class CryptoQuotes
 {
-    public static function cryptoTonAddressHash(string $addr): ?string
+    private static function tonAccount(string $addr): ?string
     {
         $addr = trim($addr);
-        if ($addr === '') return null;
-
-
-        if (preg_match('/^-?\d+:([0-9a-fA-F]{64})$/', $addr, $m)) {
-            return strtolower($m[1]);
+        if (preg_match('/\A(0|-1):([0-9a-fA-F]{64})\z/', $addr, $matches)) {
+            return $matches[1] . ':' . strtolower($matches[2]);
         }
-
-
-        if (preg_match('~^[A-Za-z0-9_\-+/]{47,48}={0,2}$~', $addr)) {
-            $b64 = strtr($addr, '-_', '+/');
-            $pad = strlen($b64) % 4;
-            if ($pad > 0) $b64 .= str_repeat('=', 4 - $pad);
-            $bytes = @base64_decode($b64, true);
-            if ($bytes === false || strlen($bytes) !== 36) return null;
-
-
-            return strtolower(bin2hex(substr($bytes, 2, 32)));
+        if (!\Faoxima\Payments\Crypto\ManualCrypto::crypto_validate_address($addr, 'TON')) {
+            return null;
         }
-        return null;
+        $bytes = base64_decode(strtr($addr, '-_', '+/'), true);
+        $workchain = ord($bytes[1]) === 255 ? -1 : 0;
+        return $workchain . ':' . bin2hex(substr($bytes, 2, 32));
     }
 
     public static function cryptoAddressesMatchTon(string $a, string $b): bool
     {
-        $ha = self::cryptoTonAddressHash($a);
-        $hb = self::cryptoTonAddressHash($b);
+        $ha = self::tonAccount($a);
+        $hb = self::tonAccount($b);
         if ($ha === null || $hb === null) return false;
         return $ha === $hb;
     }
@@ -91,11 +81,14 @@ final class CryptoQuotes
 
 
         $event = \Faoxima\Payments\Crypto\ManualCrypto::crypto_http_get_json('https://tonapi.io/v2/events/' . urlencode($hash), $headers);
+        if (!empty($event['in_progress'])) {
+            return ['ok' => false, 'reason' => 'tx-not-found'];
+        }
         $eventActions = is_array($event) ? ($event['actions'] ?? []) : [];
         if (!is_array($eventActions)) $eventActions = [];
         $tonTxTsSec = is_array($event) ? (int) ($event['timestamp'] ?? $event['utime'] ?? 0) : 0;
 
-        $expectedHash = self::cryptoTonAddressHash($expectedTo);
+        $expectedHash = self::tonAccount($expectedTo);
         $diagDests = [];
 
 
@@ -103,7 +96,7 @@ final class CryptoQuotes
             $foundDestMatch = false;
             $observedAtMatch = null;
             foreach ($eventActions as $a) {
-                if (!is_array($a)) continue;
+                if (!is_array($a) || ($a['status'] ?? '') !== 'ok') continue;
                 $type = (string) ($a['type'] ?? '');
                 if ($type !== 'TonTransfer') continue;
                 $tt = $a['TonTransfer'] ?? $a['ton_transfer'] ?? null;
@@ -111,7 +104,7 @@ final class CryptoQuotes
                 $rcpt = self::cryptoTonExtractDest($tt['recipient'] ?? null);
                 if ($rcpt === '') continue;
                 $diagDests[] = $rcpt;
-                $rcptHash = self::cryptoTonAddressHash($rcpt);
+                $rcptHash = self::tonAccount($rcpt);
                 if ($rcptHash === null || $expectedHash === null || $rcptHash !== $expectedHash) continue;
                 $foundDestMatch = true;
                 $valueNano = (float) ($tt['amount'] ?? 0);
@@ -143,8 +136,8 @@ final class CryptoQuotes
             if ($tonTxTsSec === 0) {
                 $tonTxTsSec = (int) ($tx['utime'] ?? $tx['timestamp'] ?? 0);
             }
-            if (!empty($tx['error'])) {
-                return ['ok' => false, 'reason' => 'tx-not-found', 'detail' => $tx];
+            if (($tx['success'] ?? false) !== true || ($tx['aborted'] ?? true) !== false) {
+                return ['ok' => false, 'reason' => 'tx-not-found'];
             }
 
             $candidates = [];
@@ -159,10 +152,13 @@ final class CryptoQuotes
                 }
             }
             foreach ($candidates as $msg) {
+                if (!empty($msg['bounced'])) {
+                    continue;
+                }
                 $dest = self::cryptoTonExtractDest($msg['destination'] ?? null);
                 if ($dest === '') continue;
                 $diagDests[] = $dest;
-                $destHash = self::cryptoTonAddressHash($dest);
+                $destHash = self::tonAccount($dest);
                 if ($destHash === null || $expectedHash === null || $destHash !== $expectedHash) continue;
                 $foundDestMatch = true;
                 $valueNano = (float) ($msg['value'] ?? 0);
@@ -188,18 +184,18 @@ final class CryptoQuotes
 
         $foundDestMatch = false;
         $observedAtMatch = null;
-        $expectedJettonHash = self::cryptoTonAddressHash($jettonMaster);
+        $expectedJettonHash = self::tonAccount($jettonMaster);
         foreach ($eventActions as $a) {
-            if (!is_array($a)) continue;
+            if (!is_array($a) || ($a['status'] ?? '') !== 'ok') continue;
             if (($a['type'] ?? '') !== 'JettonTransfer') continue;
             $jt = $a['JettonTransfer'] ?? $a['jetton_transfer'] ?? null;
             if (!is_array($jt)) continue;
             $jettonAddr = self::cryptoTonExtractDest($jt['jetton']['address'] ?? ($jt['jetton'] ?? null));
-            $jettonAddrHash = self::cryptoTonAddressHash($jettonAddr);
+            $jettonAddrHash = self::tonAccount($jettonAddr);
             if ($jettonAddrHash === null || $expectedJettonHash === null || $jettonAddrHash !== $expectedJettonHash) continue;
             $recipient = self::cryptoTonExtractDest($jt['recipient'] ?? null);
             $diagDests[] = $recipient;
-            $rcptHash = self::cryptoTonAddressHash($recipient);
+            $rcptHash = self::tonAccount($recipient);
             if ($rcptHash === null || $expectedHash === null || $rcptHash !== $expectedHash) continue;
             $foundDestMatch = true;
             $decimals = (int) ($jt['jetton']['decimals'] ?? 6);
@@ -243,13 +239,9 @@ final class CryptoQuotes
         $usdtTrc20 = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
         $usdtJettonMaster = 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
 
-        $expectedMemo = '';
-        if (in_array($currency, ['TON', 'USDT_TON'], true)) {
-            $wallet = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_active_wallet') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_active_wallet($currency) : null;
-            if (is_array($wallet)) {
-                $expectedMemo = trim((string) ($wallet['wallet_memo'] ?? ''));
-            }
-        }
+        $expectedMemo = in_array($currency, ['TON', 'USDT_TON'], true)
+            ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_recipient_memo($currency, $expectedTo)
+            : '';
 
         switch ($currency) {
             case 'TRX':        $verify = \Faoxima\Payments\Crypto\ManualCrypto::crypto_check_tron_tx($hash, $expectedTo, $expectedAmount, null, false); break;

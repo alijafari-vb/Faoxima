@@ -2,6 +2,7 @@
 
 namespace Faoxima\Telegram\Keyboard;
 
+use Faoxima\Payments\Crypto\ManualCrypto;
 /**
  * Handler stage. Inherited by value: $_rx_pay_styles, $datatextbot, $from_id, $pdo, $users.
  * Inherited or exported by reference: $step_payment, $stmt.
@@ -62,14 +63,14 @@ final class PaymentMethods
             \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => $datatextbot['textnowpayment'] ?: '💵 پرداخت ارزی (Plisio)', 'callback_data' => "plisio"], 'plisio', $_rx_pay_styles)
             ];
             }
-            if($payment_status_nowpayment == "1"){
+            if ($payment_status_nowpayment === '1' && \Faoxima\Payments\Gateways\Nowpayments\Client::apiKey() !== null) {
                 $step_payment['inline_keyboard'][] = [
             \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => $datatextbot['textsnowpayment'] ?: 'NowPayments', 'callback_data' => "nowpayment"], 'nowpayment', $_rx_pay_styles)
             ];
             }
-           if($affilnecurrency == "ondigi"){
+           if (ManualCrypto::crypto_payment_enabled((string) $affilnecurrency) && ManualCrypto::crypto_active_wallets($pdo) !== []) {
                 $step_payment['inline_keyboard'][] = [
-                    \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => $datatextbot['textnowpaymenttron'] ?: '💵 واریز رمزارز ترون', 'callback_data' => "digitaltron"], 'digitaltron', $_rx_pay_styles)
+                    \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => ManualCrypto::crypto_payment_label($datatextbot['textnowpaymenttron'] ?? null), 'callback_data' => "digitaltron"], 'digitaltron', $_rx_pay_styles)
             ];
             }
            if($trnadoo == "onternado"){

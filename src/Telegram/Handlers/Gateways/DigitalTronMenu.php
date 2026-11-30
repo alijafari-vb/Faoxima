@@ -2,6 +2,9 @@
 
 namespace Faoxima\Telegram\Handlers\Gateways;
 
+use Faoxima\Payments\Crypto\ManualCrypto;
+use Faoxima\Payments\Crypto\Bep20;
+use Faoxima\Core\Database\Db;
 /**
  * Handler stage. Inherited by value: $datatextbot, $from_id, $hashHint, $keyboard, $user.
  * Inherited or exported by reference: $btn, $cur, $label, $rows.
@@ -20,12 +23,19 @@ final class DigitalTronMenu
         &$rows,
         $user
     ) {
-        $mainbalancedigitaltron = \Faoxima\Core\Database\Db::select("PaySetting", "ValuePay", "NamePay", "minbalancedigitaltron", "select")['ValuePay'];
-                $maxbalancedigitaltron = \Faoxima\Core\Database\Db::select("PaySetting", "ValuePay", "NamePay", "maxbalancedigitaltron", "select")['ValuePay'];
-                if ($user['Processing_value'] < $mainbalancedigitaltron || $user['Processing_value'] > $maxbalancedigitaltron) {
+        if (!ManualCrypto::crypto_payment_enabled()) {
+            sendmessage($from_id, '❌ واریز مستقیم رمزارز غیرفعال است.', $keyboard, 'HTML');
+            return;
+        }
+        [$mainbalancedigitaltron, $maxbalancedigitaltron] = ManualCrypto::crypto_payment_limits();
+                if ($user['Processing_value'] < $mainbalancedigitaltron
+                    || ($maxbalancedigitaltron > 0 && $user['Processing_value'] > $maxbalancedigitaltron)) {
                     $minF = number_format($mainbalancedigitaltron);
                     $maxF = number_format($maxbalancedigitaltron);
-                    sendmessage($from_id, sprintf($datatextbot['dyn_errors_min_max_deposit_amount'] ?? "❌ حداقل مبلغ واریزی این روش پرداخت باید %s و حداکثر %s تومان باشد", $minF, $maxF), null, 'HTML');
+                    $message = $maxbalancedigitaltron > 0
+                        ? sprintf($datatextbot['dyn_errors_min_max_deposit_amount'] ?? '❌ حداقل مبلغ واریزی این روش پرداخت باید %s و حداکثر %s تومان باشد', $minF, $maxF)
+                        : "❌ حداقل مبلغ واریز $minF تومان است.";
+                    sendmessage($from_id, $message, null, 'HTML');
                     return;
                 }
 
@@ -50,11 +60,14 @@ final class DigitalTronMenu
                 $rows = [];
                 $hasAutoInList = false;
                 $hasManualInList = false;
+                $hasBep20 = false;
                 foreach ($available as $w) {
                     $cur = (string) $w['currency'];
-                    $isManualPick = isset($manualCurListPicker[$cur]);
-                    if ($isManualPick) { $hasManualInList = true; } else { $hasAutoInList = true; }
-                    $label = $faShort[$cur] ?? $cur;
+                    $chainWatch = $cur === Bep20::CURRENCY && Bep20::enabled(Db::getDatabaseConnection());
+                    $hasBep20 = $hasBep20 || $chainWatch;
+                    $isManualPick = !$chainWatch && isset($manualCurListPicker[$cur]);
+                    if ($isManualPick) { $hasManualInList = true; } elseif (!$chainWatch) { $hasAutoInList = true; }
+                    $label = $faShort[$cur] ?? ($manualCurListPicker[$cur]['label'] ?? $cur);
                     if ($isManualPick) { $label .= ' 🛠'; }
                     $btn = ['text' => $label, 'callback_data' => 'digitaltron_pay_' . $cur];
                     $styleCurrency = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_invoice_button_style') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_invoice_button_style('currency_pick_' . $cur) : null;
@@ -68,9 +81,14 @@ final class DigitalTronMenu
                               . "ℹ️ برای شبکه‌های <b>دستی</b> (🛠)، بعد از هش باید <b>عکس رسید تراکنش</b> نیز ارسال شود و تایید نهایی توسط ادمین انجام می‌شود.";
                 } elseif ($hasManualInList) {
                     $hashHint = "ℹ️ این شبکه‌ها به‌صورت خودکار بررسی نمی‌شوند. بعد از پرداخت، هش (Hash / TxID) و سپس <b>عکس رسید تراکنش</b> را ارسال می‌کنید و تایید نهایی توسط ادمین انجام می‌شود.";
-                } else {
+                } elseif ($hasAutoInList) {
                     $hashHint = "ℹ️ پس از پرداخت، فقط هش (Hash / TxID) تراکنش را برای ربات می‌فرستید — نیازی به ارسال عکس نیست. "
                               . "هش هم به‌صورت خام و هم به‌صورت لینک (مثلاً <code>tonviewer.com/transaction/...</code> یا <code>tronscan.org/#/transaction/...</code>) قابل ارسال است.";
+                } else {
+                    $hashHint = '';
+                }
+                if ($hasBep20) {
+                    $hashHint = trim($hashHint . "\nℹ️ برای تتر روی BEP20، پرداخت پس از قطعی‌شدن شبکه به‌صورت خودکار پیگیری می‌شود.");
                 }
                 $msg = "💎 <b>پرداخت با ارز دیجیتال</b>\n\n"
                      . "شبکه‌ای که می‌خواهید با آن پرداخت کنید را انتخاب کنید. بعد از انتخاب، ربات یک آدرس کیف پول و یک <b>مبلغ دقیق</b> به شما اعلام می‌کند.\n\n"

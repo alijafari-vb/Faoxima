@@ -9,6 +9,9 @@ use Faoxima\Admin\Web\Support\PanelConfirmation;
 use Faoxima\Core\Cron\Crontab;
 use Faoxima\Core\Database\SelectCache;
 use Faoxima\Payments\Fulfillment\Store;
+use Faoxima\Payments\Crypto\Bep20;
+use Faoxima\Payments\Crypto\ManualCrypto;
+use Faoxima\Payments\Gateways\Credentials;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 use InvalidArgumentException;
 use PDO;
@@ -92,7 +95,6 @@ final class PanelSettings
             'nowpaymentstatus' => $switch('پرداخت Plisio', 'onnowpayment', 'offnowpayment'),
             'statustarnado' => $switch('Tronado', 'onternado', 'offternado'),
             'zarinpalstatus' => $switch('زرین‌پال', 'onzarinpal', 'offzarinpal'),
-            'digistatus' => $switch('دیجی‌پی', 'ondigi', 'offdigi'),
             'statustonpay' => $switch('TonPay', 'ontonpay', 'offtonpay'),
             'statusrialit' => $switch('ریالیت', 'onrialit', 'offrialit'),
             'statustetraminator' => $switch('Tetraminator', 'ontetraminator', 'offtetraminator'),
@@ -111,7 +113,8 @@ final class PanelSettings
             'apiatlaspay' => $secret('کلید AtlasPay'), 'apicubepay' => $secret('کلید CubePay'),
             'apivariza' => $secret('کلید واریزا'), 'variza_webhook_secret' => $secret('امضای پیام واریزا'),
             'apiabangateway' => $secret('کلید آبان‌گیت‌وی'), 'apiblupal' => $secret('کلید بلوپال'),
-            'apiiranpay' => $secret('کلید ایران‌پی'), 'marchent_tronseller' => $secret('شناسهٔ Tronseller'),
+            'apiiranpay' => $secret('کلید ایران‌پی'),
+            'marchent_tronseller' => $secret('کلید قدیمی NowPayments (Tronseller)'),
             'apirialit' => $secret('کلید ریالیت'), 'apitetraminator' => $secret('کلید Tetraminator'),
         ];
         $limits = [
@@ -151,6 +154,12 @@ final class PanelSettings
             'schedule' => ['یادآوری و پایش', 'آستانه‌های عمومی و کارهای دوره‌ای ربات', 'setting', $routine],
             'cards' => ['کارت‌به‌کارت', 'انتخاب کارت، تأیید رسید و مبلغ واریز', 'payment', $cards],
             'payments' => ['درگاه‌ها', 'روش‌هایی که در پرداخت به کاربر پیشنهاد می‌شوند', 'payment', $gateways],
+            'crypto' => ['واریز مستقیم رمزارز', 'واریز به نشانی دریافت شما و پیگیری پرداخت در شبکه', 'payment', [
+                'digistatus' => $switch('نمایش در ربات و مینی‌اپ', 'ondigi', 'offdigi'),
+                'minbalancedigitaltron' => $limit('حداقل مبلغ واریز (تومان)', 0, 1000000000),
+                'maxbalancedigitaltron' => $limit('حداکثر مبلغ واریز (تومان)', 0, 1000000000),
+                'bep20_auto' => $switch('تأیید خودکار تتر روی BEP20'),
+            ]],
             'limits' => ['سقف و کف مبلغ', 'حدود شارژ کیف پول بر اساس گروه کاربر و روش پرداخت', 'payment', $limits],
             'keys' => ['کلیدهای اتصال', 'کلیدهای درگاه و سرویس‌های پرداخت', 'payment', $credentials],
             'extras' => ['راهنما و بازگشت وجه', 'پیام‌های راهنمای درگاه و درصد بازگشت به کیف پول', 'payment', $extras],
@@ -208,7 +217,7 @@ final class PanelSettings
             $result[$keyName] = $stored;
         }
         if ($store === 'payment') {
-            $result += array_intersect_key(['sbv_api_key' => null, 'card_display_mode' => null], $fields);
+            $result += array_intersect_key(['sbv_api_key' => null, 'card_display_mode' => null, 'bep20_auto' => null], $fields);
         }
         if ($store === 'topic' && $result !== []) {
             $result['__report_group'] = $reportGroup;
@@ -276,7 +285,7 @@ final class PanelSettings
                 [$table, $column, $value] = self::TABLES[$store];
                 $query = $pdo->prepare("UPDATE `$table` SET `$value` = ? WHERE `$column` = ?");
                 foreach ($change as $field => $stored) {
-                    if (in_array($field, ['sbv_api_key', 'card_display_mode'], true) && $values[$field] === null) {
+                    if (in_array($field, ['sbv_api_key', 'card_display_mode', 'bep20_auto'], true) && $values[$field] === null) {
                         $pdo->prepare('INSERT INTO PaySetting (NamePay, ValuePay) VALUES (?, ?)')->execute([$field, $stored]);
                     } else {
                         $query->execute([$stored, $field]);
@@ -365,7 +374,7 @@ final class PanelSettings
         if ($value === '') {
             return null;
         }
-        if (strlen($value) > $limits || preg_match('/[[:cntrl:]]/', $value)
+        if (!Credentials::configured($value) || strlen($value) > $limits || preg_match('/[[:cntrl:]]/', $value)
             || ($limits === 191 && (strlen($value) < 32 || preg_match('/\s/', $value)))) {
             throw new InvalidArgumentException();
         }
@@ -387,7 +396,7 @@ final class PanelSettings
     {
         if ($key === 'cards' && ($change['sbv_status'] ?? null) === 'on') {
             $value = $pdo->query("SELECT ValuePay FROM PaySetting WHERE NamePay = 'sbv_api_key' LIMIT 1")->fetchColumn();
-            if (!is_string($value) || in_array(trim($value), ['', '0', 'none'], true)) {
+            if (!Credentials::configured($value)) {
                 throw new InvalidArgumentException('پیش از فعال‌سازی فوراپ، کلید موجود را ثبت کنید.');
             }
         }
@@ -395,9 +404,22 @@ final class PanelSettings
             && count(array_diff($change, ['0'])) > 0) {
             throw new InvalidArgumentException('پیش از ذخیرهٔ تاپیک‌ها، گروه گزارش را ثبت کنید.');
         }
-        if (in_array($key, ['limits', 'cards'], true)) {
+        if ($key === 'crypto' && ($change['digistatus'] ?? null) === 'ondigi' && ManualCrypto::crypto_active_wallets($pdo) === []) {
+            throw new InvalidArgumentException('پیش از فعال‌سازی، دست‌کم یک کیف پول قابل دریافت ذخیره و فعال کنید.');
+        }
+        if ($key === 'crypto' && ($change['bep20_auto'] ?? null) === '1') {
+            $wallet = $pdo->query("SELECT wallet_address FROM crypto_wallets WHERE currency='USDT_BEP20' AND enabled=1 LIMIT 1")->fetchColumn();
+            if (!is_string($wallet) || !Bep20::ready(Bep20::stream($pdo, trim($wallet)))) {
+                throw new InvalidArgumentException('کیف پول BEP20 را فعال کنید و صبر کنید تا هر دو اتصال شبکه در بخش پایش تأیید شوند.');
+            }
+        }
+        if (in_array($key, ['limits', 'cards', 'crypto'], true)) {
             $effective = $change + $old;
-            $suffixes = $key === 'cards' ? ['cart'] : ['', ...array_keys(self::gatewayLimits())];
+            $suffixes = match ($key) {
+                'cards' => ['cart'],
+                'crypto' => ['digitaltron'],
+                default => ['', ...array_keys(self::gatewayLimits())],
+            };
             foreach ($suffixes as $suffix) {
                 $min = 'minbalance' . $suffix;
                 $max = 'maxbalance' . $suffix;

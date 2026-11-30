@@ -186,7 +186,7 @@ final class ServiceKeyboardScreenRegistry
             ['cart_to_offline', '💳 کارت به کارت', 'Cartstatus', 'oncard', 'کارت‌به‌کارت', 'carttocart'],
             ['plisio', '🔵 Plisio', 'nowpaymentstatus', 'onnowpayment', 'Plisio', 'textnowpayment'],
             ['nowpayment', '🟣 NowPayment', 'statusnowpayment', '1', 'NowPayments', 'textsnowpayment'],
-            ['digitaltron', '🟡 رمزارز ترون', 'digistatus', 'ondigi', 'پرداخت رمزارز ترون', 'textnowpaymenttron'],
+            ['digitaltron', '🪙 واریز مستقیم رمزارز', 'digistatus', 'ondigi', 'واریز مستقیم رمزارز', 'textnowpaymenttron'],
             ['iranpay2', '🟠 ترونادو', 'statustarnado', 'onternado', 'ترونادو', 'iranpay3'],
             ['tonpay', '💠 تون‌پی', 'statustonpay', 'ontonpay', 'تون‌پی', 'tonpay'],
             ['rialit', '💚 ریالیت', 'statusrialit', 'onrialit', 'ریالیت', 'rialit'],

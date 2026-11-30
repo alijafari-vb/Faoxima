@@ -2,12 +2,16 @@
 
 use Faoxima\Admin\Web\Pages\PanelSettings;
 use Faoxima\Core\Cron\Crontab;
+use Faoxima\Payments\Gateways\Credentials;
 
 [$type, $label, $limits] = $fields[$field];
 $name = 'settings[' . $field . ']';
 $value = $values[$field];
 if ($field === 'card_display_mode') {
     $value ??= 'random';
+}
+if ($field === 'bep20_auto') {
+    $value ??= '0';
 }
 ?>
 <?php if ($type === 'flags' || $type === 'role_money'): ?>
@@ -51,7 +55,7 @@ if ($field === 'card_display_mode') {
             </select>
         <?php elseif ($type === 'secret'): ?>
             <input type="password" dir="ltr" name="<?= $escape($name) ?>" autocomplete="new-password" maxlength="<?= (int) $limits ?>"
-                   placeholder="<?= $value !== null && $value !== '' && $value !== '0' ? 'کلید ثبت شده است' : 'کلیدی ثبت نشده است' ?>">
+                   placeholder="<?= Credentials::configured($value) ? 'مقدار ذخیره شده است' : 'مقداری ثبت نشده است' ?>">
         <?php else: ?>
             <input type="text" name="<?= $escape($name) ?>" value="<?= $escape($value) ?>" dir="ltr"
                    maxlength="<?= $type === 'number' ? 10 : (int) $limits ?>"<?= $type === 'number' ? ' inputmode="numeric"' : '' ?>>

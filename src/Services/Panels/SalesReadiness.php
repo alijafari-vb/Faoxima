@@ -35,8 +35,7 @@ final class SalesReadiness
 
     public static function rx_sr_blank($value)
     {
-        $value = trim((string) $value);
-        return $value === '' || $value === '0' || strtolower($value) === 'null' || $value === 'تنظیم نشده';
+        return !\Faoxima\Payments\Gateways\Credentials::configured((string) $value);
     }
 
     public static function rx_sr_json_array($raw)
@@ -448,7 +447,7 @@ final class SalesReadiness
         $gateway('Plisio', $v('nowpaymentstatus') === 'onnowpayment', ['کلید API' => ['api_plisio', 'apinowpayment']]);
         $gateway('NowPayments', $v('statusnowpayment') === '1', ['کلید API' => ['api_nowpayment', 'marchent_tronseller']]);
         if ($v('digistatus') === 'ondigi') {
-            $wallets = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_active_wallets') ? count(\Faoxima\Payments\Crypto\ManualCrypto::crypto_active_wallets()) : 0;
+            $wallets = count(\Faoxima\Payments\Crypto\ManualCrypto::crypto_active_wallets($pdo));
             $methods[] = $wallets > 0
                 ? ['name' => 'واریز رمزارز', 's' => 'ok', 'm' => \Faoxima\Admin\Telegram\SalesReadinessView::rx_sr_fa($wallets) . ' کیف پول فعال ثبت شده است.', 'first_hidden' => false]
                 : ['name' => 'واریز رمزارز', 's' => 'fail', 'm' => 'فعال است اما هیچ کیف پول فعالی ثبت نشده است.', 'first_hidden' => false];

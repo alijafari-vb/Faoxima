@@ -43,6 +43,9 @@ final class CryptoSubmitHashHandler extends \Faoxima\Api\Handlers\BaseHandler
         if ($report === null) {
             \Faoxima\Api\Runtime\Response::notFound('Payment not found');
         }
+        if (($report['Payment_Method'] ?? '') === \Faoxima\Payments\Crypto\Bep20::METHOD) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'این فاکتور از روی شبکه پیگیری می‌شود.');
+        }
         if (trim((string)($report['Payment_Method'] ?? '')) !== 'arze digital offline') {
             \Faoxima\Api\Runtime\Response::fail(422, 'این فاکتور از نوع ارز آفلاین نیست');
         }
@@ -76,7 +79,7 @@ final class CryptoSubmitHashHandler extends \Faoxima\Api\Handlers\BaseHandler
         ]);
 
         $currency = (string)($report['crypto_currency'] ?? '');
-        $manualCurrencies = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_manual_currencies') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies() : [];
+        $manualCurrencies = \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies(true);
         $isManual = isset($manualCurrencies[$currency]);
 
         if ($isManual) {

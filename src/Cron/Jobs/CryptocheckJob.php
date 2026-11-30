@@ -81,6 +81,8 @@ if (!($pdo instanceof PDO)) {
 
 
 $check = new \Faoxima\Cron\Services\CryptoCheck($pdo, $setting, $paymentreports, dirname(__DIR__, 3));
+$providers = \Faoxima\Payments\Crypto\Bep20Rpc::configured();
+(new \Faoxima\Payments\Crypto\Bep20Watcher($pdo, $providers))->run();
 $check->expireStaleUnpaid();
 $check->expireStaleAwaitingHash();
 $check->configureRetryLimit();
@@ -89,10 +91,9 @@ $check->refundStuckPaid();
 $check->retryStuckServiceCreation();
 
 $rows = $check->fetchPending();
-if ($rows === null) {
-    return;
+if ($rows !== null) {
+    $check->processPending($rows);
 }
-$check->processPending($rows);
 
 if (\Faoxima\Cron\Runtime\CronRuntime::rx_cron_time_up()) {
     \Faoxima\Cron\Runtime\TaskState::rx_cron_task_defer('time_budget', 60);

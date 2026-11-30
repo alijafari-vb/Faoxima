@@ -40,6 +40,10 @@ final class DigitalTronPayment
                     }
                     $errMap = [
                         'invoice-busy' => '⏳ ثبت فاکتور در حال انجام است. لطفاً کمی بعد دوباره تلاش کنید.',
+                        'payment-disabled' => 'واریز مستقیم رمزارز غیرفعال است.',
+                        'bep20-unavailable' => 'پایش BEP20 موقتاً در دسترس نیست. کمی بعد دوباره تلاش کنید.',
+                        'bep20-amounts-exhausted' => 'برای این مبلغ فاکتور جدید در دسترس نیست. مبلغ را تغییر دهید یا روش دیگری انتخاب کنید.',
+                        'bep20-rate-limit' => 'سقف ساخت فاکتور BEP20 در یک ساعت پر شده است. کمی بعد دوباره تلاش کنید.',
                         'currency-not-supported' => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_crypto_create_error_currency'),
                         'wallet-not-configured'  => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_crypto_create_error_wallet'),
                         'below-min'              => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_crypto_create_error_below_min'),
@@ -53,8 +57,9 @@ final class DigitalTronPayment
                     \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
                     return;
                 }
+                $chainWatch = !empty($result['chain_watch']);
                 $displayDecimals = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_display_decimals') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_display_decimals($cur) : 2;
-                $amountStr = number_format((float) $result['amount_coin'], $displayDecimals, '.', '');
+                $amountStr = $chainWatch ? $result['amount_exact'] : number_format((float) $result['amount_coin'], $displayDecimals, '.', '');
                 if (strpos($amountStr, '.') !== false) {
                     $amountStr = rtrim(rtrim($amountStr, '0'), '.');
                 }
@@ -88,6 +93,15 @@ final class DigitalTronPayment
                     'memo_block' => $memoBlock,
                     'explorer_hint' => $explorerHint,
                 ]);
+                if ($chainWatch) {
+                    $invoiceMsg = "💎 <b>واریز تتر روی BNB Smart Chain (BEP20)</b>\n\n"
+                        . "مبلغ دقیق دریافتی <code>$amountStr</code> USDT\n"
+                        . "نشانی دریافت <code>{$result['wallet']}</code>\n"
+                        . "ارزش فاکتور " . number_format($amountIrt) . " تومان\n"
+                        . "کد فاکتور <code>{$result['order_id']}</code>\n\n"
+                        . "تا $expireMin دقیقه مبلغ را دقیق و در یک انتقال بفرستید. در برداشت صرافی مبلغ دریافتی پس از کسر کارمزد را بررسی کنید. "
+                        . "تأیید پس از قطعی‌شدن شبکه خودکار است.";
+                }
 
                 $styleWallet = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_invoice_button_style') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_invoice_button_style('copy_wallet')  : null;
                 $styleAmount = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_invoice_button_style') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_invoice_button_style('copy_amount')  : null;
@@ -101,7 +115,7 @@ final class DigitalTronPayment
                 $btnCopyAmount = ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_btn_crypto_copy_amount'), 'copy_text' => ['text' => $amountStr], '_rxcolor' => 'crypto_order:' . $result['order_id'] . ':copy_amount'];
                 if ($styleAmount) $btnCopyAmount['style'] = $styleAmount;
 
-                $btnPaid = ['text' => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_btn_crypto_paid_submit'), 'callback_data' => 'digitaltron_submit_' . $result['order_id']];
+                $btnPaid = ['text' => $chainWatch ? 'وضعیت واریز' : \Faoxima\Telegram\Support\MessageTemplates::plain('payment_btn_crypto_paid_submit'), 'callback_data' => 'digitaltron_submit_' . $result['order_id']];
                 if ($stylePaid) $btnPaid['style'] = $stylePaid;
 
                 $invoiceKbRows = [

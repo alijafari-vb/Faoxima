@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Faoxima\Api\Handlers;
 
+use Faoxima\Payments\Crypto\ManualCrypto;
 final class PaymentMethodsHandler extends \Faoxima\Api\Handlers\BaseHandler
 {
     public function handle(): void
@@ -55,7 +56,6 @@ final class PaymentMethodsHandler extends \Faoxima\Api\Handlers\BaseHandler
             'zarinpal'      => ['minbalancezarinpal',      'maxbalancezarinpal'],
             'plisio'        => ['minbalanceplisio',        'maxbalanceplisio'],
             'nowpayment'    => ['minbalancenowpayment',    'maxbalancenowpayment'],
-            'digitaltron'   => ['minbalancedigitaltron',   'maxbalancedigitaltron'],
             'iranpay2'      => ['minbalanceiranpay2',      'maxbalanceiranpay2'],
             'tonpay'        => ['minbalancetonpay',        'maxbalancetonpay'],
             'rialit'        => ['minbalancerialit',        'maxbalancerialit'],
@@ -133,7 +133,7 @@ final class PaymentMethodsHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'kind'  => 'form',
             ];
         }
-        if ($nowpayment === '1') {
+        if ($nowpayment === '1' && \Faoxima\Payments\Gateways\Nowpayments\Client::apiKey() !== null) {
             $methods[] = [
                 'id'    => 'nowpayment',
                 'label' => $L('textsnowpayment', 'NowPayments'),
@@ -141,11 +141,11 @@ final class PaymentMethodsHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'kind'  => 'form',
             ];
         }
-        if ($digi === 'ondigi') {
+        if (ManualCrypto::crypto_payment_enabled($digi) && ManualCrypto::crypto_active_wallets(\Faoxima\Api\Runtime\Db::pdo()) !== []) {
             $methods[] = [
                 'id'    => 'digitaltron',
-                'label' => $L('textnowpaymenttron', 'پرداخت با ترون'),
-                'icon'  => 'tron',
+                'label' => ManualCrypto::crypto_payment_label($labels['textnowpaymenttron'] ?? null),
+                'icon'  => 'exchange',
                 'kind'  => 'crypto_offline',
             ];
         }
@@ -232,18 +232,6 @@ final class PaymentMethodsHandler extends \Faoxima\Api\Handlers\BaseHandler
                 'kind'  => 'form',
             ];
         }
-        $cryptoOfflineStatus = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_pay_setting')
-            ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_pay_setting('cryptocheck_status', 'offcrypto')
-            : 'offcrypto';
-        if ($cryptoOfflineStatus === 'oncrypto') {
-            $methods[] = [
-                'id'    => 'crypto_offline',
-                'label' => $L('textnowpaymenttron', $L('cryptopay', '🪙 ارز آفلاین (هش‌چکر)')),
-                'icon'  => '🟢',
-                'kind'  => 'crypto_offline',
-            ];
-        }
-
         if ($notverify === 'onverifypay') {
             $methods[] = [
                 'id'    => 'paymentnotverify',
@@ -266,6 +254,9 @@ final class PaymentMethodsHandler extends \Faoxima\Api\Handlers\BaseHandler
             $mid = (string)($m['id'] ?? '');
             if ($mid === '') continue;
             [$mMin, $mMax] = $methodLimitsResolver($mid);
+            if ($mid === 'digitaltron') {
+                [$mMin, $mMax] = ManualCrypto::crypto_payment_limits();
+            }
             if ($mid === 'rialit') {
                 $mMin = max(50000, (int) $mMin);
                 $mMax = (int) $mMax > 0 ? min(10000000, (int) $mMax) : 10000000;

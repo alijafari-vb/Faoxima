@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 use Faoxima\Admin\Reporting\PanelReport;
 use Faoxima\Admin\Security\WebAccess;
+use Faoxima\Admin\Web\Pages\DirectCryptoSettings;
 use Faoxima\Admin\Web\Pages\FinancePage;
 use Faoxima\Admin\Web\Pages\PanelEngagement;
 use Faoxima\Admin\Web\Pages\PanelSettings;
 use Faoxima\Admin\Web\Support\Logviewer;
 use Faoxima\Admin\Web\Support\PanelAccess;
 use Faoxima\Admin\Web\Support\PanelNavigation;
+use Faoxima\Payments\Crypto\ManualCrypto;
+use Faoxima\Payments\Gateways\Credentials;
+use Faoxima\Payments\Gateways\Nowpayments\Client as NowPayments;
 
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 require_once dirname(__DIR__, 2) . '/jdf.php';
@@ -86,8 +90,8 @@ $pdo->exec('CREATE TABLE admin (id_admin VARCHAR(30) PRIMARY KEY, username VARCH
     password_hash VARCHAR(255), iplogin VARCHAR(200)) ENGINE=InnoDB');
 $pdo->prepare('INSERT INTO admin (id_admin, username, rule, password_hash, iplogin) VALUES (?, ?, ?, ?, ?)')
     ->execute(array_values($admin));
-$pdo->exec("CREATE TABLE setting (Channel_Report VARCHAR(30), daywarn VARCHAR(20)) ENGINE=InnoDB");
-$pdo->exec("INSERT INTO setting VALUES ('-10012345','2')");
+$pdo->exec("CREATE TABLE setting (Channel_Report VARCHAR(30), daywarn VARCHAR(20), redis_enabled VARCHAR(20)) ENGINE=InnoDB");
+$pdo->exec("INSERT INTO setting VALUES ('-10012345','2','0')");
 $pdo->exec("CREATE TABLE topicid (report VARCHAR(30) PRIMARY KEY, idreport VARCHAR(20)) ENGINE=InnoDB");
 $pdo->exec("INSERT INTO topicid VALUES ('buyreport','0')");
 $pdo->exec("CREATE TABLE departman (id INT AUTO_INCREMENT PRIMARY KEY, name_departman VARCHAR(200), idsupport VARCHAR(40)) ENGINE=InnoDB");
@@ -115,6 +119,51 @@ $pdo->exec("CREATE TABLE PaySetting (NamePay VARCHAR(150) PRIMARY KEY, ValuePay 
     ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 $pdo->exec("INSERT INTO PaySetting VALUES ('cartstatus', 'oncard'), ('cardnumber','1111111111111111'),
     ('minbalancecart','25000'), ('maxbalancecart','80000'), ('minbalance','20000'), ('maxbalance','1000000'), ('sbv_status','off')");
+$pdo->exec("INSERT INTO PaySetting VALUES ('digistatus','offdigi'), ('minbalancedigitaltron','50000'), ('maxbalancedigitaltron','80000'),
+    ('api_nowpayment',' NONE '), ('marchent_tronseller','legacy-fixture-key')");
+$pdo->exec("CREATE TABLE crypto_wallets (id INT AUTO_INCREMENT PRIMARY KEY, currency VARCHAR(20) UNIQUE,
+    network VARCHAR(20), wallet_address VARCHAR(255) NOT NULL, label VARCHAR(255), enabled TINYINT NOT NULL,
+    wallet_memo VARCHAR(255), verification_mode ENUM('automated','manual'), min_irt BIGINT DEFAULT 20000,
+    max_irt BIGINT DEFAULT 100000000) ENGINE=InnoDB");
+define('RX_APP_RUNTIME_LOADED', true);
+check(!Credentials::configured(' NONE ') && !Credentials::configured(' 0 ') && !Credentials::configured('ثبت نشده')
+    && Credentials::configured('valid-fixture-key') && NowPayments::apiKey() === 'legacy-fixture-key',
+    'Known credential placeholders appear empty and a saved legacy NowPayments key remains usable');
+check(ManualCrypto::crypto_payment_label('💵 واریز رمزارز ترون') === '🪙 واریز مستقیم رمزارز'
+    && ManualCrypto::crypto_payment_label('متن سفارشی') === 'متن سفارشی',
+    'The stock direct-payment label is corrected while custom labels are respected');
+check(ManualCrypto::crypto_validate_address('EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs', 'TON')
+    && !ManualCrypto::crypto_validate_address('EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDa', 'TON'),
+    'TON addresses require a valid mainnet checksum');
+$cryptoSection = $sections['crypto'];
+$cryptoRevision = PanelSettings::revision(PanelSettings::values($pdo, $cryptoSection), $key);
+check(!isset($sections['payments'][3]['digistatus'])
+    && ManualCrypto::crypto_create_invoice('101', 60000, 'TRX')['error'] === 'payment-disabled',
+    'The finance tab and invoice admission honor the single direct-payment switch');
+rejects(static fn () => PanelSettings::save($pdo, 'crypto', $cryptoSection, ['digistatus' => 'ondigi'], $cryptoRevision, $key, $admin),
+    'Direct crypto cannot be enabled without an eligible wallet');
+rejects(static fn () => PanelSettings::save($pdo, 'crypto', $cryptoSection, ['maxbalancedigitaltron' => '40000'], $cryptoRevision, $key, $admin),
+    'The crypto global range cannot be reversed');
+$wallet = DirectCryptoSettings::wallets($pdo)['USDT_BEP20'];
+$walletInput = ['currency' => 'USDT_BEP20', 'address' => '0x' . str_repeat('0', 40), 'enabled' => '1',
+    'revision' => PanelSettings::revision($wallet, $key)];
+rejects(static fn () => DirectCryptoSettings::save($pdo, $walletInput, $key, $admin), 'The zero BEP20 address is rejected');
+$walletInput['address'] = '0x' . str_repeat('a', 40);
+DirectCryptoSettings::save($pdo, $walletInput, $key, $admin);
+rejects(static fn () => DirectCryptoSettings::save($pdo, $walletInput, $key, $admin), 'An outdated wallet form cannot repeat a write');
+check(PanelSettings::save($pdo, 'crypto', $cryptoSection, ['digistatus' => 'ondigi'], $cryptoRevision, $key, $admin) === 1,
+    'A saved wallet makes direct crypto eligible for activation');
+PanelSettings::clearCache('payment');
+check(ManualCrypto::crypto_active_wallets($pdo)[0]['verification_mode'] === 'manual'
+    && ManualCrypto::crypto_create_invoice('101', 49999, 'USDT_BEP20')['error'] === 'below-min'
+    && ManualCrypto::crypto_create_invoice('101', 80001, 'USDT_BEP20')['error'] === 'above-max',
+    'Manual BEP20 uses the global min and max on invoice creation');
+$walletInput['revision'] = PanelSettings::revision(DirectCryptoSettings::wallets($pdo)['USDT_BEP20'], $key);
+$walletInput['enabled'] = '0';
+DirectCryptoSettings::save($pdo, $walletInput, $key, $admin);
+check(ManualCrypto::crypto_active_wallets($pdo) === [] && !isset(ManualCrypto::crypto_manual_currencies()['USDT_BEP20'])
+    && isset(ManualCrypto::crypto_manual_currencies(true)['USDT_BEP20']),
+    'Disabling a wallet stops checkout and keeps old invoices in the manual receipt flow');
 $pdo->exec("CREATE TABLE card_number (id INT AUTO_INCREMENT PRIMARY KEY, cardnumber VARCHAR(25) UNIQUE, namecard VARCHAR(160),
     is_active TINYINT NOT NULL, is_visible TINYINT NOT NULL, created_at INT NOT NULL) ENGINE=InnoDB");
 $pdo->exec("CREATE TABLE card_whitelist (card_id INT, user_id VARCHAR(40)) ENGINE=InnoDB");

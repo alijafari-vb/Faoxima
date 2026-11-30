@@ -1,10 +1,10 @@
 import { home } from './pages/home.js?v=0.0.104';
 import { services as servicesPage } from './pages/services.js?v=0.0.58';
 
-import { buy as buyPage } from './pages/buy.js?v=0.0.74';
+import { buy as buyPage } from './pages/buy.js?v=0.0.75';
 import { account as accountPage } from './pages/account.js?v=0.0.60';
 import { settings as settingsPage } from './pages/settings.js?v=0.0.53';
-import { recharge as rechargePage } from './pages/recharge.js?v=0.0.73';
+import { recharge as rechargePage } from './pages/recharge.js?v=0.0.74';
 import { icon } from './icons.js?v=0.0.52';
 import { methodLabel, handleInitResult } from './payment-ui.js?v=0.0.76';
 import { startVerifyTracker } from './card-verify.js?v=0.0.8';
@@ -13,7 +13,7 @@ import { startVerifyTracker } from './card-verify.js?v=0.0.8';
 let _watchModulePromise = null;
 function loadWatchPage() {
     if (_watchModulePromise) return _watchModulePromise;
-    _watchModulePromise = import('./pages/gateway-watch.js?v=5');
+    _watchModulePromise = import('./pages/gateway-watch.js?v=6');
     return _watchModulePromise;
 }
 
@@ -66,6 +66,10 @@ async function watchResumePage(view, encodedOrderId) {
             expiresAtSec = nowSec;
         }
     } catch (_) {  }
+    if (statusObj.chain_watch && statusObj.read_only !== true) {
+        const cryptoPage = await import('./pages/crypto-offline.js?v=5');
+        return cryptoPage.renderCryptoOffline(view, {resume: statusObj});
+    }
     const operation = String(statusObj.operation_status || '');
     const trackingOnly = ['processing', 'manual_review'].includes(operation)
         || ['processing', 'reconciling', 'manual_review'].includes(paymentStatus);
@@ -238,7 +242,7 @@ function loadServicePage() {
 
 
     const url = new URL('./pages/service.js', import.meta.url);
-    url.searchParams.set('v', `${ver}-0.0.84`);
+    url.searchParams.set('v', `${ver}-0.0.85`);
     _serviceModulePromise = import(url.href).catch((err) => {
 
 

@@ -78,27 +78,75 @@ final class ManualCrypto
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!is_array($row)) return null;
             $row['wallet_address'] = trim((string) ($row['wallet_address'] ?? ''));
-            if ($row['wallet_address'] === '') return null;
-            return $row;
+            return self::crypto_wallet_usable($row) ? $row : null;
         } catch (Throwable $e) {
             error_log('[crypto] active_wallet: ' . $e->getMessage());
             return null;
         }
     }
 
-    public static function crypto_active_wallets(): array
+    public static function crypto_active_wallets(?PDO $pdo = null): array
     {
-        $pdo = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
+        $pdo ??= \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
         if (!($pdo instanceof PDO)) return [];
         try {
-            $stmt = $pdo->query("SELECT currency, network, wallet_address, label
+            $stmt = $pdo->query("SELECT currency, network, wallet_address, label, verification_mode
                                    FROM crypto_wallets
-                                  WHERE enabled = 1 AND wallet_address <> ''
+                                  WHERE enabled = 1 AND TRIM(wallet_address) <> ''
                                   ORDER BY id ASC");
-            return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            return array_values(array_filter($stmt->fetchAll(PDO::FETCH_ASSOC), static fn (array $wallet): bool =>
+                self::crypto_wallet_usable($wallet) && ($wallet['currency'] !== Bep20::CURRENCY || !Bep20::enabled($pdo)
+                    || Bep20::ready(Bep20::stream($pdo, trim($wallet['wallet_address']))))));
         } catch (Throwable $e) {
+            error_log('[crypto] active wallet list: ' . $e::class . ' ' . $e->getCode());
             return [];
         }
+    }
+
+    public static function crypto_wallet_usable(array $wallet): bool
+    {
+        $address = trim($wallet['wallet_address']);
+        if ($address === '') {
+            return false;
+        }
+        $code = $wallet['currency'];
+        $network = self::crypto_supported_currencies()[$code]['network'] ?? null;
+        if ($network !== null) {
+            return self::crypto_validate_address($address, $network);
+        }
+        return $wallet['verification_mode'] === 'manual'
+            && ($code !== 'USDT_BEP20' || self::crypto_validate_address($address, 'BEP20'));
+    }
+
+    public static function crypto_payment_enabled(?string $setting = null): bool
+    {
+        return trim($setting ?? self::crypto_pay_setting('digistatus')) === 'ondigi';
+    }
+
+    public static function crypto_payment_label(?string $custom): string
+    {
+        $custom = trim((string) $custom);
+        return in_array($custom, ['', '💵 واریز رمزارز ترون', 'پرداخت با ترون'], true) ? '🪙 واریز مستقیم رمزارز' : $custom;
+    }
+
+    public static function crypto_payment_limits(?array $wallet = null): array
+    {
+        $minimum = max(0, (int) self::crypto_pay_setting('minbalancedigitaltron'), (int) ($wallet['min_irt'] ?? 0));
+        $ceiling = max(0, (int) self::crypto_pay_setting('maxbalancedigitaltron'));
+        $walletCeiling = max(0, (int) ($wallet['max_irt'] ?? 0));
+        return [$minimum, $ceiling > 0 && $walletCeiling > 0 ? min($ceiling, $walletCeiling) : max($ceiling, $walletCeiling)];
+    }
+
+    public static function crypto_recipient_memo(string $currency, string $address): string
+    {
+        $pdo = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
+        if (!$pdo instanceof PDO) {
+            return '';
+        }
+        $stmt = $pdo->prepare('SELECT wallet_address, wallet_memo FROM crypto_wallets WHERE currency = ? LIMIT 1');
+        $stmt->execute([$currency]);
+        $wallet = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $wallet && trim($wallet['wallet_address']) === $address ? trim((string) $wallet['wallet_memo']) : '';
     }
 
     public static function crypto_validate_address(string $address, string $network): bool
@@ -109,11 +157,28 @@ final class ManualCrypto
             return is_callable([\Faoxima\Payments\Gateways\Tronado\Client::class, 'isValidTronAddress']) && \Faoxima\Payments\Gateways\Tronado\Client::isValidTronAddress($address);
         }
         if ($network === 'TON') {
-
-
-            if (preg_match('/^(?:EQ|UQ|kQ|Ef|Uf|0Q)[A-Za-z0-9_\-]{46}$/', $address)) return true;
-            if (preg_match('/^-?\d+:[0-9a-fA-F]{64}$/', $address)) return true;
-            return false;
+            if (preg_match('/\A(?:0|-1):[0-9a-fA-F]{64}\z/', $address) === 1) {
+                return true;
+            }
+            if (preg_match('~\A[A-Za-z0-9+/_-]{48}\z~', $address) !== 1) {
+                return false;
+            }
+            $decoded = base64_decode(strtr($address, '-_', '+/'), true);
+            if (!is_string($decoded) || !in_array(ord($decoded[0]), [0x11, 0x51], true) || !in_array(ord($decoded[1]), [0, 255], true)) {
+                return false;
+            }
+            // TON user-friendly addresses end with a CRC16-XMODEM of the first 34 bytes.
+            $checksum = 0;
+            foreach (unpack('C*', substr($decoded, 0, 34)) as $byte) {
+                $checksum ^= $byte << 8;
+                for ($bit = 0; $bit < 8; $bit++) {
+                    $checksum = (($checksum << 1) ^ ($checksum & 0x8000 ? 0x1021 : 0)) & 0xffff;
+                }
+            }
+            return hash_equals(pack('n', $checksum), substr($decoded, 34));
+        }
+        if ($network === 'BEP20') {
+            return preg_match('/\A0x[0-9a-fA-F]{40}\z/', $address) === 1 && $address !== '0x' . str_repeat('0', 40);
         }
         return mb_strlen($address) >= 20 && mb_strlen($address) <= 200;
     }
@@ -144,15 +209,14 @@ final class ManualCrypto
         }
     }
 
-    public static function crypto_manual_currencies(): array
+    public static function crypto_manual_currencies(bool $includeDisabled = false): array
     {
         $pdo = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
         if (!($pdo instanceof PDO)) return [];
         try {
-            $stmt = $pdo->query("SELECT currency, network, label
-                                    FROM crypto_wallets
-                                   WHERE verification_mode = 'manual' AND enabled = 1
-                                   ORDER BY id ASC");
+            $active = $includeDisabled ? '' : ' AND enabled = 1';
+            $stmt = $pdo->query("SELECT currency, network, label FROM crypto_wallets
+                                 WHERE verification_mode = 'manual'$active ORDER BY id ASC");
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
             $out = [];
             foreach ($rows as $row) {
@@ -587,8 +651,11 @@ final class ManualCrypto
         return ($baseUnits + $bump) / $scale;
     }
 
-    public static function crypto_create_invoice($userId, int $amountIrt, string $currency, string $invoiceMeta = '', bool $iranianMode = false, ?string $source = null): array
+    public static function crypto_create_invoice($userId, int $amountIrt, string $currency, string $invoiceMeta = '', bool $iranianMode = false, ?string $source = null, ?string $checkoutId = null): array
     {
+        if (!self::crypto_payment_enabled()) {
+            return ['ok' => false, 'error' => 'payment-disabled'];
+        }
         $currencies = self::crypto_supported_currencies() + (method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_manual_currencies') ? self::crypto_manual_currencies() : []);
         if (!isset($currencies[$currency])) {
             return ['ok' => false, 'error' => 'currency-not-supported'];
@@ -597,8 +664,7 @@ final class ManualCrypto
         if (!$wallet) {
             return ['ok' => false, 'error' => 'wallet-not-configured'];
         }
-        $minIrt = (int) ($wallet['min_irt'] ?? 0);
-        $maxIrt = (int) ($wallet['max_irt'] ?? 0);
+        [$minIrt, $maxIrt] = self::crypto_payment_limits($wallet);
         if ($minIrt > 0 && $amountIrt < $minIrt) {
             return ['ok' => false, 'error' => 'below-min', 'min' => $minIrt];
         }
@@ -612,7 +678,16 @@ final class ManualCrypto
         }
         global $connect, $pdo;
         $userIdStr = (string) $userId;
-        $lockName = 'faoxima_crypto_init_' . substr(hash('sha256', $userIdStr . '|' . $currency), 0, 40);
+        $isBep20 = in_array($currency, [Bep20::CURRENCY, 'USDT_BSC'], true);
+        if ($currency === Bep20::CURRENCY && Bep20::enabled($pdo)) {
+            try {
+                return Bep20::create($pdo, $userIdStr, $amountIrt, $rate, $invoiceMeta, $source, $checkoutId);
+            } catch (Throwable $error) {
+                error_log('[bep20 invoice] ' . $error::class . ' ' . $error->getCode());
+                return ['ok' => false, 'error' => 'db-write-failed'];
+            }
+        }
+        $lockName = $isBep20 ? Bep20::LOCK : 'faoxima_crypto_init_' . substr(hash('sha256', $userIdStr . '|' . $currency), 0, 40);
         $methodLabel = 'arze digital offline';
         $network = $currencies[$currency]['network'];
         $locked = false;
@@ -620,6 +695,9 @@ final class ManualCrypto
         try {
             $locked = \Faoxima\Payments\Settlement\PendingInvoices::acquireCreationLock($pdo, $lockName);
             if (!$locked) {
+                return ['ok' => false, 'error' => 'invoice-busy'];
+            }
+            if ($currency === Bep20::CURRENCY && Bep20::enabled($pdo)) {
                 return ['ok' => false, 'error' => 'invoice-busy'];
             }
             $active = \Faoxima\Payments\Settlement\PendingInvoices::findRecentInvoice($pdo, $userIdStr, $methodLabel, null, 30, $invoiceMeta, $amountIrt, $currency);
@@ -641,6 +719,10 @@ final class ManualCrypto
             );
             $amountIrtStr = (string) $amountIrt;
             $coinStr = number_format($finalCoin, $currencies[$currency]['decimals'], '.', '');
+            if ($isBep20 && Bep20::reserved($pdo, $wallet['wallet_address'], $coinStr)) {
+                $stmt->close();
+                return ['ok' => false, 'error' => 'bep20-amounts-exhausted'];
+            }
             $iranianModeStr = '0';
             $rateStr = (string) $rate;
             $sourceStr = ($source !== null && $source !== '') ? $source : null;
@@ -804,9 +886,28 @@ final class ManualCrypto
         if (!($pdo instanceof PDO)) {
             return ['ok' => false, 'error' => 'no-db'];
         }
+        $locked = false;
         try {
-            $dup = $pdo->prepare("SELECT id_order FROM Payment_report WHERE crypto_tx_hash = :h AND id_order <> :o LIMIT 1");
-            $dup->execute([':h' => $hash, ':o' => $orderId]);
+            $invoice = $pdo->prepare('SELECT crypto_currency, Payment_Method FROM Payment_report WHERE id_order = ? LIMIT 1');
+            $invoice->execute([$orderId]);
+            $row = $invoice->fetch(PDO::FETCH_ASSOC);
+            if (($row['Payment_Method'] ?? '') === Bep20::METHOD) {
+                return ['ok' => false, 'error' => 'bep20-automatic'];
+            }
+            $legacyHash = $hash;
+            if (in_array($row['crypto_currency'] ?? '', [Bep20::CURRENCY, 'USDT_BSC'], true)) {
+                $locked = \Faoxima\Payments\Settlement\PendingInvoices::acquireCreationLock($pdo, Bep20::LOCK);
+                if (!$locked) {
+                    return ['ok' => false, 'error' => 'db-update-failed'];
+                }
+                if (!preg_match('/\A(?:0x)?([0-9a-f]{64})\z/', $hash, $matches)) {
+                    return ['ok' => false, 'error' => 'invalid-hash'];
+                }
+                $legacyHash = $matches[1];
+                $hash = '0x' . $legacyHash;
+            }
+            $dup = $pdo->prepare('SELECT id_order FROM Payment_report WHERE crypto_tx_hash IN (?, ?) AND id_order <> ? LIMIT 1');
+            $dup->execute([$hash, $legacyHash, $orderId]);
             if ($dup->fetch()) {
                 return ['ok' => false, 'error' => 'hash-already-used'];
             }
@@ -820,9 +921,19 @@ final class ManualCrypto
                 return ['ok' => false, 'error' => 'order-not-pending'];
             }
             return ['ok' => true, 'hash' => $hash];
+        } catch (\PDOException $e) {
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                return ['ok' => false, 'error' => 'hash-already-used'];
+            }
+            error_log('[crypto] attach_hash: ' . $e->getMessage());
+            return ['ok' => false, 'error' => 'db-update-failed'];
         } catch (Throwable $e) {
             error_log('[crypto] attach_hash: ' . $e->getMessage());
             return ['ok' => false, 'error' => 'db-update-failed'];
+        } finally {
+            if ($locked) {
+                \Faoxima\Payments\Settlement\PendingInvoices::releaseCreationLock($pdo, Bep20::LOCK);
+            }
         }
     }
 

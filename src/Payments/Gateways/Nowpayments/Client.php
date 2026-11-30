@@ -2,7 +2,8 @@
 
 namespace Faoxima\Payments\Gateways\Nowpayments;
 
-
+use Faoxima\Core\Database\Db;
+use Faoxima\Payments\Gateways\Credentials;
 
 final class Client
 {
@@ -12,13 +13,22 @@ final class Client
             || ($status === 'partially_paid' && $requested > 0 && $paid >= $requested - 0.000001);
     }
 
+    public static function apiKey(): ?string
+    {
+        foreach (['api_nowpayment', 'marchent_tronseller'] as $name) {
+            $value = Db::getPaySettingValue($name);
+            if (Credentials::configured($value)) {
+                return trim($value);
+            }
+        }
+        return null;
+    }
+
     public static function create($domainhosts, $payment, $price_amount, $order_id, $order_description)
     {
-        $row = \Faoxima\Core\Database\Db::select("PaySetting", "ValuePay", "NamePay", "api_nowpayment", "select");
-        $apinowpayments = is_array($row) ? trim((string)($row['ValuePay'] ?? '')) : '';
-        if ($apinowpayments === '' || $apinowpayments === '0') {
-            $row = \Faoxima\Core\Database\Db::select("PaySetting", "ValuePay", "NamePay", "marchent_tronseller", "select");
-            $apinowpayments = is_array($row) ? trim((string)($row['ValuePay'] ?? '')) : '';
+        $apinowpayments = self::apiKey();
+        if ($apinowpayments === null) {
+            return null;
         }
         $curl = curl_init();
         curl_setopt_array($curl, array(
@@ -49,11 +59,9 @@ final class Client
 
     public static function status($paymentid)
     {
-        $row = \Faoxima\Core\Database\Db::select("PaySetting", "ValuePay", "NamePay", "api_nowpayment", "select");
-        $apinowpayments = is_array($row) ? trim((string)($row['ValuePay'] ?? '')) : '';
-        if ($apinowpayments === '' || $apinowpayments === '0') {
-            $row = \Faoxima\Core\Database\Db::select("PaySetting", "ValuePay", "NamePay", "marchent_tronseller", "select");
-            $apinowpayments = is_array($row) ? trim((string)($row['ValuePay'] ?? '')) : '';
+        $apinowpayments = self::apiKey();
+        if ($apinowpayments === null) {
+            return null;
         }
         $curl = curl_init();
         curl_setopt_array($curl, array(

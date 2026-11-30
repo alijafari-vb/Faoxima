@@ -125,7 +125,7 @@ final class CryptoPaymentConversation
             }
             $hashOrderRow = \Faoxima\Core\Database\Db::select("Payment_report", "*", "id_order", $orderId, "select");
             $hashOrderCur = (string) ($hashOrderRow['crypto_currency'] ?? '');
-            $manualCurListHash = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_manual_currencies') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies() : [];
+            $manualCurListHash = \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies(true);
             $isManualHashCur = isset($manualCurListHash[$hashOrderCur]);
 
             if ($isManualHashCur) {
