@@ -12,6 +12,7 @@ if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); head
 require_once __DIR__ . '/lib/csrf.php';
 require_once __DIR__ . '/../botapi.php';
 require_once __DIR__ . '/../function.php';
+require_once __DIR__ . '/../jdf.php';
 
 if (\Faoxima\Admin\Web\Pages\UserRequest::handle(
         _csrf: $_csrf,
@@ -48,6 +49,7 @@ unset($adminWebPage);
     <title>مدیریت کاربر <?php echo htmlspecialchars($user['username'], ENT_QUOTES, 'UTF-8'); ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
     <link rel="stylesheet" href="css/subscriptions.css?v=3">
+    <link rel="stylesheet" href="css/activity.css?v=1">
 <script src="js/money-input.js?v=fx1" defer></script>
 <script src="js/theme.js?v=dark62" defer>
 
@@ -82,16 +84,31 @@ unset($adminWebPage);
                 <div class="profile-identity">
                     <p>شناسه عددی: <bdi><?php echo htmlspecialchars((string)$user['id'], ENT_QUOTES, 'UTF-8'); ?></bdi></p>
                 </div>
-                <a href="https://t.me/<?php echo urlencode($user['username']); ?>" target="_blank" rel="noopener noreferrer" class="tg-btn" aria-label="مشاهدهٔ کاربر در تلگرام">
+                <?php if ($user['username'] !== ''): ?><a href="https://t.me/<?php echo urlencode($user['username']); ?>" target="_blank" rel="noopener noreferrer" class="tg-btn" aria-label="مشاهدهٔ کاربر در تلگرام">
                     <?php echo \Faoxima\Admin\Web\Support\Icons::icon('paper-plane', 'svg-icon'); ?>
                     <bdi><?php echo htmlspecialchars($user['username'], ENT_QUOTES, 'UTF-8'); ?></bdi>
-                </a>
+                </a><?php endif; ?>
                 <span class="badge profile-status <?php echo $status_class; ?>"><?php echo $status_label; ?></span>
             </div>
 
             <?php if ($__hdr_can_manage_subscriptions && !empty($user['id'])):
-                require __DIR__ . '/lib/subscriptions/profile.php';
+                if (empty($user['activity_archive'])) {
+                    require __DIR__ . '/lib/subscriptions/profile.php';
+                }
+                $activityUser = (string) $user['id'];
+                $activityInvoice = '';
+                $activityPath = 'user.php';
+                $activityScope = ['id' => $activityUser];
+                require __DIR__ . '/lib/activity/timeline.php';
             endif; ?>
+
+            <?php if (!empty($user['activity_archive'])): ?>
+        </div>
+    </section>
+</section>
+</body>
+</html>
+<?php return; endif; ?>
 
             <div class="info-grid">
                 <div class="card">

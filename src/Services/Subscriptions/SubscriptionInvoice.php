@@ -122,7 +122,11 @@ final class SubscriptionInvoice
             $params[] = $invoice['subscription_token'];
         }
         $stmt = $pdo->prepare("UPDATE invoice SET user_info = ?, Status = ? $clearInvalidation WHERE $where");
-        $stmt->execute($params);
+        if ($status !== $current) {
+            \Faoxima\Admin\Activity\ActivityActor::observeSubscription($pdo, static fn () => $stmt->execute($params));
+        } else {
+            $stmt->execute($params);
+        }
         if ($stmt->rowCount() > 0) {
             \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
             return $status;

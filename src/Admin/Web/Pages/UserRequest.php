@@ -32,13 +32,27 @@ final class UserRequest
         &$userGiftCodes,
         &$value
     ) {
-        \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
+        $admin = \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
         \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
 
         $query = $pdo->prepare("SELECT * FROM user WHERE id=:id");
-        $query->bindParam("id", $_GET["id"], PDO::PARAM_STR);
+        $targetId = is_string($_GET['id'] ?? null) ? $_GET['id'] : '';
+        $query->bindValue('id', $targetId, PDO::PARAM_STR);
         $query->execute();
         $user = $query->fetch(PDO::FETCH_ASSOC);
+        if ($user === false) {
+            if ($_SERVER['REQUEST_METHOD'] === 'GET' && $targetId !== ''
+                && \Faoxima\Admin\Security\WebAccess::allowsRole($admin, ['administrator'], $adminnumber ?? null)
+                && \Faoxima\Admin\Activity\ActivityHistory::hasUser($pdo, $targetId)) {
+                $user = ['id' => $targetId, 'username' => '', 'activity_archive' => true];
+                $status_class = 'badge-info';
+                $status_label = 'بایگانی‌شده';
+                return true;
+            }
+            http_response_code(404);
+            echo 'کاربر یافت نشد.';
+            return;
+        }
 
         $setting        = \Faoxima\Core\Database\Db::select("setting", "*", null, null);
         $otherservice   = \Faoxima\Core\Database\Db::select("topicid", "idreport", "report", "otherservice", "select")['idreport'];
@@ -128,7 +142,8 @@ final class UserRequest
                 $message = trim((string)($_POST['textmessage'] ?? ''));
                 if ($message !== '') {
                     $messagetext = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_panel_user_admin_message_tpl', "📥 یک پیام از مدیریت برای شما ارسال شد.\n\nمتن پیام : {message}"), ['message' => $message]);
-                    sendmessage($targetUid, $messagetext, null, 'HTML');
+                    $delivery = sendmessage($targetUid, $messagetext, null, 'HTML');
+                    \Faoxima\Admin\Activity\ActivityHistory::recordAdminMessage($pdo, $targetUid, $delivery);
                     if (strlen($setting['Channel_Report']) > 0) {
                         $textmsg = "📌 پیام مدیریت ارسال شد\n\n<blockquote>🪪 ادمین : {$_SESSION['user']}</blockquote>\n<blockquote>👤 گیرنده : {$targetUid}</blockquote>\n<blockquote>متن : {$message}</blockquote>";
                         telegram('sendmessage', [

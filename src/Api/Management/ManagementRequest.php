@@ -27,6 +27,7 @@ final readonly class ManagementRequest
         if (!FaoximaApiCredential::validHeaders($headers, $credential)) {
             EndpointSupport::sendJsonResponse(false, 'token invalid', [], 403);
         }
+        \Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'management', 'admin');
         $data = json_decode($readBody(), true);
         if (!is_array($data)) {
             EndpointSupport::sendJsonResponse(false, 'data invalid', []);

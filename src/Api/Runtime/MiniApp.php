@@ -17,6 +17,8 @@ final class MiniApp
         }
 
         $user = $authenticate($action);
+        $pdo = $GLOBALS['pdo'] ?? null;
+        \Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'miniapp', 'user', (string) ($user['id'] ?? ''));
 
         [$handlerClass, $handlerMode] = self::rx_miniapp_handler_route($actions[$action]);
 

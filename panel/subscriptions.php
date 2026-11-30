@@ -92,6 +92,7 @@ if (ServiceSearch::isPrivate($query) || strlen($query) > ServiceSearch::MAX_QUER
 
 $id = $input($_GET, 'id');
 $invoice = null;
+$archived = null;
 $preview = null;
 $previewError = '';
 $amount = $reason = $selectedAction = '';
@@ -102,8 +103,13 @@ if ($id !== '') {
         $invoice = null;
     }
     if ($invoice === null) {
-        http_response_code(404);
-        $notices['error'] = 'برای این شمارهٔ سفارش، اشتراکی در فهرست مدیریت پیدا نشد.';
+        if (!$isPost && $owner === '' && strlen($id) <= 800) {
+            $archived = \Faoxima\Admin\Activity\ActivityHistory::archive($pdo, $id);
+        }
+        if ($archived === null) {
+            http_response_code(404);
+            $notices['error'] = 'برای این شمارهٔ سفارش، اشتراکی در فهرست مدیریت پیدا نشد.';
+        }
     }
 } elseif ($isPost) {
     http_response_code(400);
@@ -207,6 +213,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
     <link rel="stylesheet" href="css/subscriptions.css?v=4">
+    <link rel="stylesheet" href="css/activity.css?v=1">
     <script src="js/theme.js?v=dark62" defer></script>
     <script src="js/subscriptions.js?v=3" defer></script>
 </head>
@@ -235,7 +242,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
         <div class="subscription-heading">
             <div class="subscription-heading__identity">
                 <span class="subscription-icon"><?= Icons::icon('package') ?></span>
-                <div><span class="subscription-eyebrow">جزئیات اشتراک</span>
+                <div><span class="subscription-eyebrow"><?= $archived !== null ? 'سابقهٔ اشتراک بایگانی‌شده' : 'جزئیات اشتراک' ?></span>
                     <h1><bdi><?= $subscriptionEscape($invoice['username'] ?? $id) ?></bdi></h1>
                 </div>
             </div>
@@ -244,6 +251,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
                     <a class="btn btn-outline" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><?= Icons::icon('user') ?> مدیریت کاربر</a>
                     <a class="btn btn-outline subscription-refresh" href="<?= $subscriptionEscape($detailUrl) ?>"><?= Icons::icon('refresh') ?> بررسی دوباره</a>
                     <?php if ($actions !== []): ?><a class="btn btn-primary" href="#subscription-operations"><?= Icons::icon('sliders') ?> عملیات اشتراک</a><?php endif; ?>
+                    <a class="btn btn-outline" href="#activity-history"><?= Icons::icon('clock') ?> سوابق فعالیت</a>
                 </div>
             <?php endif; ?>
         </div>
@@ -260,6 +268,13 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
         <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
         <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
     <?php endif; ?>
+    <?php if ($invoice !== null || $archived !== null):
+        $activityUser = (string) ($invoice['id_user'] ?? $archived['user_id']);
+        $activityInvoice = $id;
+        $activityPath = 'subscriptions.php';
+        $activityScope = array_filter($detailParams, static fn ($value): bool => $value !== '');
+        require __DIR__ . '/lib/activity/timeline.php';
+    endif; ?>
 </div>
 </section>
 </section>

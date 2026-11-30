@@ -62,7 +62,8 @@ final class TicketRepliesAndDiagnostics
 
 متن پیام :
 $text";
-                sendmessage($user['Processing_value'], $textSendAdminToUser, $Respuseronse, 'HTML');
+                $delivery = sendmessage($user['Processing_value'], $textSendAdminToUser, $Respuseronse, 'HTML');
+                \Faoxima\Admin\Activity\ActivityHistory::recordAdminMessage($pdo, (string) $user['Processing_value'], $delivery);
             }
             if ($photo) {
                 $textSendAdminToUser = "
@@ -70,13 +71,14 @@ $text";
 
 متن پیام :
 $caption";
-                telegram('sendphoto', [
+                $delivery = telegram('sendphoto', [
                     'chat_id' => $user['Processing_value'],
                     'photo' => $photoid,
                     'reply_markup' => $Respuseronse,
                     'caption' => $textSendAdminToUser,
                     'parse_mode' => "HTML",
                 ]);
+                \Faoxima\Admin\Activity\ActivityHistory::recordAdminMessage($pdo, (string) $user['Processing_value'], $delivery);
             }
             \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
             break;

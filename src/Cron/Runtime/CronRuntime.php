@@ -378,6 +378,9 @@ final class CronRuntime
             return false;
         }
 
+        if ($pdoOk) {
+            \Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'cron', 'system');
+        }
         return true;
     }
 

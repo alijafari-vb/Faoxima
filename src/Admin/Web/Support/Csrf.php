@@ -91,6 +91,9 @@ final class Csrf
             header('Content-Type: text/plain; charset=utf-8');
             exit('دسترسی غیرمجاز');
         }
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+            \Faoxima\Admin\Activity\ActivityActor::identify($pdo, 'web', 'admin', (string) $row['id_admin']);
+        }
         return $row;
     }
 }

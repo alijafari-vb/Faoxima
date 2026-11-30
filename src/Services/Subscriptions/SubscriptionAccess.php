@@ -68,6 +68,9 @@ final class SubscriptionAccess
                 $result['subscription_url'] = 'https://' . $GLOBALS['domainhosts'] . '/sub/' . $token;
             }
         }
+        if (($result['status'] ?? '') === 'successful') {
+            \Faoxima\Admin\Activity\ActivityHistory::recordRotation($pdo, $current);
+        }
         SubscriptionStatus::invalidate($location, $name, $id);
         return $result;
     }
