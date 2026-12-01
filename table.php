@@ -4331,6 +4331,8 @@ try {
     error_log('[table.php activity setup] ' . $error->getMessage());
 }
 
+\Faoxima\Admin\Reporting\ManualSales::install($pdo);
+
 $pdo->exec("CREATE TABLE IF NOT EXISTS admin_login_attempt (
     client_key CHAR(64) COLLATE utf8mb4_bin NOT NULL,
     window_started INT UNSIGNED NOT NULL,

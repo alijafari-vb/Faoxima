@@ -85,14 +85,27 @@ final class Statistics
     public static function rx_stats_sales_source(\PDO $pdo)
     {
         self::rx_stats_ensure_sales_history($pdo);
-        return "(SELECT i.id_invoice, i.id_user, CONVERT(i.time_sell USING utf8mb4) COLLATE utf8mb4_unicode_ci AS time_sell, i.name_product, i.price_product,
-                       i.discount_amount, i.discount_code, i.Status
-                FROM invoice i WHERE " . self::rx_stats_historical_sale_predicate('i') . "
-                AND NOT EXISTS (SELECT 1 FROM invoice_sales_history h WHERE h.id_invoice = i.id_invoice)
+        $manual = ManualSales::available($pdo);
+        $legacy = static fn (string $alias): string => !$manual ? '' : " AND NOT EXISTS (
+            SELECT 1 FROM admin_manual_sale m WHERE m.id = CONVERT($alias.id_invoice USING ascii) COLLATE ascii_bin)";
+        $manualSales = $manual ? " UNION ALL SELECT m.id, m.customer_id,
+            CONVERT(m.created_at USING utf8mb4) COLLATE utf8mb4_unicode_ci, " . $pdo->quote(ManualSales::PRODUCT) . ",
+            m.amount, NULL, NULL, 'active' FROM admin_manual_sale m WHERE m.state = 'delivered'" : '';
+        return "(SELECT CONVERT(i.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id_invoice,
+                       CONVERT(i.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id_user,
+                       CONVERT(i.time_sell USING utf8mb4) COLLATE utf8mb4_unicode_ci AS time_sell,
+                       CONVERT(i.name_product USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name_product,
+                       CONVERT(i.price_product USING utf8mb4) COLLATE utf8mb4_unicode_ci AS price_product,
+                       CONVERT(i.discount_amount USING utf8mb4) COLLATE utf8mb4_unicode_ci AS discount_amount,
+                       CONVERT(i.discount_code USING utf8mb4) COLLATE utf8mb4_unicode_ci AS discount_code,
+                       i.Status
+                FROM invoice i WHERE " . self::rx_stats_historical_sale_predicate('i') . $legacy('i') . "
+                AND NOT EXISTS (SELECT 1 FROM invoice_sales_history h
+                    WHERE h.id_invoice = CONVERT(i.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci)
                 UNION ALL
                 SELECT h.id_invoice, h.id_user, CONVERT(COALESCE(h.settled_at, h.time_sell) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS time_sell, h.name_product, h.price_product,
                        h.discount_amount, h.discount_code, 'active' AS Status
-                FROM invoice_sales_history h)";
+                FROM invoice_sales_history h WHERE 1=1" . $legacy('h') . $manualSales . ")";
     }
 
     public static function rx_stats_preserve_invoice_batch(\PDO $pdo, $where, array $params, $mutation, array $mutationParams = [], $limit = 500)
@@ -274,6 +287,15 @@ final class Statistics
     {
         $predicate = self::rx_stats_real_payment_predicate();
         $stmt = $pdo->query("SELECT SUM(price) AS sumpay, Payment_Method, COUNT(price) AS countpay FROM Payment_report WHERE {$predicate} GROUP BY Payment_Method");
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (ManualSales::available($pdo)) {
+            $manual = $pdo->query("SELECT SUM(amount) AS sumpay, 'فروش دستی' AS Payment_Method,
+                SUM(CASE WHEN action='received' THEN 1 ELSE -1 END) AS countpay
+                FROM admin_manual_sale_payment WHERE amount<>0 HAVING SUM(amount)>0")->fetch(PDO::FETCH_ASSOC);
+            if ($manual) {
+                $rows[] = $manual;
+            }
+        }
+        return $rows;
     }
 }

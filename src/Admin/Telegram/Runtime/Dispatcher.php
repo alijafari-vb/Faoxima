@@ -345,6 +345,15 @@ final class Dispatcher
             ) !== true) {
                 return;
             }
+            if (\Faoxima\Admin\Telegram\Handlers\ManualSaleConversation::handle(
+                $pdo instanceof \PDO ? $pdo : null,
+                $adminExecution,
+                (string) ($adminrulecheck['rule'] ?? ''),
+                (array) $update,
+                (array) $user
+            )) {
+                return;
+            }
             if (\Faoxima\Admin\Telegram\Routing\DashboardAndNavigation::handle(
                 CartManage: $CartManage ?? null,
                 NowPaymentsManage: $NowPaymentsManage ?? null,

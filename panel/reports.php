@@ -34,6 +34,9 @@ $number = static fn ($value): string => Pagination::fx_persian_num(number_format
 $day = static fn (DateTimeImmutable $value): string => jdate('Y/m/d', $value->getTimestamp());
 $displayPeriod = $error !== '' && ($_GET['period'] ?? null) === 'custom' ? 'custom' : $filter['period'];
 $activeFilters = ['tab' => $filter['tab'], 'kind' => $filter['kind'], 'dimension' => $filter['dimension']];
+if ($filter['tab'] === 'manual_sales') {
+    $activeFilters['manual_view'] = $filter['manual_view'];
+}
 $unit = ($data['amountLabel'] ?? '') !== '';
 $rangeLabel = $day($filter['from']) . ' تا ' . $day($filter['to']);
 $periodLinks = ['period' => $filter['period'], 'from' => $filter['from']->format('Y-m-d'), 'to' => $filter['to']->format('Y-m-d')];
@@ -44,7 +47,7 @@ $overview = [
 ];
 if ($unit) {
     $overview[] = [$data['amountLabel'], $data['all']['net'], 'wallet', true];
-    if (in_array($filter['tab'], ['sales', 'wallet'], true)) {
+    if (in_array($filter['tab'], ['sales', 'wallet'], true) || (int) $data['all']['outgoing'] > 0) {
         $overview[] = ['مبالغ کاهشی', $data['all']['outgoing'], 'arrow-down', true];
     }
 }
@@ -101,6 +104,15 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
 
         <form class="aw-card aw-filter" method="get" action="reports.php" aria-label="فیلترهای گزارش">
             <input type="hidden" name="tab" value="<?= $escape($filter['tab']) ?>">
+            <?php if ($filter['tab'] === 'manual_sales'): ?>
+                <label>نوع گزارش فروش دستی
+                    <select name="manual_view" data-native-select>
+                        <?php foreach (PanelReport::MANUAL_VIEWS as $key => $label): ?>
+                            <option value="<?= $escape($key) ?>"<?= $filter['manual_view'] === $key ? ' selected' : '' ?>><?= $escape($label) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+            <?php endif; ?>
             <label>بازهٔ گزارش
                 <select name="period" data-report-period data-native-select>
                     <?php foreach (PanelReport::PRESETS as $key => $label): ?>

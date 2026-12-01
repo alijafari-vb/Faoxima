@@ -64,6 +64,7 @@ final class SubscriptionRefunds
     public static function eligible(array $invoice): bool
     {
         return in_array($invoice['Status'] ?? null, ['active', 'sendedwarn', 'send_on_hold', 'on_hold'], true)
+            && ($invoice['bottype'] ?? '') !== \Faoxima\Admin\Reporting\ManualSales::INVOICE_TYPE
             && ($invoice['name_product'] ?? '') !== 'سرویس تست';
     }
 
@@ -268,7 +269,8 @@ final class SubscriptionRefunds
 
     public static function automaticAmount(PDO $pdo, array $invoice, array $live, int $now): ?int
     {
-        if (!in_array($live['status'] ?? '', ['active', 'on_hold', 'expired', 'limited', 'disabled'], true)) {
+        if (($invoice['bottype'] ?? '') === \Faoxima\Admin\Reporting\ManualSales::INVOICE_TYPE
+            || !in_array($live['status'] ?? '', ['active', 'on_hold', 'expired', 'limited', 'disabled'], true)) {
             return null;
         }
         $stmt = $pdo->prepare("SELECT type, time, price, value, output FROM service_other

@@ -65,7 +65,8 @@ final class DashboardRevenue
 
         try {
             $st = $pdo->query("SELECT COALESCE(NULLIF(TRIM(p.category),''),'بدون دسته') AS cat, COALESCE(SUM(i.price_product),0) AS total
-        FROM " . \Faoxima\Admin\Reporting\Statistics::rx_stats_sales_source($pdo) . " i LEFT JOIN product p ON p.name_product = i.name_product
+        FROM " . \Faoxima\Admin\Reporting\Statistics::rx_stats_sales_source($pdo) . " i
+        LEFT JOIN product p ON p.name_product = CONVERT(i.name_product USING utf8mb4) COLLATE utf8mb4_unicode_ci
         WHERE " . \Faoxima\Admin\Reporting\Statistics::rx_stats_historical_sale_predicate('i') . "
         GROUP BY cat ORDER BY total DESC");
             $catRows = [];

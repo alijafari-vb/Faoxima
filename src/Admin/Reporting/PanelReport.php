@@ -14,10 +14,11 @@ use PDO;
 final class PanelReport
 {
     public const TABS = [
-        'sales' => 'فروش اشتراک', 'payments' => 'پرداخت‌ها', 'wallet' => 'کیف پول',
+        'sales' => 'فروش اشتراک', 'manual_sales' => 'فروش دستی', 'payments' => 'پرداخت‌ها', 'wallet' => 'کیف پول',
         'users' => 'عضویت کاربران', 'activity' => 'رویدادها',
     ];
     public const PRESETS = ['7' => '۷ روز اخیر', '30' => '۳۰ روز اخیر', '90' => '۹۰ روز اخیر', 'custom' => 'بازهٔ دلخواه'];
+    public const MANUAL_VIEWS = ['booked' => 'فروش ثبت‌شده', 'collected' => 'وصولی خالص', 'unpaid' => 'ماندهٔ پرداخت‌نشده'];
     private const SALE_LABELS = [
         'purchase' => 'خرید اولیه', 'extend_user' => 'تمدید اشتراک', 'extra_user' => 'حجم اضافه',
         'extra_time_user' => 'زمان اضافه', 'refund' => 'عودت وجه تأییدشده',
@@ -42,11 +43,16 @@ final class PanelReport
         if (!is_string($dimension) || mb_strlen($dimension) > 250 || !is_string($kind) || mb_strlen($kind) > 200) {
             throw new InvalidArgumentException('مقدار فیلتر معتبر نیست.');
         }
+        $manualView = self::choice($input['manual_view'] ?? null, self::MANUAL_VIEWS, 'booked');
+        if ($tab === 'manual_sales' && !in_array($kind, $manualView === 'collected' ? ['received', 'reversed'] : ['paid', 'unpaid'], true)) {
+            $kind = '';
+        }
 
         return [
             'tab' => $tab, 'period' => $preset, 'from' => $start, 'to' => $end,
             'start' => $start->getTimestamp(), 'end' => $end->modify('+1 day')->getTimestamp(),
             'dimension' => trim($dimension), 'kind' => trim($kind),
+            'manual_view' => $manualView,
         ];
     }
 
@@ -74,7 +80,7 @@ final class PanelReport
 
     public static function load(PDO $pdo, array $filter): array
     {
-        [$source, $labels, $amountLabel, $dimensionLabel] = self::source($pdo, $filter['tab']);
+        [$source, $labels, $amountLabel, $dimensionLabel] = self::source($pdo, $filter['tab'], $filter['manual_view'] ?? 'booked');
         $region = 'event_at >= ? AND event_at < ?';
         $range = [$filter['start'], $filter['end']];
         $options = self::rows($pdo, "SELECT dimension, COUNT(*) AS quantity FROM ($source) report_events
@@ -94,7 +100,7 @@ final class PanelReport
             }
         }
         $kindLabel = match ($filter['tab']) {
-            'sales' => 'نوع فروش', 'payments' => 'وضعیت پرداخت', 'wallet' => 'جهت گردش',
+            'sales' => 'نوع فروش', 'manual_sales' => 'نوع ثبت', 'payments' => 'وضعیت پرداخت', 'wallet' => 'جهت گردش',
             'users' => 'نوع حساب', 'activity' => 'نوع انجام‌دهنده',
         };
         $all = self::rows($pdo, "SELECT COUNT(*) AS quantity, COUNT(DISTINCT member_id) AS members,
@@ -130,7 +136,7 @@ final class PanelReport
             }
             fputcsv($output, [$section, ...$dates, $label, $count, $amount], ',', '"', '');
         };
-        $line(self::TABS[$filter['tab']], 'جمع', $report['all']['quantity'], $report['amountLabel'] === '' ? '' : $report['all']['net']);
+        $line(self::TABS[$filter['tab']], $report['amountLabel'] ?: 'جمع', $report['all']['quantity'], $report['amountLabel'] === '' ? '' : $report['all']['net']);
         foreach ([['تفکیک گزارش', 'groups', 'label'], [$report['dimensionLabel'], 'details', 'dimension'],
             ['روند روزانه (گردش مبلغ)', 'trend', 'bucket']] as [$title, $key, $label]) {
             foreach ($report[$key] as $entry) {
@@ -160,24 +166,48 @@ final class PanelReport
             THEN UNIX_TIMESTAMP(REPLACE($column, '/', '-')) END";
     }
 
-    private static function source(PDO $pdo, string $tab): array
+    private static function source(PDO $pdo, string $tab, string $manualView): array
     {
+        if ($tab === 'manual_sales') {
+            $view = self::MANUAL_VIEWS[$manualView] ?? self::MANUAL_VIEWS['booked'];
+            $empty = "SELECT 0 AS event_at, NULL AS member_id, '' AS kind, '' AS dimension, 0 AS amount WHERE 1=0";
+            if (!ManualSales::available($pdo)) {
+                return [$empty, [], $view, 'موقعیت'];
+            }
+            if ($manualView === 'collected') {
+                return ["SELECT e.occurred_at AS event_at, m.customer_id AS member_id, e.action AS kind,
+                    m.panel_name AS dimension, e.amount AS amount FROM admin_manual_sale_payment e
+                    JOIN admin_manual_sale m ON m.id=e.sale_id WHERE e.amount<>0",
+                    ['received' => 'دریافت وجه', 'reversed' => 'اصلاح دریافت'], $view, 'موقعیت'];
+            }
+            $unpaid = $manualView === 'unpaid' ? ' AND m.paid_at IS NULL' : '';
+            return ["SELECT m.created_at AS event_at, m.customer_id AS member_id,
+                CASE WHEN m.paid_at IS NULL THEN 'unpaid' ELSE 'paid' END AS kind,
+                m.panel_name AS dimension, m.amount AS amount FROM admin_manual_sale m WHERE m.state='delivered' $unpaid",
+                ['paid' => 'پرداخت‌شده', 'unpaid' => 'پرداخت‌نشده'], $view, 'موقعیت'];
+        }
         if ($tab === 'sales') {
             $purchase = Statistics::rx_stats_sales_source($pdo);
             $saleTime = self::eventTime('s.time_sell');
             $extraTime = self::eventTime('o.time');
             $refundTime = self::eventTime('r.resolved_at');
             $invoiceReference = "CASE WHEN JSON_VALID(o.value) THEN JSON_UNQUOTE(JSON_EXTRACT(o.value, '$.invoice_id')) END";
-            $sql = "SELECT $saleTime AS event_at, s.id_user AS member_id, 'purchase' AS kind,
+            $sql = "SELECT $saleTime AS event_at, CONVERT(s.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci AS member_id, 'purchase' AS kind,
                     NULLIF(i.Service_location,'') AS dimension, " . self::number('s.price_product') . " AS amount
-                FROM $purchase s LEFT JOIN invoice i ON i.id_invoice = s.id_invoice AND BINARY i.id_invoice = BINARY s.id_invoice
+                FROM $purchase s LEFT JOIN invoice i
+                    ON CONVERT(i.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci = s.id_invoice
+                    AND BINARY i.id_invoice = BINARY s.id_invoice
                 UNION ALL
                 SELECT $extraTime, o.id_user, o.type, NULLIF(i.Service_location,''), " . self::number('o.price') . "
-                FROM service_other o LEFT JOIN invoice i ON i.id_invoice = $invoiceReference AND BINARY i.id_invoice = BINARY ($invoiceReference)
+                FROM service_other o LEFT JOIN invoice i
+                    ON i.id_invoice = CONVERT($invoiceReference USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                    AND BINARY i.id_invoice = BINARY ($invoiceReference)
                 WHERE (o.type = 'extend_user' AND o.status = 'paid') OR (o.type IN ('extra_user','extra_time_user') AND o.status IN ('done','paid'))
                 UNION ALL
                 SELECT $refundTime, r.id_user, 'refund', NULLIF(i.Service_location,''), -r.refund_amount
-                FROM cancel_service r LEFT JOIN invoice i ON i.id_invoice = r.id_invoice AND BINARY i.id_invoice = BINARY r.id_invoice
+                FROM cancel_service r LEFT JOIN invoice i
+                    ON i.id_invoice = CONVERT(r.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                    AND BINARY i.id_invoice = BINARY r.id_invoice
                 WHERE r.status = 'accept' AND r.refund_amount IS NOT NULL";
             return [$sql, self::SALE_LABELS, 'فروش خالص اشتراک', 'موقعیت فعلی اشتراک'];
         }
@@ -185,12 +215,18 @@ final class PanelReport
             $paid = Statistics::rx_stats_real_payment_predicate('p');
             $created = self::eventTime('p.time');
             $updated = self::eventTime('p.at_updated');
+            $manual = ManualSales::available($pdo) ? " UNION ALL SELECT e.occurred_at, m.customer_id,
+                CASE WHEN e.action='received' THEN 'paid' ELSE 'manual_correction' END,
+                'فروش دستی', e.amount FROM admin_manual_sale_payment e
+                JOIN admin_manual_sale m ON m.id=e.sale_id WHERE e.amount<>0" : '';
             return ["SELECT CASE WHEN p.payment_Status = 'paid' THEN COALESCE($updated, $created) ELSE $created END AS event_at,
-                    p.id_user AS member_id, COALESCE(NULLIF(LOWER(p.payment_Status), ''),'unknown') AS kind,
+                    CONVERT(p.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci AS member_id,
+                    COALESCE(NULLIF(LOWER(p.payment_Status), ''),'unknown') AS kind,
                     NULLIF(p.Payment_Method,'') AS dimension, CASE WHEN $paid THEN " . self::number('p.price') . " ELSE 0 END AS amount
-                FROM Payment_report p WHERE p.Payment_Method NOT IN ('add balance by admin','low balance by admin')",
+                FROM Payment_report p WHERE p.Payment_Method NOT IN ('add balance by admin','low balance by admin') $manual",
                 ['paid' => 'پرداخت‌شده', 'waiting' => 'در انتظار بررسی', 'unpaid' => 'پرداخت‌نشده',
-                    'reject' => 'ردشده', 'processing' => 'در حال پردازش', 'unknown' => 'نامشخص', 'cancelled' => 'لغوشده'],
+                    'reject' => 'ردشده', 'processing' => 'در حال پردازش', 'unknown' => 'نامشخص', 'cancelled' => 'لغوشده',
+                    'manual_correction' => 'اصلاح دریافت فروش دستی'],
                 'دریافت ثبت‌شده', 'روش پرداخت'];
         }
         if ($tab === 'wallet') {
