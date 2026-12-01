@@ -3,6 +3,8 @@
 namespace Faoxima\Services\Fulfillment;
 
 use Faoxima\Admin\Reporting\Statistics;
+use Faoxima\Services\Panels\ConnectionPolicy;
+use Faoxima\Services\Subscriptions\PlanLabel;
 use PDO;
 use Throwable;
 use RuntimeException;
@@ -280,6 +282,9 @@ final class Purchase
 
     public static function provisionWalletPurchase($provider, array $panel, array $product, string $username, array $payload, bool $adoptVerifiedResult = true): array
     {
+        if (PlanLabel::isCustom($product) && ConnectionPolicy::supported($panel) && isset($product['ip_limit'])) {
+            $payload['ip_limit'] = (int) $product['ip_limit'];
+        }
         try {
             $remote = $provider->createUser($panel['name_panel'], $product['code_product'], $username, $payload, true);
         } catch (Throwable $error) {
@@ -500,18 +505,19 @@ final class Purchase
             }
             return \Faoxima\Payments\Fulfillment\Settlement::abort($pdo, $order_id, $rxToken, 'invoice_not_found', false);
         }
-        $userAgent = $Balance_id['agent'] ?? 'f';
-        $stmt = $pdo->prepare("SELECT * FROM product WHERE name_product = :name AND (FIND_IN_SET(:loc, Location) > 0 OR Location = '/all') AND (FIND_IN_SET(:agent, REPLACE(agent, ' ', '')) > 0 OR agent IN ('all', 'allusers'))");
-        $stmt->execute([':name' => $get_invoice['name_product'], ':loc' => $get_invoice['Service_location'], ':agent' => $userAgent]);
-        $info_product = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($get_invoice['name_product'] == "🛍 حجم دلخواه" || $get_invoice['name_product'] == "⚙️ سرویس دلخواه") {
-            $info_product['data_limit_reset'] = "no_reset";
-            $info_product['Volume_constraint'] = $get_invoice['Volume'];
-            $info_product['name_product'] = $textbotlang['users']['customsellvolume']['title'];
-            $info_product['code_product'] = "customvolume";
-            $info_product['Service_time'] = $get_invoice['Service_time'];
-            $info_product['price_product'] = $get_invoice['price_product'];
+        $custom = PlanLabel::isCustom($get_invoice);
+        if ($custom) {
+            $info_product = [
+                'data_limit_reset' => 'no_reset',
+                'Volume_constraint' => $get_invoice['Volume'],
+                'name_product' => $get_invoice['name_product'],
+                'code_product' => 'customvolume',
+                'Service_time' => $get_invoice['Service_time'],
+                'price_product' => $get_invoice['price_product'],
+                'ip_limit' => (int) ($get_invoice['ip_limit'] ?? 0),
+            ];
         } else {
+            $userAgent = $Balance_id['agent'] ?? 'f';
             $stmt = $pdo->prepare("SELECT * FROM product WHERE name_product = :name AND (FIND_IN_SET(:loc, Location) > 0 OR Location = '/all') AND (FIND_IN_SET(:agent, REPLACE(agent, ' ', '')) > 0 OR agent IN ('all', 'allusers'))");
             $stmt->execute([':name' => $get_invoice['name_product'], ':loc' => $get_invoice['Service_location'], ':agent' => $userAgent]);
             $info_product = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -596,6 +602,9 @@ final class Purchase
             'username' => $Balance_id['username'],
             'type' => 'buy'
         );
+        if ($custom && ConnectionPolicy::supported($marzban_list_get)) {
+            $datac['ip_limit'] = $info_product['ip_limit'];
+        }
         if (method_exists(\Faoxima\Services\Fulfillment\StockPresentation::class, 'nmPanelNationalEnabled') && \Faoxima\Services\Fulfillment\Inventory::nmPanelNationalEnabled($marzban_list_get)) {
             if ($rxPhase === 'reconcile') {
                 return \Faoxima\Payments\Fulfillment\Settlement::manualReview($pdo, $order_id, $rxToken, 'national_stock_buy_unverifiable', ['username' => (string) $username_ac]);

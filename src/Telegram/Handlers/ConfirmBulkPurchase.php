@@ -56,6 +56,7 @@ final class ConfirmBulkPurchase
                 $info_product['name_product'] = $textbotlang['users']['customsellvolume']['title'];
                 $info_product['code_product'] = "customvolume";
                 $info_product['Service_time'] = $parts[1];
+                $info_product['ip_limit'] = \Faoxima\Services\Panels\ConnectionPolicy::customIpLimit($marzban_list_get);
                 try {
                     $info_product['price_product'] = \Faoxima\Orders\Pricing\CustomDuration::fx_custom_price($marzban_list_get, $user['agent'], $parts[2], $parts[1]);
                 } catch (InvalidArgumentException $e) {
@@ -163,7 +164,10 @@ final class ConfirmBulkPurchase
                 'username' => $username,
                 'type' => 'buyomdh'
             );
-            if ($info_product['inbounds'] != null) {
+            if ($info_product['code_product'] === 'customvolume') {
+                $datac['ip_limit'] = (int) ($info_product['ip_limit'] ?? 0);
+            }
+            if (!empty($info_product['inbounds'])) {
                 $marzban_list_get['inboundid'] = $info_product['inbounds'];
             }
             $notifctions = json_encode(array(

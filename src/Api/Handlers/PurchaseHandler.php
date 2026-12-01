@@ -186,6 +186,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         if (!empty($customService)) {
             $fxSnapshot = \Faoxima\Orders\Pricing\CustomDuration::fx_custom_snapshot($panel, $this->user['agent'] ?? 'f', $product['Volume_constraint'], $product['Service_time'], $product['price_product'], $fxSnapshot);
+            $fxSnapshot = ($fxSnapshot ?? []) + ['product' => 'customvolume'];
         }
 
         $existingOrder = \Faoxima\Services\Fulfillment\Purchase::outstandingWalletInvoice(
@@ -1029,6 +1030,7 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
             'Location'          => $panel['name_panel'],
             'agent'             => $agent,
             'price_product'     => $price,
+            'ip_limit'          => \Faoxima\Services\Panels\ConnectionPolicy::customIpLimit($panel),
         ];
     }
 

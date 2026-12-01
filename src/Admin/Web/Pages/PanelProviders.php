@@ -8,6 +8,7 @@ use Faoxima\Admin\Activity\ActivityHistory;
 use Faoxima\Admin\Web\Support\PanelConfirmation;
 use Faoxima\Core\Database\SelectCache;
 use Faoxima\Payments\Fulfillment\Store;
+use Faoxima\Services\Panels\ConnectionPolicy;
 use Faoxima\Services\Panels\Drivers\Rebecca;
 use Faoxima\Services\Panels\PanelFeatures;
 use Faoxima\Services\Panels\PanelLimits;
@@ -40,6 +41,7 @@ final class PanelProviders
         'remna_api_token' => 'توکن Remnawave', 'xui_api_token' => 'توکن X-UI',
     ];
     private const CONNECTION_FIELDS = ['url_panel', 'username_panel', 'rebecca_service_id', 'remna_squad', 'inboundid'];
+    private const IP_GUARD = ['onipguard' => 'فعال', 'offipguard' => 'غیرفعال'];
 
     public static function list(PDO $pdo): array
     {
@@ -56,7 +58,7 @@ final class PanelProviders
     public static function revision(array $panel, string $key): string
     {
         $fields = array_merge(array_keys(self::OPTIONS), array_keys(self::ROLE_FIELDS), self::CONNECTION_FIELDS, array_keys(self::CREDENTIALS),
-            ['id', 'type', 'name_panel', 'code_panel', 'shop_features', 'limit_panel']);
+            ['id', 'type', 'name_panel', 'code_panel', 'shop_features', 'limit_panel', 'ip_limit_guard', 'national_net_status']);
         return PanelSettings::revision(array_intersect_key($panel, array_flip($fields)), $key);
     }
 
@@ -97,7 +99,11 @@ final class PanelProviders
                 foreach ($change as $field => $value) {
                     $audit[$field] = isset(self::CREDENTIALS[$field]) || in_array($field, ['url_panel', 'username_panel'], true)
                         ? ['label' => self::CREDENTIALS[$field] ?? ($field === 'url_panel' ? 'نشانی اتصال' : 'نام کاربری اتصال'), 'updated' => true]
-                        : ['label' => self::OPTIONS[$field][0] ?? self::ROLE_FIELDS[$field] ?? $field, 'before' => $current[$field], 'after' => $value];
+                        : ['label' => self::OPTIONS[$field][0] ?? self::ROLE_FIELDS[$field] ?? match ($field) {
+                            'shop_features' => 'قابلیت‌ها و سیاست اتصال موقعیت',
+                            'ip_limit_guard' => 'پایش محدودیت IP',
+                            default => $field,
+                        }, 'before' => $current[$field], 'after' => $value];
                 }
                 ActivityHistory::recordAdminSettings($pdo, (string) $admin['id_admin'], 'provider:' . $current['code_panel'], $audit);
             });
@@ -130,12 +136,12 @@ final class PanelProviders
             $change['limit_panel'] = $capacity;
         }
 
+        $before = self::features($current);
+        $after = $before;
         if (isset($post['features'])) {
             if (!is_array($post['features']) || array_diff_key($post['features'], self::FEATURES) !== []) {
                 throw new InvalidArgumentException('قابلیت انتخاب‌شده معتبر نیست.');
             }
-            $before = self::features($current);
-            $after = $before;
             foreach ($post['features'] as $name => $value) {
                 if ($value === '') {
                     unset($after[$name]);
@@ -147,9 +153,49 @@ final class PanelProviders
                     throw new InvalidArgumentException('وضعیت قابلیت معتبر نیست.');
                 }
             }
-            if ($before !== $after) {
-                $change['shop_features'] = json_encode($after, JSON_THROW_ON_ERROR);
+        }
+        if (isset($post['connection_policy'])) {
+            $policy = $post['connection_policy'];
+            if (!is_array($policy) || !ConnectionPolicy::supported($current) || !array_key_exists('shop_features', $current)
+                || array_diff(array_keys($policy), ['guard', 'mode', 'cooldown', 'custom_limit']) !== []) {
+                throw new InvalidArgumentException('تنظیمات اتصال برای این موقعیت معتبر نیست.');
             }
+            $notice = ConnectionPolicy::notification($current);
+            if (isset($policy['guard'])) {
+                $guard = $policy['guard'];
+                if (!is_string($guard) || !isset(self::IP_GUARD[$guard]) || !array_key_exists('ip_limit_guard', $current)) {
+                    throw new InvalidArgumentException('وضعیت پایش محدودیت IP معتبر نیست.');
+                }
+                if ($guard !== ($current['ip_limit_guard'] ?? 'offipguard')) {
+                    $change['ip_limit_guard'] = $guard;
+                }
+            }
+            $mode = $policy['mode'] ?? $notice['mode'];
+            if (!is_string($mode) || !isset(ConnectionPolicy::NOTICE_MODES[$mode])) {
+                throw new InvalidArgumentException('شیوهٔ اعلان تغییر اتصال معتبر نیست.');
+            }
+            if ($mode !== $notice['mode'] || isset($change['ip_limit_guard'])) {
+                $after['ip_notice_mode'] = $mode;
+                $after['ip_notice_revision'] = bin2hex(random_bytes(8));
+            }
+            if (isset($policy['cooldown'])) {
+                $cooldown = self::connectionNumber($policy['cooldown'], ConnectionPolicy::MAX_COOLDOWN, 'فاصلهٔ اعلان‌ها');
+                if ($cooldown !== $notice['cooldown']) {
+                    $after['ip_notice_cooldown'] = $cooldown;
+                }
+            }
+            if (isset($policy['custom_limit'])) {
+                if (!ConnectionPolicy::supportsCustomLimit($current)) {
+                    throw new InvalidArgumentException('این موقعیت از محدودیت IP سرویس دلخواه پشتیبانی نمی‌کند.');
+                }
+                $limit = self::connectionNumber($policy['custom_limit'], ConnectionPolicy::MAX_CUSTOM_LIMIT, 'سقف IP سرویس دلخواه');
+                if ($limit !== ConnectionPolicy::customIpLimit($current)) {
+                    $after['custom_ip_limit'] = $limit;
+                }
+            }
+        }
+        if ($before !== $after) {
+            $change['shop_features'] = json_encode($after, JSON_THROW_ON_ERROR);
         }
 
         $pricing = $post['pricing'] ?? [];
@@ -237,6 +283,15 @@ final class PanelProviders
     {
         $decoded = json_decode((string) ($panel['shop_features'] ?? ''), true);
         return is_array($decoded) ? $decoded : [];
+    }
+
+    private static function connectionNumber(mixed $raw, int $max, string $label): int
+    {
+        $value = is_string($raw) ? ServiceSearch::asciiDigits(trim($raw)) : '';
+        if (!preg_match('/\A[0-9]{1,4}\z/', $value) || (int) $value > $max) {
+            throw new InvalidArgumentException("«{$label}» باید عددی از ۰ تا $max باشد.");
+        }
+        return (int) $value;
     }
 
     public static function registerRebecca(PDO $pdo, array $input, array $admin): int

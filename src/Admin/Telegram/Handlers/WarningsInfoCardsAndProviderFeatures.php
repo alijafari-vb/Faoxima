@@ -340,8 +340,18 @@ final class WarningsInfoCardsAndProviderFeatures
                 $assignments[] = $column . ' = ?';
             }
             $identity = [$panel['id'], $panel['code_panel']];
-            $stmt = $pdo->prepare('UPDATE marzban_panel SET ' . implode(', ', $assignments) . ' WHERE id = ? AND code_panel = ?');
-            $stmt->execute([...array_values($changes), ...$identity]);
+            $updatesShopFeatures = array_key_exists('shop_features', $changes);
+            $stmt = $pdo->prepare('UPDATE marzban_panel SET ' . implode(', ', $assignments) . ' WHERE id = ? AND code_panel = ?'
+                . ($updatesShopFeatures ? ' AND BINARY shop_features <=> ?' : ''));
+            $params = [...array_values($changes), ...$identity];
+            if ($updatesShopFeatures) {
+                $params[] = $panel['shop_features'] ?? null;
+            }
+            $stmt->execute($params);
+            if ($updatesShopFeatures && $stmt->rowCount() === 0) {
+                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($adminId, 'تنظیمات این موقعیت تغییر کرده است. دوباره موقعیت را باز کنید.', $backKeyboard, 'HTML');
+                return null;
+            }
             if ($stmt->rowCount() > 0) {
                 \Faoxima\Core\Database\SelectCache::clearSelectCache('marzban_panel');
                 \Faoxima\Core\Database\SelectCache::faoxima_bust_bot_selectcache('marzban_panel');

@@ -39,7 +39,7 @@ final class Schedules
             'logs_cleanup' => ['script' => 'logs_cleanup.php', 'admin_label' => 'پاکسازی لاگ API', 'instruction' => '🧹 پاکسازی لاگ‌های قدیمی API — %s', 'default' => ['unit' => 'day', 'value' => 7]],
             'pin_expire' => ['script' => 'pin_expire.php', 'admin_label' => 'انقضای پین پیام', 'instruction' => '📌 لغو خودکار پیام‌های پین‌شده منقضی — %s', 'default' => ['unit' => 'minute', 'value' => 5]],
             'notification_expire' => ['script' => 'notification_expire.php', 'admin_label' => 'انقضای اعلان مینی‌اپ', 'instruction' => '🔔 حذف خودکار اعلان منقضی مینی‌اپ — %s', 'default' => ['unit' => 'minute', 'value' => 5]],
-            'ip_block_notify' => ['script' => 'ip_block_notify.php', 'admin_label' => 'اطلاع مسدودشدن IP', 'instruction' => '📶 اطلاع‌رسانی مسدودشدن IP قبلی — %s', 'default' => ['unit' => 'minute', 'value' => 1]],
+            'ip_block_notify' => ['script' => 'ip_block_notify.php', 'admin_label' => 'اعلان تغییر اتصال', 'instruction' => '📶 بررسی تغییر نشانی‌های اتصال — %s', 'default' => ['unit' => 'minute', 'value' => 1]],
             'public_log_drain' => ['script' => 'public_log_drain.php', 'admin_label' => 'گزارش عمومی', 'instruction' => '📣 تخلیه صف گزارش عمومی خرید — %s', 'default' => ['unit' => 'minute', 'value' => 1]],
             'auto_file_delivery' => ['script' => 'auto_file_delivery.php', 'admin_label' => 'ارسال فایل خرید', 'instruction' => '📎 ارسال فایل خریدهای ثبت‌شده — %s', 'default' => ['unit' => 'minute', 'value' => 1]],
             'queued_renewal' => ['script' => 'QueuedRenewalProcessor.php', 'admin_label' => 'رزرو اشتراک', 'instruction' => '🔋 بررسی و فعال‌سازی رزروهای اشتراک — %s', 'default' => ['unit' => 'minute', 'value' => 5]],
@@ -690,8 +690,10 @@ final class Schedules
             case 'ip_block_notify':
                 return self::rx_cron_work_probe(
                     $pdo,
-                    "SELECT 1 FROM invoice INNER JOIN marzban_panel ON marzban_panel.name_panel = invoice.Service_location"
+                    "SELECT 1 FROM invoice INNER JOIN marzban_panel ON marzban_panel.name_panel = CONVERT(invoice.Service_location USING utf8mb4) COLLATE utf8mb4_unicode_ci"
                     . " WHERE marzban_panel.type IN ('x-ui_single','rebecca') AND marzban_panel.ip_limit_guard = 'onipguard'"
+                    . " AND BINARY COALESCE(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(marzban_panel.shop_features),"
+                    . " marzban_panel.shop_features, '{}'), '$.ip_notice_mode')), '') <> 'off'"
                     . " AND invoice.Status = 'active' AND invoice.ip_limit IS NOT NULL AND invoice.ip_limit != '0' LIMIT 1"
                 );
         }

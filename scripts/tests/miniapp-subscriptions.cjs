@@ -68,7 +68,10 @@ const server = createServer(async (request, response) => {
                 payload = { payment_status: 'manual_review', operation_status: 'manual_review', order_id: data.order_id, method: 'plisio' };
             }
         } else if (action === 'countries') {
-            payload = [{ id: 'rb', name: 'ربکا', is_username: true, is_username_required: true }];
+            payload = [{ id: 'rb', name: 'ربکا', is_username: true, is_username_required: true, is_custom: true }];
+        } else if (action === 'custom_price') {
+            payload = { price: Number(data.traffic_gb) * 10000, price_per_gb: 10000, traffic_min: 1, traffic_max: 20,
+                time_min: 7, time_max: 30, duration_pricing: false, ip_limit: 2 };
         } else if (action === 'categories' || action === 'time_ranges') {
             payload = [];
         } else if (action === 'services') {
@@ -229,6 +232,12 @@ const server = createServer(async (request, response) => {
         assert.doesNotMatch(await page.locator('#view').innerText(), /40 گیگ nn/);
         assert.equal(await page.locator('#ss-connection').inputValue(), secret);
         assert.ok(calls.some(call => call.action === 'purchase' && call.data.custom_username === 'new-fixture-user'));
+        await page.reload();
+        await page.locator('[data-mode="custom"]').click();
+        await page.locator('#pick-custom').click();
+        await page.getByRole('heading', { name: 'خلاصهٔ سفارش' }).waitFor();
+        const customLimit = page.locator('.buy-order-card .kv').filter({ hasText: 'سقف IP هم‌زمان' });
+        assert.equal(await customLimit.locator('.kv-value').innerText(), '۲');
         assert.deepEqual(errors, []);
         await page.goto(`${origin}/#/transfer`);
         await page.locator('#transfer-recipient').fill('۱۲۳۴۵۶۷۸۹');

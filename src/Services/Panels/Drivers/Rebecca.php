@@ -747,36 +747,49 @@ final class Rebecca
 }
 
     public static function rebeccaClientIpSummary($namePanel, string $username)
-{
-    $config = self::getRebeccaPanelConfig($namePanel);
-    if ($config['status'] === false) {
-        return $config;
-    }
-    $response = self::rebeccaApiRequest($config, 'GET', '/api/core/access/insights');
-    $decoded = self::rebeccaDecodeResponse($response);
-    if ($decoded['status'] === false) {
-        return $decoded;
-    }
-    $items = is_array($decoded['data']['items'] ?? null) ? $decoded['data']['items'] : [];
-    $rawIps = [];
-    foreach ($items as $item) {
-        if (!is_array($item)) {
-            continue;
+    {
+        $insights = self::rebeccaClientIpIndex($namePanel);
+        if (!$insights['status']) {
+            return $insights;
         }
-        $itemUserKey = (string) ($item['user_key'] ?? '');
-        $itemUserLabel = (string) ($item['user_label'] ?? '');
-        if ($itemUserKey !== $username && $itemUserLabel !== $username) {
-            continue;
+        $ips = $insights['users'][$username] ?? [];
+        return ['status' => true, 'count' => count($ips), 'raw' => $ips];
+    }
+
+    public static function rebeccaClientIpIndex($namePanel): array
+    {
+        $config = self::getRebeccaPanelConfig($namePanel);
+        if ($config['status'] === false) {
+            return $config;
         }
-        $sources = is_array($item['sources'] ?? null) ? $item['sources'] : [];
-        foreach ($sources as $ip) {
-            if (is_string($ip) && $ip !== '' && !in_array($ip, $rawIps, true)) {
-                $rawIps[] = $ip;
+        $response = self::rebeccaApiRequest($config, 'GET', '/api/core/access/insights');
+        $decoded = self::rebeccaDecodeResponse($response);
+        if ($decoded['status'] === false) {
+            return $decoded;
+        }
+        $items = $decoded['data']['items'] ?? null;
+        if (!is_array($items)) {
+            return ['status' => false, 'msg' => 'Invalid access insights'];
+        }
+        $users = [];
+        foreach ($items as $item) {
+            if (!is_array($item) || !is_array($item['sources'] ?? null)) {
+                continue;
+            }
+            $names = array_unique([(string) ($item['user_key'] ?? ''), (string) ($item['user_label'] ?? '')]);
+            foreach ($names as $name) {
+                if ($name === '') {
+                    continue;
+                }
+                foreach ($item['sources'] as $ip) {
+                    if (is_string($ip) && $ip !== '') {
+                        $users[$name][$ip] = $ip;
+                    }
+                }
             }
         }
+        return ['status' => true, 'users' => array_map('array_values', $users)];
     }
-    return ['status' => true, 'count' => count($rawIps), 'raw' => $rawIps];
-}
 
     public static function rebeccaCapabilityPermissions(array $admin)
 {

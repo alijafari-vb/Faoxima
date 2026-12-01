@@ -470,6 +470,11 @@ final class PurchaseSelection
             $previewSymbolicLimitText = \Faoxima\Telegram\Support\Texts::faoxima_symbolic_limit_label($info_product);
             if ($previewSymbolicLimitText !== null) {
                 $textin .= "\n" . \Faoxima\Telegram\Support\MessageTemplates::get('service_preview_line_user_count', [], ['count' => $previewSymbolicLimitText]);
+            } elseif (($parts[0] ?? '') === 'customvolume') {
+                $limit = \Faoxima\Services\Panels\ConnectionPolicy::customIpLimit($marzban_list_get);
+                if ($limit > 0) {
+                    $textin .= "\n" . \Faoxima\Telegram\Support\MessageTemplates::get('service_preview_line_ip_limit', ['count' => $limit]);
+                }
             } elseif (($marzban_list_get['type'] ?? '') == 'x-ui_single' && (($marzban_list_get['ip_limit_guard'] ?? '') === 'onipguard')) {
                 $previewIpLimit = intval($info_product['ip_limit'] ?? 0);
                 $previewIpLimitText = $previewIpLimit > 0 ? \Faoxima\Telegram\Support\MessageTemplates::get('service_info_user_count', ['count' => $previewIpLimit]) : \Faoxima\Telegram\Support\MessageTemplates::plain('service_unlimited');

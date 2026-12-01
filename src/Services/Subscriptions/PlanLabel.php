@@ -43,14 +43,7 @@ final class PlanLabel
             return $terms === null ? 'تست' : 'تست ' . $terms;
         }
 
-        $code = trim((string) ($row['code_product'] ?? ''));
-        $isCustom = in_array($code, ['customvolume', 'custom_volume'], true);
-        if ($code === '') {
-            $snapshot = json_decode((string) ($row['pricing_snapshot'] ?? ''), true);
-            $isCustom = in_array($snapshot['product'] ?? '', ['customvolume', 'custom_volume'], true)
-                || (empty($snapshot['catalog_product_id']) && in_array($name, ['⚙️ سرویس دلخواه', '🛍 حجم دلخواه', 'سرویس سفارشی'], true));
-        }
-        if ($isCustom) {
+        if (self::isCustom($row)) {
             [$traffic, $time] = self::terms($row);
             $traffic = $traffic === 'نامحدود' ? 'حجم نامحدود' : str_replace([' گیگ', ' مگ'], ['گ', 'م'], $traffic);
             $time = $time === 'نامحدود' ? 'زمان نامحدود' : str_replace(' روز', 'ر', $time);
@@ -61,6 +54,18 @@ final class PlanLabel
             $name = self::readableTerms($row);
         }
         return $name === null ? null : 'پیش‌فرض (' . $name . ')';
+    }
+
+    public static function isCustom(array $row): bool
+    {
+        $code = trim((string) ($row['code_product'] ?? ''));
+        if ($code !== '') {
+            return in_array($code, ['customvolume', 'custom_volume'], true);
+        }
+        $snapshot = json_decode((string) ($row['pricing_snapshot'] ?? ''), true);
+        return in_array($snapshot['product'] ?? '', ['customvolume', 'custom_volume'], true)
+            || (empty($snapshot['catalog_product_id'])
+                && in_array(trim((string) ($row['name_product'] ?? '')), ['⚙️ سرویس دلخواه', '🛍 حجم دلخواه', 'سرویس سفارشی'], true));
     }
 
     private static function readableTerms(array $row): ?string

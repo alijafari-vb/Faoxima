@@ -32,6 +32,8 @@ final class ServiceProductIdentity
         $id = self::catalogId($product['id'] ?? null);
         if ($id !== null) {
             $snapshot = ($snapshot ?? []) + ['catalog_product_id' => $id];
+        } elseif (Plans::renewalIsCustomCode($product['code_product'] ?? '')) {
+            $snapshot = ($snapshot ?? []) + ['product' => 'customvolume'];
         }
         ExchangePricing::fxStoreInvoiceSnapshot($invoiceId, $snapshot);
     }

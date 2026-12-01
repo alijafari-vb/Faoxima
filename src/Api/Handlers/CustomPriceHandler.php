@@ -65,6 +65,7 @@ final class CustomPriceHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         \Faoxima\Api\Runtime\Response::ok([
             'price'        => $price,
+            'ip_limit'     => $isCustomActive ? \Faoxima\Services\Panels\ConnectionPolicy::customIpLimit($panel) : 0,
             'duration_pricing' => $config['enabled'],
             'duration_tariffs' => \Faoxima\Orders\Pricing\CustomDuration::fx_duration_public_tariffs($panel, $agent),
             'price_per_gb' => $resolved['price_per_gb'] ?? null,

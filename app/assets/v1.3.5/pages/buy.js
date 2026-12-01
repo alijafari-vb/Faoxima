@@ -507,6 +507,7 @@ export async function buy(view) {
                         fx_quote: quote.fx_quote || '',
                         price_per_gb: quote.price_per_gb,
                         duration_pricing: quote.duration_pricing,
+                        ip_limit: Number(quote.ip_limit) || 0,
                         custom: true,
                     };
                     draft.customService = { traffic_gb: quote.volume, time_days: quote.days };
@@ -534,6 +535,7 @@ export async function buy(view) {
                 <div class="kv"><span class="kv-label">${icon('box')} حجم</span><span class="kv-value">${escapeHtml(fmtGb(p.traffic_gb))}</span></div>
                 <div class="kv"><span class="kv-label">${icon('calendar')} مدت زمان</span><span class="kv-value">${escapeHtml(fmtDays(p.time_days))}</span></div>
                 ${fmtSymbolicLimit(p) ? `<div class="kv"><span class="kv-label">${icon('users')} تعداد کاربر مجاز</span><span class="kv-value">${escapeHtml(fmtSymbolicLimit(p))}</span></div>` : (p.ip_limit_guard_active ? `<div class="kv"><span class="kv-label">${icon('users')} تعداد کاربر مجاز</span><span class="kv-value">${escapeHtml(fmtIpLimit(p.ip_limit))}</span></div>` : '')}
+                ${(p.custom && Number(p.ip_limit) > 0) ? `<div class="kv"><span class="kv-label">${icon('users')} سقف IP هم‌زمان</span><span class="kv-value">${planNumber.format(p.ip_limit)}</span></div>` : ''}
                 ${(p.hwid_limit_supported && Number(p.hwid_limit) > 0) ? `<div class="kv"><span class="kv-label">${icon('mobileDevice')} محدودیت دستگاه</span><span class="kv-value">${escapeHtml(String(p.hwid_limit))} دستگاه</span></div>` : ''}
                 ${p.duration_pricing ? `<div class="kv"><span class="kv-label">تعرفه هر گیگابایت</span><span class="kv-value" id="buy-tariff">${planNumber.format(p.price_per_gb)} تومان</span></div>` : ''}
                 <div class="kv"><span class="kv-label">${icon('wallet')} مبلغ قابل پرداخت</span><span class="kv-value gold" id="buy-price">${escapeHtml(fmtPrice(p.price))}</span></div>
@@ -615,6 +617,7 @@ export async function buy(view) {
                     p.fx_quote = quoted.obj.fx_quote || '';
                     p.price_per_gb = quoted.obj.price_per_gb;
                     p.duration_pricing = quoted.obj.duration_pricing;
+                    p.ip_limit = Number(quoted.obj.ip_limit) || 0;
                     const shownPrice = host.querySelector('#buy-price');
                     if (shownPrice) shownPrice.textContent = fmtPrice(p.price);
                     const shownTariff = host.querySelector('#buy-tariff');
@@ -630,7 +633,8 @@ export async function buy(view) {
                 }
             }
 
-            const ok = await showConfirm(`آیا از خرید «${planTitle(p.traffic_gb, p.time_days)}» با مبلغ ${fmtPrice(p.price)} مطمئن هستید؟${p.duration_pricing ? `\nتعرفهٔ هر گیگ ${planNumber.format(p.price_per_gb)} تومان` : ''}`);
+            const connectionLimit = p.custom && p.ip_limit > 0 ? `\nسقف IP هم‌زمان: ${planNumber.format(p.ip_limit)}` : '';
+            const ok = await showConfirm(`آیا از خرید «${planTitle(p.traffic_gb, p.time_days)}» با مبلغ ${fmtPrice(p.price)} مطمئن هستید؟${p.duration_pricing ? `\nتعرفهٔ هر گیگ ${planNumber.format(p.price_per_gb)} تومان` : ''}${connectionLimit}`);
             if (!ok) return;
 
             $btn.disabled = true;

@@ -106,6 +106,7 @@ final class ConfirmPurchase
                 $info_product['name_product'] = $textbotlang['users']['customsellvolume']['title'];
                 $info_product['code_product'] = "customvolume";
                 $info_product['Service_time'] = $parts[1];
+                $info_product['ip_limit'] = \Faoxima\Services\Panels\ConnectionPolicy::customIpLimit($marzban_list_get);
                 try {
                     $info_product['price_product'] = \Faoxima\Orders\Pricing\CustomDuration::fx_custom_price($marzban_list_get, $user['agent'], $parts[2], $parts[1]);
                 } catch (InvalidArgumentException $e) {

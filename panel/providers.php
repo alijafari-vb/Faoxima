@@ -7,7 +7,7 @@ use Faoxima\Admin\Web\Pages\PanelSettings;
 use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\PanelAccess;
-use Faoxima\Services\Panels\PanelFeatures;
+use Faoxima\Services\Panels\ConnectionPolicy;
 use Faoxima\Services\Panels\PanelLimits;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 
@@ -110,6 +110,43 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
                         <small>برای انتخاب خودکار از <bdi>auto</bdi> استفاده کنید.</small></label>
                 <?php endif; ?>
             </div>
+            <?php if (ConnectionPolicy::supported($panel) && array_key_exists('shop_features', $panel)):
+                $notice = ConnectionPolicy::notification($panel); ?>
+                <details class="aw-card aw-detail" open>
+                    <summary>محدودیت کاربر و اعلان اتصال</summary>
+                    <div class="aw-field-grid">
+                        <?php if (ConnectionPolicy::supportsCustomLimit($panel)): ?>
+                            <label class="aw-field">سقف IP هم‌زمان در سرویس دلخواه
+                                <input name="connection_policy[custom_limit]" dir="ltr" inputmode="numeric" maxlength="3"
+                                    value="<?= ConnectionPolicy::customIpLimit($panel) ?>" required>
+                                <small>۰ یعنی نامحدود. این سقف برای خریدهای جدیدی است که کاربر حجم و مدت را انتخاب می‌کند.</small>
+                            </label>
+                        <?php endif; ?>
+                        <?php if (array_key_exists('ip_limit_guard', $panel)): ?>
+                            <label class="aw-field">پایش محدودیت IP
+                                <select name="connection_policy[guard]" data-native-select>
+                                    <option value="onipguard"<?= $panel['ip_limit_guard'] === 'onipguard' ? ' selected' : '' ?>>فعال</option>
+                                    <option value="offipguard"<?= $panel['ip_limit_guard'] !== 'onipguard' ? ' selected' : '' ?>>غیرفعال</option>
+                                </select>
+                                <small>برای ارسال اعلان، پایش و دسترسی خواندن آمار اتصال در پنل لازم است.</small>
+                            </label>
+                        <?php endif; ?>
+                        <label class="aw-field">اعلان تلگرام هنگام تغییر اتصال
+                            <select name="connection_policy[mode]" data-native-select>
+                                <?php foreach (ConnectionPolicy::NOTICE_MODES as $mode => $label): ?>
+                                    <option value="<?= $escape($mode) ?>"<?= $notice['mode'] === $mode ? ' selected' : '' ?>><?= $escape($label) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <small>خاموش‌کردن اعلان فقط پیام تلگرام را متوقف می‌کند.</small>
+                        </label>
+                        <label class="aw-field">حداقل فاصلهٔ دو اعلان برای هر سرویس (دقیقه)
+                            <input name="connection_policy[cooldown]" dir="ltr" inputmode="numeric" maxlength="4"
+                                value="<?= $notice['cooldown'] ?>" required>
+                            <small>از ۰ تا ۱۴۴۰ دقیقه. ۰ یعنی بدون محدودیت زمانی.</small>
+                        </label>
+                    </div>
+                </details>
+            <?php endif; ?>
             <details class="aw-card aw-detail"><summary>قابلیت‌های فروشگاه</summary><div class="aw-field-grid">
                 <?php foreach (PanelProviders::FEATURES as $field => $title): ?>
                     <label class="aw-field"><?= $escape($title) ?><select name="features[<?= $escape($field) ?>]" data-native-select>
