@@ -19,7 +19,7 @@ final class CryptoCancelInvoiceHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
         $report = \Faoxima\Api\Runtime\Db::fetchOne(
-            'SELECT id_order, payment_Status, Payment_Method, atlaspay_order_id FROM Payment_report
+            'SELECT id_order, payment_Status, Payment_Method, time, atlaspay_order_id FROM Payment_report
               WHERE id_order = :o AND id_user = :u AND (source = \'miniapp\' OR (Payment_Method = \'tonpay\' AND tonpay_gateway_mode = \'custom\') OR (Payment_Method = \'atlaspay\' AND atlaspay_gateway_mode = \'custom\') OR Payment_Method = \'rialit\' OR Payment_Method = \'tetraminator\') LIMIT 1',
             [':o' => $orderId, ':u' => (string)$this->user['id']]
         );
@@ -93,8 +93,6 @@ final class CryptoCancelInvoiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::fail(409, 'این فاکتور در وضعیتی نیست که قابل لغو باشد (' . $status . ')');
         }
 
-        \Faoxima\Orders\Discounts\SellDiscounts::releaseUnpaidDiscount(\Faoxima\Api\Runtime\Db::pdo(), (string)$this->user['id']);
-
         if ($method === 'atlaspay' && is_callable([\Faoxima\Payments\Gateways\Atlaspay\Client::class, 'cancelOrder'])) {
             $atlaspayOrderId = trim((string)($report['atlaspay_order_id'] ?? ''));
             if ($atlaspayOrderId !== '') {
@@ -129,6 +127,15 @@ final class CryptoCancelInvoiceHandler extends \Faoxima\Api\Handlers\BaseHandler
             ]);
             \Faoxima\Api\Runtime\Response::serverError('خطا در لغو فاکتور');
         }
+
+        if ($stmt->rowCount() !== 1) {
+            \Faoxima\Api\Runtime\Response::fail(409, 'وضعیت فاکتور تغییر کرده است. آخرین وضعیت پرداخت را بررسی کنید.');
+            return;
+        }
+        $referenceTime = $method === 'arze digital offline'
+            ? \Faoxima\Payments\Fulfillment\PaymentPolicy::paymentCreatedAt((string) $report['time']) : null;
+        \Faoxima\Orders\Discounts\SellDiscounts::releaseUnpaidDiscount($pdo, (string) $this->user['id'], null, $referenceTime);
+        \Faoxima\Core\Cache\RedisCache::rx_redis_del(\Faoxima\Core\Cache\RedisCache::rx_payment_status_cache_key($orderId, $this->user['id']));
 
         if (method_exists(\Faoxima\Orders\Checkout\CheckoutRuntime::class, 'rx_ck_release_for_order')) {
             \Faoxima\Orders\Checkout\Settlement::releaseForOrder(\Faoxima\Api\Runtime\Db::pdo(), $orderId, 'cancelled', 'crypto_cancelled');

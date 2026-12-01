@@ -6,11 +6,10 @@ namespace Faoxima\Payments\Crypto;
 
 final class ChainHttp
 {
-    /** A valid negative response stays authoritative. Retry only when the request itself failed. */
     public static function json(string $url, array $headers = [], ?array $payload = null, int $timeout = 4500): ?array
     {
         $result = self::request($url, $headers, $payload, $timeout, false);
-        if ($result !== null || !function_exists('faoxima_apply_curl_proxy')) {
+        if (!self::retryable($result, $payload) || !function_exists('faoxima_apply_curl_proxy')) {
             return $result;
         }
         try {
@@ -19,6 +18,22 @@ final class ChainHttp
             error_log('[crypto transport] Could not use the Telegram proxy: ' . $error::class);
             return null;
         }
+    }
+
+    private static function retryable(?array $response, ?array $payload): bool
+    {
+        if ($response === null) {
+            return true;
+        }
+        if (($payload['jsonrpc'] ?? null) !== '2.0' || ($response['jsonrpc'] ?? null) !== '2.0'
+            || array_key_exists('result', $response) || !is_array($response['error'] ?? null)) {
+            return false;
+        }
+        $code = $response['error']['code'] ?? null;
+        $message = $response['error']['message'] ?? '';
+        return in_array($code, [429, -32002, -32005, -32603], true)
+            || (in_array($code, [-32000, -32016], true) && is_string($message)
+                && preg_match('/rate.limit|too many requests|temporarily unavailable|overloaded|quota/i', $message) === 1);
     }
 
     private static function request(string $url, array $headers, ?array $payload, int $timeout, bool $proxy): ?array

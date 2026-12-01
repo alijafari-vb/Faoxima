@@ -2,11 +2,15 @@
 
 namespace Faoxima\Payments\Crypto;
 
+use Faoxima\Payments\Fulfillment\PaymentPolicy;
+use Faoxima\Payments\Fulfillment\Store;
 use PDO;
 use Throwable;
 
 final class ManualCrypto
 {
+    public const INVOICE_TTL = 14400;
+    public const HASH_TTL = 1800;
     public static function crypto_supported_currencies(): array
     {
         return [
@@ -360,21 +364,42 @@ final class ManualCrypto
         return null;
     }
 
-    public static function cm_apply_payment(string $orderId, int $finalIrr, array $payment, $adminId, $adminUsername, array $setting, $paymentreports, $messageId, $callbackQueryId, string $textInline = ''): void
+    public static function cm_apply_payment(string $orderId, int $finalIrr, $adminId, $adminUsername, array $setting, $paymentreports, $messageId, $callbackQueryId, string $textInline = ''): bool
     {
         global $pdo;
-        if (!($pdo instanceof PDO)) return;
-        $atomic = $pdo->prepare(
-            "UPDATE Payment_report SET payment_Status = 'paid' "
-            . "WHERE id_order = :id AND payment_Status <> 'paid'"
-        );
-        $atomic->bindValue(':id', $orderId, PDO::PARAM_STR);
-        $atomic->execute();
-        if ($atomic->rowCount() < 1) {
-            return;
+        if (!($pdo instanceof PDO) || $finalIrr <= 0) {
+            return false;
         }
-        if (method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_record_verified_hash')) {
-            self::crypto_record_verified_hash($orderId, 'manual_admin');
+        try {
+            $payment = Store::tx($pdo, static function () use ($pdo, $orderId, $finalIrr): ?array {
+                $current = Store::lockPayment($pdo, $orderId);
+                if (!$current || $current['Payment_Method'] !== 'arze digital offline' || (int) $current['direct_payment_done'] !== 0
+                    || !in_array($current['payment_Status'], ['Unpaid', 'AwaitingHash', 'ManualPending', 'waiting', 'pending', 'reject', 'expire'], true)) {
+                    return null;
+                }
+                $audit = json_decode((string) $current['crypto_last_error'], true);
+                $proof = $current;
+                $proof['crypto_tx_hash'] ??= $audit['submitted_hash'] ?? null;
+                $proof['price'] = $finalIrr;
+                if (!empty($proof['crypto_tx_hash']) && !self::crypto_record_verified_hash($orderId, 'manual_admin', $pdo, $proof)) {
+                    return null;
+                }
+                $pdo->prepare("UPDATE Payment_report SET payment_Status='paid', price=? WHERE id=?")
+                    ->execute([$finalIrr, $current['id']]);
+                return $current;
+            });
+        } catch (Throwable $e) {
+            error_log('[crypto] manual approval: ' . $e->getMessage());
+            $payment = null;
+        }
+        if ($payment === null) {
+            if ($callbackQueryId && function_exists('telegram')) {
+                telegram('answerCallbackQuery', [
+                    'callback_query_id' => $callbackQueryId, 'show_alert' => true,
+                    'text' => 'تأیید انجام نشد. وضعیت فاکتور و سابقهٔ استفاده از هش را بررسی کنید.',
+                ]);
+            }
+            return false;
         }
 
         $idInvoiceRaw = (string) ($payment['id_invoice'] ?? '');
@@ -423,14 +448,14 @@ final class ManualCrypto
                 }
                 telegram('sendmessage', $payload);
             }
-            return;
+            return true;
         }
 
         $userRow = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::select('user', '*', 'id', $payment['id_user'], 'select', ['cache' => false]) : null;
         if (!is_callable([\Faoxima\Wallet\Balance\Balances::class, 'credit']) || !\Faoxima\Wallet\Balance\Balances::credit($pdo, $payment['id_user'], $finalIrr)) {
             try {
-                $release = $pdo->prepare("UPDATE Payment_report SET payment_Status = :s WHERE id_order = :id AND payment_Status = 'paid'");
-                $release->execute([':s' => (string) ($payment['payment_Status'] ?? 'waiting'), ':id' => $orderId]);
+                $release = $pdo->prepare("UPDATE Payment_report SET payment_Status=?, price=? WHERE id=? AND payment_Status='paid'");
+                $release->execute([$payment['payment_Status'], $payment['price'], $payment['id']]);
             } catch (Throwable $e) {
                 error_log('[crypto] cm_apply_payment release failed: ' . $e->getMessage());
             }
@@ -450,7 +475,7 @@ final class ManualCrypto
                     'cache_time' => 0,
                 ]);
             }
-            return;
+            return false;
         }
         if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
             \Faoxima\Wallet\Ledger\Ledger::record($pdo, $payment['id_user'], 'credit', $finalIrr, 'topup_crypto', (string) ($payment['Payment_Method'] ?? 'crypto'), $orderId);
@@ -525,6 +550,7 @@ final class ManualCrypto
             }
             telegram('sendmessage', $payload);
         }
+        return true;
     }
 
     public static function crypto_save_wallet_memo(string $currency, string $memo): bool
@@ -856,8 +882,23 @@ final class ManualCrypto
             if (!is_array($row)) return false;
             $hash = trim((string)($row['crypto_tx_hash'] ?? ''));
             if ($hash === '') return false;
+            [$hash, $alias] = self::hashVariants($hash);
+            $used = $pdo->prepare('SELECT order_id, verification_source FROM crypto_verified_hashes WHERE tx_hash IN (?, ?)');
+            $used->execute([$hash, $alias]);
+            $previous = $used->fetchAll(PDO::FETCH_ASSOC);
+            if ($previous !== []) {
+                return count($previous) === 1 && $source === 'manual_admin'
+                    && $previous[0]['verification_source'] === $source && $previous[0]['order_id'] === $orderId;
+            }
+            // Older installations may have purged evidence while retaining the paid invoice.
+            $paid = $pdo->prepare("SELECT 1 FROM Payment_report WHERE crypto_tx_hash IN (?, ?) AND id_order<>?
+                AND (COALESCE(direct_payment_done,0)=1 OR payment_Status IN ('paid','processing','reconciling','manual_review')) LIMIT 1");
+            $paid->execute([$hash, $alias, $orderId]);
+            if ($paid->fetchColumn() !== false) {
+                return false;
+            }
             $ins = $pdo->prepare(
-                "INSERT IGNORE INTO crypto_verified_hashes
+                "INSERT INTO crypto_verified_hashes
                  (tx_hash, currency, network, wallet_to, sender_address, amount_coin, amount_irr, order_id, user_id, verification_source)
                  VALUES (:h, :c, :n, :w, :s, :ac, :ai, :o, :u, :src)"
             );
@@ -878,7 +919,9 @@ final class ManualCrypto
             ]);
             return $ins->rowCount() > 0;
         } catch (Throwable $e) {
-            error_log('[crypto] record_verified_hash: ' . $e->getMessage());
+            if (!($e instanceof \PDOException) || (int) ($e->errorInfo[1] ?? 0) !== 1062) {
+                error_log('[crypto] record_verified_hash: ' . $e->getMessage());
+            }
             return false;
         }
     }
@@ -888,8 +931,8 @@ final class ManualCrypto
         $pdo = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
         if (!($pdo instanceof PDO) || trim($hash) === '') return null;
         try {
-            $q = $pdo->prepare("SELECT * FROM crypto_verified_hashes WHERE tx_hash = :h LIMIT 1");
-            $q->execute([':h' => trim($hash)]);
+            $q = $pdo->prepare('SELECT * FROM crypto_verified_hashes WHERE tx_hash IN (?, ?) LIMIT 1');
+            $q->execute(self::hashVariants(trim($hash)));
             $row = $q->fetch(PDO::FETCH_ASSOC);
             return is_array($row) ? $row : null;
         } catch (Throwable $e) {
@@ -897,76 +940,112 @@ final class ManualCrypto
         }
     }
 
+    private static function hashVariants(string $hash): array
+    {
+        if (preg_match('/\A(?:0x)?([0-9a-f]{64})\z/i', $hash, $parts)) {
+            $canonical = strtolower($parts[1]);
+            return [$canonical, '0x' . $canonical];
+        }
+        return [$hash, $hash];
+    }
+
     public static function crypto_attach_hash(string $orderId, string $hashOrUrl, string $userId): array
     {
-        $hash = self::crypto_extract_hash($hashOrUrl);
-        if ($hash === null) {
+        $input = self::crypto_extract_hash($hashOrUrl);
+        if ($input === null) {
             return ['ok' => false, 'error' => 'invalid-hash'];
         }
         $pdo = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
         if (!($pdo instanceof PDO)) {
             return ['ok' => false, 'error' => 'no-db'];
         }
-        try {
-            $invoice = $pdo->prepare("SELECT * FROM Payment_report WHERE id_order=? AND id_user=? AND Payment_Method='arze digital offline' LIMIT 1");
-            $invoice->execute([$orderId, $userId]);
-            $report = $invoice->fetch(PDO::FETCH_ASSOC);
-            if (!$report || !self::crypto_hash_can_submit($report)) {
-                return ['ok' => false, 'error' => 'order-not-pending'];
-            }
-            $legacyHash = $hash;
-            $currency = $report['crypto_currency'] ?? '';
-            if (in_array($currency, ['TRX', 'USDT_TRC20', 'USDT_BEP20', 'USDT_BSC'], true)) {
-                if (!preg_match('/\A(?:0x)?([0-9a-f]{64})\z/', $hash, $matches)) {
-                    return ['ok' => false, 'error' => 'invalid-hash'];
+
+        // A concurrent replacement or confirmation can take the row locks in a different order.
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            try {
+                return Store::tx($pdo, static function () use ($pdo, $orderId, $input, $userId): array {
+                    $report = Store::lockPayment($pdo, $orderId);
+                    if (!$report || (string) $report['id_user'] !== $userId || $report['Payment_Method'] !== 'arze digital offline'
+                        || !self::crypto_hash_can_submit($report)) {
+                        return ['ok' => false, 'error' => 'order-not-pending'];
+                    }
+                    [$hash, $alias] = self::hashVariants($input);
+                    $currency = $report['crypto_currency'] ?? '';
+                    $bep20 = in_array($currency, [Bep20Hash::CURRENCY, 'USDT_BSC'], true);
+                    if (($bep20 || in_array($currency, ['TRX', 'USDT_TRC20'], true)) && $hash === $alias) {
+                        return ['ok' => false, 'error' => 'invalid-hash'];
+                    }
+
+                    $reservations = $pdo->prepare('SELECT id, Payment_Method, payment_Status, direct_payment_done, crypto_tx_hash, crypto_last_error
+                        FROM Payment_report WHERE crypto_tx_hash IN (?, ?) AND id <> ? FOR UPDATE');
+                    $reservations->execute([$hash, $alias, $report['id']]);
+                    $others = $reservations->fetchAll(PDO::FETCH_ASSOC);
+                    $verified = $pdo->prepare('SELECT 1 FROM crypto_verified_hashes WHERE tx_hash IN (?, ?) LIMIT 1 FOR UPDATE');
+                    $verified->execute([$hash, $alias]);
+                    if ($verified->fetchColumn() !== false) {
+                        return ['ok' => false, 'error' => 'hash-already-used'];
+                    }
+                    foreach ($others as $other) {
+                        if ($other['Payment_Method'] !== 'arze digital offline' || (int) $other['direct_payment_done'] !== 0
+                            || !in_array($other['payment_Status'], ['cancelled', 'expire'], true)) {
+                            return ['ok' => false, 'error' => 'hash-already-used'];
+                        }
+                    }
+
+                    if ($others !== []) {
+                        $release = $pdo->prepare('UPDATE Payment_report SET crypto_tx_hash=NULL, crypto_last_error=? WHERE id=?');
+                        foreach ($others as $other) {
+                            $audit = json_decode((string) $other['crypto_last_error'], true);
+                            $audit = is_array($audit) ? $audit : [];
+                            $audit['reason'] ??= $other['payment_Status'] === 'expire' ? 'invoice-expired' : 'invoice-cancelled';
+                            $audit['submitted_hash'] = $other['crypto_tx_hash'];
+                            $release->execute([json_encode($audit, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), $other['id']]);
+                        }
+                    }
+
+                    if ($report['payment_Status'] !== 'AwaitingHash'
+                        || !in_array($report['crypto_tx_hash'] ?? '', [$hash, $alias], true)) {
+                        $stmt = $pdo->prepare("UPDATE Payment_report SET crypto_tx_hash=?, crypto_hash_at=?, payment_Status='AwaitingHash',
+                            crypto_check_count=0, crypto_last_error=NULL WHERE id=?");
+                        $stmt->execute([$hash, time(), $report['id']]);
+                    }
+                    return ['ok' => true, 'hash' => $bep20 ? $alias : $hash];
+                });
+            } catch (\PDOException $e) {
+                $driverCode = (int) ($e->errorInfo[1] ?? 0);
+                if ($driverCode === 1062) {
+                    return ['ok' => false, 'error' => 'hash-already-used'];
                 }
-                $hash = in_array($currency, ['USDT_BEP20', 'USDT_BSC'], true) ? '0x' . $matches[1] : $matches[1];
-                $legacyHash = $hash === $matches[1] ? '0x' . $matches[1] : $matches[1];
+                if ($driverCode === 1213 && $attempt < 2) {
+                    continue;
+                }
+                error_log('[crypto] attach_hash: ' . $e->getMessage());
+                break;
+            } catch (Throwable $e) {
+                error_log('[crypto] attach_hash: ' . $e->getMessage());
+                break;
             }
-            $dup = $pdo->prepare('SELECT id_order FROM Payment_report WHERE crypto_tx_hash IN (?, ?) AND id_order <> ? LIMIT 1');
-            $dup->execute([$hash, $legacyHash, $orderId]);
-            if ($dup->fetch()) {
-                return ['ok' => false, 'error' => 'hash-already-used'];
-            }
-            $verified = $pdo->prepare('SELECT 1 FROM crypto_verified_hashes WHERE tx_hash IN (?,?) LIMIT 1');
-            $verified->execute([$hash, $legacyHash]);
-            if ($verified->fetchColumn() !== false) {
-                return ['ok' => false, 'error' => 'hash-already-used'];
-            }
-            if ($report['payment_Status'] === 'AwaitingHash' && ($report['crypto_tx_hash'] ?? '') === $hash) {
-                return ['ok' => true, 'hash' => $hash];
-            }
-            $stmt = $pdo->prepare(
-                "UPDATE Payment_report
-                 SET crypto_tx_hash = ?, crypto_hash_at = ?, payment_Status = 'AwaitingHash',
-                     crypto_check_count=0, crypto_last_error=NULL
-                 WHERE id_order=? AND id_user=? AND Payment_Method='arze digital offline'
-                   AND payment_Status=? AND crypto_tx_hash <=> ? AND crypto_hash_at <=> ?"
-            );
-            $stmt->execute([$hash, time(), $orderId, $userId, $report['payment_Status'], $report['crypto_tx_hash'], $report['crypto_hash_at']]);
-            if ($stmt->rowCount() < 1) {
-                return ['ok' => false, 'error' => 'order-not-pending'];
-            }
-            return ['ok' => true, 'hash' => $hash];
-        } catch (\PDOException $e) {
-            if (($e->errorInfo[1] ?? null) === 1062) {
-                return ['ok' => false, 'error' => 'hash-already-used'];
-            }
-            error_log('[crypto] attach_hash: ' . $e->getMessage());
-            return ['ok' => false, 'error' => 'db-update-failed'];
-        } catch (Throwable $e) {
-            error_log('[crypto] attach_hash: ' . $e->getMessage());
-            return ['ok' => false, 'error' => 'db-update-failed'];
         }
+        return ['ok' => false, 'error' => 'db-update-failed'];
     }
 
     public static function crypto_hash_can_submit(array $report): bool
     {
-        if (in_array($report['payment_Status'] ?? '', ['Unpaid', 'AwaitingHash'], true)) {
+        $now = time();
+        $created = PaymentPolicy::paymentCreatedAt((string) ($report['time'] ?? ''));
+        if ($created === null || $created > $now || $created <= $now - self::INVOICE_TTL
+            || (int) ($report['direct_payment_done'] ?? 0) !== 0) {
+            return false;
+        }
+        $status = $report['payment_Status'] ?? '';
+        if ($status === 'Unpaid') {
             return true;
         }
-        return ($report['payment_Status'] ?? '') === 'reject' && !self::crypto_invoice_is_manual($report)
-            && (int) ($report['crypto_hash_at'] ?? 0) > time() - 1800;
+        if (self::crypto_invoice_is_manual($report)) {
+            return $status === 'AwaitingHash';
+        }
+        $hashAt = (int) ($report['crypto_hash_at'] ?? 0);
+        return in_array($status, ['AwaitingHash', 'reject'], true) && $hashAt >= $now - self::HASH_TTL && $hashAt <= $now;
     }
 
     public static function crypto_http_get_json(string $url, array $headers = [], int $timeoutMs = 7000): ?array
@@ -1060,10 +1139,7 @@ final class ManualCrypto
                 return ['ok' => false, 'reason' => 'api-unreachable'];
             }
             $amountTrx = (float) $rawSun / 1000000;
-            $hasTolerance = (float) self::crypto_pay_setting('cryptocheck_amount_tolerance', '0') > 0
-                || (float) self::crypto_pay_setting('cryptocheck_overpay_tolerance', '0') > 0;
-            if ($amountTrx <= 0 || (ltrim((string) $rawSun, '0') !== $expectedSun
-                && (!$hasTolerance || !self::crypto_amount_within_tolerance((float) $expectedAmount, $amountTrx, $iranianMode)))) {
+            if ($expectedSun === '0' || ltrim((string) $rawSun, '0') !== $expectedSun) {
                 return ['ok' => false, 'reason' => 'amount-mismatch', 'detail' => ['observed' => $amountTrx, 'want' => $expectedAmount]];
             }
             $sender = trim((string) ($tx['ownerAddress'] ?? $tx['contractData']['owner_address'] ?? ''));

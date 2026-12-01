@@ -18,32 +18,41 @@ final class CancelCrypto
         &$stmt
     ) {
         $orderId = $dcm[1];
-                if (\Faoxima\Core\Database\Db::runtimeReady()) {
-                    $pdo = \Faoxima\Core\Database\Db::getDatabaseConnection();
-                    if ($pdo instanceof \PDO) {
-                        try {
-                            if (method_exists(\Faoxima\Payments\Settlement\SettlementRuntime::class, 'rx_release_unpaid_discount')) {
-                                $rxRep = $pdo->prepare("SELECT time FROM Payment_report WHERE id_order = :o AND id_user = :u AND payment_Status IN ('Unpaid','AwaitingHash') LIMIT 1");
-                                $rxRep->execute([':o' => $orderId, ':u' => (string) $from_id]);
-                                $rxRepRow = $rxRep->fetch(\PDO::FETCH_ASSOC);
-                                $rxRefTime = (is_array($rxRepRow) && !empty($rxRepRow['time'])) ? strtotime(str_replace('/', '-', (string) $rxRepRow['time'])) : null;
-                                \Faoxima\Orders\Discounts\SellDiscounts::releaseUnpaidDiscount($pdo, (string) $from_id, null, $rxRefTime ?: null);
-                            }
-                            $stmt = $pdo->prepare(
-                                "UPDATE Payment_report
-                            SET payment_Status = 'expire'
-                          WHERE id_order = :o
-                            AND id_user = :u
-                            AND payment_Status IN ('Unpaid', 'AwaitingHash')"
-                            );
-                            $stmt->execute([':o' => $orderId, ':u' => (string) $from_id]);
-                        } catch (\Throwable $_) {  }
+        $cancelled = false;
+        if (\Faoxima\Core\Database\Db::runtimeReady()) {
+            $pdo = \Faoxima\Core\Database\Db::getDatabaseConnection();
+            if ($pdo instanceof \PDO) {
+                try {
+                    $report = \Faoxima\Payments\Fulfillment\Store::tx($pdo, static function () use ($pdo, $orderId, $from_id): ?array {
+                        $report = \Faoxima\Payments\Fulfillment\Store::lockPayment($pdo, $orderId);
+                        if (!$report || (string) $report['id_user'] !== (string) $from_id || $report['Payment_Method'] !== 'arze digital offline'
+                            || !in_array($report['payment_Status'], ['Unpaid', 'AwaitingHash'], true) || (int) $report['direct_payment_done'] !== 0) {
+                            return null;
+                        }
+                        $update = $pdo->prepare("UPDATE Payment_report SET payment_Status='expire' WHERE id=?");
+                        $update->execute([$report['id']]);
+                        return $update->rowCount() === 1 ? $report : null;
+                    });
+                    $cancelled = $report !== null;
+                    if ($report !== null) {
+                        $created = \Faoxima\Payments\Fulfillment\PaymentPolicy::paymentCreatedAt((string) $report['time']);
+                        \Faoxima\Orders\Discounts\SellDiscounts::releaseUnpaidDiscount($pdo, (string) $from_id, null, $created);
+                        \Faoxima\Payments\Fulfillment\Store::clearCache();
+                        \Faoxima\Core\Cache\RedisCache::rx_redis_del(\Faoxima\Core\Cache\RedisCache::rx_payment_status_cache_key($orderId, $from_id));
                     }
+                } catch (\Throwable $e) {
+                    error_log('[crypto] bot invoice cancellation: ' . $e->getMessage());
                 }
-                if (!empty($message_id) && function_exists('deletemessage')) {
-                    @deletemessage((string) $from_id, (int) $message_id);
-                }
-                sendmessage((string) $from_id, \Faoxima\Telegram\Support\MessageTemplates::get('payment_invoice_canceled'), $keyboard, 'HTML');
+            }
+        }
+        if (!$cancelled) {
+            sendmessage((string) $from_id, 'لغو انجام نشد. لطفاً آخرین وضعیت پرداخت را بررسی کنید.', $keyboard, 'HTML');
+            return true;
+        }
+        if (!empty($message_id) && function_exists('deletemessage')) {
+            @deletemessage((string) $from_id, (int) $message_id);
+        }
+        sendmessage((string) $from_id, \Faoxima\Telegram\Support\MessageTemplates::get('payment_invoice_canceled'), $keyboard, 'HTML');
 
         return true;
     }

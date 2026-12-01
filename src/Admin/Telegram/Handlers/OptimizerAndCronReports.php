@@ -425,9 +425,8 @@ final class OptimizerAndCronReports
                     $rxOptStage(8, 'حذف کدهای هدیه مصرف‌شده');
                     $countgiftcodes = $rxOptDelete('Giftcodeconsumed', "DELETE FROM Giftcodeconsumed WHERE consumed_at IS NOT NULL AND consumed_at <> '' AND CAST(consumed_at AS UNSIGNED) < :cutoff", [':cutoff' => $ninetyDaysAgo]);
 
-                    $rxOptStage(9, 'حذف لاگ‌های قدیمی کریپتو');
-                    $countcryptologs = $rxOptDelete('crypto_verified_hashes', "DELETE FROM crypto_verified_hashes WHERE verified_at < FROM_UNIXTIME(:cutoff)", [':cutoff' => $ninetyDaysAgo]);
-                    $countcryptologs += $rxOptDelete('crypto_sender_locks', "DELETE FROM crypto_sender_locks WHERE COALESCE(last_used_at, first_seen_at) < FROM_UNIXTIME(:cutoff)", [':cutoff' => $ninetyDaysAgo]);
+                    $rxOptStage(9, 'حذف قفل‌های قدیمی فرستندگان رمزارز');
+                    $countcryptologs = $rxOptDelete('crypto_sender_locks', "DELETE FROM crypto_sender_locks WHERE COALESCE(last_used_at, first_seen_at) < FROM_UNIXTIME(:cutoff)", [':cutoff' => $ninetyDaysAgo]);
 
                     $rxOptStage(10, 'حذف تیکت‌های قدیمی');
                     $ticketCutoff = date('Y/m/d H:i:s', $thirtyDaysAgo);
@@ -488,7 +487,7 @@ final class OptimizerAndCronReports
 ✅ {$countcancelrequests} درخواست کنسلی بررسی‌شده (بیش از ۶۰ روز) پاک گردید
 ✅ {$countagentrequests} درخواست نمایندگی بررسی‌شده (بیش از ۶۰ روز) پاک گردید
 ✅ {$countgiftcodes} کد هدیه مصرف‌شده (بیش از ۹۰ روز) پاک گردید
-✅ {$countcryptologs} لاگ کریپتوی قدیمی‌تر از ۹۰ روز پاک گردید
+✅ {$countcryptologs} قفل فرستندهٔ رمزارز قدیمی‌تر از ۹۰ روز پاک گردید
 ✅ {$countoldtickets} تیکت قدیمی‌تر از ۳۰ روز پاک گردید
 ✅ {$countorphanedpanel} سرویس متصل به پنل حذف‌شده شناسایی و برای حذف (پس از ۳۰ روز) علامت‌گذاری شد
 ✅ {$countorphanedservice} سرویس نامعتبر (کاربر یافت نشد روی پنل) شناسایی و برای حذف (پس از ۳۰ روز) علامت‌گذاری شد

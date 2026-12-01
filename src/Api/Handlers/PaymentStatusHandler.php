@@ -85,7 +85,8 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
             'claimed', 'applying', 'reconciling' => 'processing',
             default => (int) ($report['direct_payment_done'] ?? 0) === 1 ? 'applied' : 'pending',
         } : null;
-        if ($operationStatus === 'pending' && $paymentStatus === 'manual_review') {
+        if ($paymentStatus === 'manual_review'
+            && ($operationStatus === 'pending' || ($report['Payment_Method'] ?? '') === 'arze digital offline')) {
             $operationStatus = 'manual_review';
         }
 

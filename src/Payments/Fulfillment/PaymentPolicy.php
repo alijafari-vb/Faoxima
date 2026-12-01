@@ -6,6 +6,7 @@ use Throwable;
 use InvalidArgumentException;
 use DateTimeImmutable;
 use DateTimeZone;
+use Faoxima\Payments\Crypto\ManualCrypto;
 
 final class PaymentPolicy
 {
@@ -20,16 +21,9 @@ final class PaymentPolicy
             return true;
         }
         $now = $now ?? time();
-        $raw = trim((string) ($payment['time'] ?? ''));
-        if (preg_match('/^[0-9]{10}$/D', $raw)) {
-            $created = (int) $raw;
-        } else {
-            $normalized = str_replace('/', '-', $raw);
-            $date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $normalized, new DateTimeZone('Asia/Tehran'));
-            if ($date === false || $date->format('Y-m-d H:i:s') !== $normalized) {
-                return false;
-            }
-            $created = $date->getTimestamp();
+        $created = self::paymentCreatedAt((string) ($payment['time'] ?? ''));
+        if ($created === null) {
+            return false;
         }
         if (self::isReceiptPayment($payment)
             && in_array((string) ($payment['payment_Status'] ?? ''), ['Unpaid', 'waiting', 'pending', 'processing', 'reconciling', 'paid'], true)) {
@@ -37,7 +31,7 @@ final class PaymentPolicy
         }
         if (($payment['Payment_Method'] ?? '') === 'arze digital offline' && ($payment['payment_Status'] ?? '') === 'AwaitingHash') {
             $hashAt = (int) ($payment['crypto_hash_at'] ?? 0);
-            return $created > 0 && $created <= $now && $hashAt >= $now - 1800 && $hashAt <= $now;
+            return $created > 0 && $created <= $hashAt && $hashAt >= $now - ManualCrypto::HASH_TTL && $hashAt <= $now;
         }
         if ((string) ($payment['Payment_Method'] ?? '') === 'tonpay'
             && (string) ($payment['tonpay_gateway_mode'] ?? '') === 'custom') {
@@ -57,18 +51,22 @@ final class PaymentPolicy
     {
         $now = $now ?? time();
         $span = $seconds !== null && $seconds > 0 ? $seconds : (method_exists(\Faoxima\Cron\Runtime\TaskState::class, 'rx_cron_catchup_seconds') ? \Faoxima\Cron\Runtime\TaskState::rx_cron_catchup_seconds() : 3600);
-        $raw = trim((string) ($payment['time'] ?? ''));
+        $created = self::paymentCreatedAt((string) ($payment['time'] ?? ''));
+        return $created !== null && $created > 0 && $created <= $now && $created >= $now - $span;
+    }
+
+    public static function paymentCreatedAt(string $raw): ?int
+    {
+        $raw = trim($raw);
         if (preg_match('/^[0-9]{10}$/D', $raw)) {
-            $created = (int) $raw;
-        } else {
-            $normalized = str_replace('/', '-', $raw);
-            $date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $normalized, new DateTimeZone('Asia/Tehran'));
-            if ($date === false || $date->format('Y-m-d H:i:s') !== $normalized) {
-                return false;
-            }
-            $created = $date->getTimestamp();
+            return (int) $raw;
         }
-        return $created > 0 && $created <= $now && $created >= $now - $span;
+        $normalized = str_replace('/', '-', $raw);
+        if (!preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\z/', $normalized)) {
+            return null;
+        }
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $normalized, new DateTimeZone('Asia/Tehran'));
+        return $date !== false && $date->format('Y-m-d H:i:s') === $normalized ? $date->getTimestamp() : null;
     }
 
     public static function cronWindowSql(string $alias = 'Payment_report', ?int $seconds = null): string

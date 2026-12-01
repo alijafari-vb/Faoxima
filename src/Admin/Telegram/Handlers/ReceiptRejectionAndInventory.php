@@ -144,7 +144,7 @@ final class ReceiptRejectionAndInventory
                 return;
             }
             $cmFinalIrr = (int) ($cmPayment['price'] ?? 0);
-            \Faoxima\Payments\Crypto\ManualCrypto::cm_apply_payment($cmOrderId, $cmFinalIrr, $cmPayment, $from_id, $username, $setting, $paymentreports, $message_id, $callback_query_id, $text_inline ?? '');
+            \Faoxima\Payments\Crypto\ManualCrypto::cm_apply_payment($cmOrderId, $cmFinalIrr, $from_id, $username, $setting, $paymentreports, $message_id, $callback_query_id, $text_inline ?? '');
             break;
         case 4:
             $cmOrderId = $cmMan[1];
@@ -200,12 +200,12 @@ final class ReceiptRejectionAndInventory
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
                 return;
             }
-            \Faoxima\Core\Database\Db::update("Payment_report", "price", (string) $cmFinalIrr, "id_order", $cmOrderId);
-            $cmPayment['price'] = (string) $cmFinalIrr;
             $cmPrevMsgId = (int) ($user['Processing_value_tow'] ?? 0);
-            \Faoxima\Payments\Crypto\ManualCrypto::cm_apply_payment($cmOrderId, $cmFinalIrr, $cmPayment, $from_id, $username, $setting, $paymentreports, $cmPrevMsgId, null, '');
+            $approved = \Faoxima\Payments\Crypto\ManualCrypto::cm_apply_payment($cmOrderId, $cmFinalIrr, $from_id, $username, $setting, $paymentreports, $cmPrevMsgId, null, '');
             \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "✅ تایید شد با مبلغ " . number_format($cmFinalIrr) . " تومان.", $keyboardadmin, 'HTML');
+            $message = $approved ? '✅ تایید شد با مبلغ ' . number_format($cmFinalIrr) . ' تومان.'
+                : 'تأیید انجام نشد. وضعیت فاکتور و سابقهٔ استفاده از هش را بررسی کنید.';
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $message, $keyboardadmin, 'HTML');
             break;
         case 6:
             $cmOrderId = $cmBack[1];
