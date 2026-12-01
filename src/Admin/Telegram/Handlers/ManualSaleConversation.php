@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Faoxima\Admin\Telegram\Handlers;
 
+use CURLFile;
 use Faoxima\Admin\Reporting\ManualSales;
 use Faoxima\Admin\Security\TelegramAccess;
 use Faoxima\Core\Database\SelectCache;
+use Faoxima\Services\Delivery\ServiceDelivery;
 use Faoxima\Services\Panels\PanelSetup;
+use Faoxima\Telegram\Support\InfoCardRenderer;
+use Faoxima\Telegram\Support\QrAndKeys;
 use Faoxima\Telegram\Support\Replies;
 use InvalidArgumentException;
 use PDO;
@@ -129,7 +133,9 @@ final class ManualSaleConversation
                 if ($sale === null) {
                     throw new InvalidArgumentException('سفارش فروش دستی پیدا نشد.');
                 }
+                $sendQr = false;
                 if ($operation === 'verify') {
+                    $sendQr = $sale['state'] !== 'delivered';
                     $sale = ManualSales::verifyDelivery($pdo, self::provider(), $key);
                 } elseif (in_array($operation, ['pay', 'setpaid', 'fix'], true)) {
                     if (!ctype_digit($arg) || (int) $arg !== (int) $sale['payment_revision']
@@ -151,7 +157,7 @@ final class ManualSaleConversation
                     $sale = ManualSales::changePayment($pdo, $key, $admin, (int) $arg, true);
                 }
                 self::store($pdo, $admin);
-                self::detail($pdo, $admin, $sale);
+                self::detail($pdo, $admin, $sale, $sendQr);
                 return;
         }
 
@@ -189,7 +195,7 @@ final class ManualSaleConversation
         } elseif ($operation === 'finish' && $draft['stage'] === 'preview') {
             $sale = ManualSales::create($pdo, self::provider(), $admin, $draft);
             self::store($pdo, $admin);
-            self::detail($pdo, $admin, $sale);
+            self::detail($pdo, $admin, $sale, sendQr: true);
             return;
         } else {
             throw new InvalidArgumentException('این دکمه به مرحلهٔ فعلی سفارش تعلق ندارد.');
@@ -327,7 +333,7 @@ final class ManualSaleConversation
         self::reply($admin, '<b>' . self::LISTS[$filter] . '</b>' . ($sales === [] ? "\nسفارشی در این صفحه نیست." : ''), $rows);
     }
 
-    private static function detail(PDO $pdo, string $admin, array $sale): void
+    private static function detail(PDO $pdo, string $admin, array $sale, bool $sendQr = false): void
     {
         $id = $sale['id'];
         $delivered = $sale['state'] === 'delivered';
@@ -338,7 +344,8 @@ final class ManualSaleConversation
             . $sale['gigabytes'] . ' گیگ · ' . $sale['days'] . ' روز · ' . self::money($sale['amount']) . " تومان\n"
             . 'ساخت ' . ($delivered ? 'انجام شد' : ($sale['state'] === 'review' ? 'نیازمند بررسی' : 'در حال پردازش')) . "\n"
             . 'پرداخت ' . ($paid ? 'پرداخت‌شده' : 'پرداخت‌نشده');
-        if ($delivered && ($link = ManualSales::connection($pdo, $id)) !== null) {
+        $link = $delivered ? ManualSales::connection($pdo, $id) : null;
+        if ($link !== null && (!$sendQr || !self::sendSubscriptionQr($admin, $link))) {
             $text .= "\n\nاطلاعات اتصال\n<code>" . self::escape($link) . '</code>';
         }
         foreach (array_slice(ManualSales::history($pdo, $id), 0, 3) as $event) {
@@ -356,6 +363,36 @@ final class ManualSaleConversation
         }
         $rows[] = [['فهرست فروش دستی', self::CALLBACK_PREFIX . 'menu']];
         self::reply($admin, $text, $rows);
+    }
+
+    private static function sendSubscriptionQr(string $admin, string $link): bool
+    {
+        if (!ServiceDelivery::rxValidSubscriptionUrl($link) || InfoCardRenderer::isQrDisabled()) {
+            return false;
+        }
+
+        $file = null;
+        try {
+            $qr = QrAndKeys::createqrcode($link, margin: 100);
+            if ($qr === null || ($file = @tmpfile()) === false) {
+                return false;
+            }
+            $png = $qr->getString();
+            if (@fwrite($file, $png) !== strlen($png)) {
+                return false;
+            }
+            $photo = new CURLFile(stream_get_meta_data($file)['uri'], 'image/png', 'subscription-qr.png');
+            $caption = "🔗 <b>لینک اشتراک</b>\n<code>" . self::escape($link) . '</code>';
+            sendphoto($admin, $photo, $caption, $delivery);
+            return ($delivery['delivery_status'] ?? null) === 'completed';
+        } catch (Throwable $error) {
+            error_log('[manual sale] QR delivery failed: ' . $error::class);
+            return false;
+        } finally {
+            if (is_resource($file)) {
+                fclose($file);
+            }
+        }
     }
 
     private static function provider(): object

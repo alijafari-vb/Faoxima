@@ -15,6 +15,7 @@ use Faoxima\Telegram\Support\Transport;
 
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 require_once dirname(__DIR__, 2) . '/jdf.php';
+require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 restore_exception_handler();
 date_default_timezone_set('Asia/Tehran');
 define('RX_APP_RUNTIME_LOADED', true);
@@ -41,6 +42,15 @@ function telegram($method, $args): array
 function Editmessagetext($owner, $messageId, $message, $keyboard, ...$args): array
 {
     return sendmessage($owner, $message, $keyboard);
+}
+
+function sendphoto($owner, CURLFile $photo, string $caption, ?array &$delivery = null): array
+{
+    $path = $photo->getFilename();
+    $GLOBALS['manualPhotos'][] = ['owner' => $owner, 'caption' => $caption, 'path' => $path, 'image' => file_get_contents($path)];
+    $ok = empty($GLOBALS['rejectManualPhoto']);
+    $delivery = ['delivery_status' => $ok ? 'completed' : 'failed'];
+    return ['ok' => $ok];
 }
 
 final class FixtureManualSalePanel
@@ -79,6 +89,7 @@ $pdo->exec("INSERT INTO user (id, Balance, step, Processing_value) VALUES ('10',
 $pdo->exec("CREATE TABLE setting (redis_enabled VARCHAR(10), keyboardmain TEXT, Channel_Report VARCHAR(32),
     inlinebtnmain VARCHAR(16), roll_Status VARCHAR(16), Bot_Status VARCHAR(16))");
 $pdo->exec("INSERT INTO setting VALUES ('off','','','oninline','rolleoff','botstatuson')");
+$pdo->exec("CREATE TABLE shopSetting (Namevalue VARCHAR(32), value VARCHAR(32))");
 $pdo->exec("CREATE TABLE admin (id_admin VARCHAR(32), rule VARCHAR(20))");
 $pdo->exec("INSERT INTO admin VALUES ('10','administrator'),('11','support')");
 $pdo->exec("CREATE TABLE topicid (report VARCHAR(32), idreport INT)");
@@ -175,15 +186,28 @@ $command('۱۲', false);
 $command('۳۰', false);
 $command('۳۰۰٬۰۰۰', false);
 $command('adminsale:status:' . $id . ':unpaid');
+$manualPhotos = [];
 $command('adminsale:finish:' . $id);
+$photo = $manualPhotos[0] ?? [];
+$link = 'https://fixture.invalid/sub/customer-promo';
+checkSale(($photo['owner'] ?? null) === '10' && strip_tags($photo['caption'] ?? '') === "🔗 لینک اشتراک\n$link"
+    && getimagesizefromstring($photo['image'])[2] === IMAGETYPE_PNG && !is_file($photo['path'])
+    && !str_contains(end($manualReplies)[1], $link), 'The administrator gets a forwardable QR with its URL as the caption and a separate order summary');
+if ($path = getenv('FAOXIMA_TEST_QR_OUTPUT')) {
+    file_put_contents($path, $photo['image']);
+}
 $command('adminsale:finish:' . $id);
+$command('adminsale:finish:' . $id, true, 'support');
+$command('adminsale:finish:' . $id, true, 'administrator', 'group');
+checkSale(count($manualPhotos) === 1 && str_contains(end($manualReplies)[1], $link),
+    'Reopening, staff, and group clicks cannot resend the QR, and the admin can retrieve the link from the order');
 $record = ManualSales::find($pdo, $id);
 $invoice = $findInvoice($id);
 checkSale($record['state'] === 'delivered' && $record['paid_at'] === null && $invoice['id_user'] === '20'
     && $invoice['username'] === 'customer-promo' && (int) $invoice['price_product'] === 300000 && !SubscriptionRefunds::eligible($invoice)
     && $ManagePanel->calls === 1 && count(ManualSales::listing($pdo, 'unpaid', 0)) === 1,
     'An unpaid named order is delivered once, linked to the customer, and available for manual collection');
-checkSale(ManualSales::connection($pdo, $id) === 'https://fixture.invalid/sub/customer-promo', 'The administrator can retrieve the delivered connection');
+checkSale(ManualSales::connection($pdo, $id) === $link, 'The administrator can retrieve the delivered connection');
 $now = time();
 $report = static fn (string $view): array => PanelReport::load($pdo, PanelReport::filters(['tab' => 'manual_sales', 'manual_view' => $view]))['all'];
 checkSale((int) $report('booked')['net'] === 300000 && (int) $report('collected')['net'] === 0
@@ -211,7 +235,11 @@ $command('5', false);
 $command('10', false);
 $command('50000', false);
 $command('adminsale:status:' . $external . ':paid');
+$rejectManualPhoto = true;
 $command('adminsale:finish:' . $external);
+$rejectManualPhoto = false;
+checkSale(count($manualPhotos) === 2 && str_contains(end($manualReplies)[1], ManualSales::connection($pdo, $external)),
+    'A Telegram photo failure still delivers the link as text');
 checkSale(ManualSales::find($pdo, $external)['customer_id'] === null && $findInvoice($external)['id_user'] === '10'
     && (int) $report('collected')['net'] === 50000, 'External sales are delivered to the admin and may start as paid');
 checkSale((int) $pdo->query("SELECT SUM(Balance) FROM user")->fetchColumn() === 25000
@@ -227,11 +255,15 @@ checkSale(ManualSales::create($pdo, $ManagePanel, '10', $reviewDraft)['state'] =
 $pdo->prepare('UPDATE admin_manual_sale SET created_at=? WHERE id=?')->execute([$now - 61, $review]);
 $remoteExpiry = $ManagePanel->users['timeout-user']['expire'];
 $ManagePanel->users['timeout-user']['expire'] += 86400;
-checkSale(ManualSales::verifyDelivery($pdo, $ManagePanel, $review)['state'] === 'review',
+$command('adminsale:verify:' . $review);
+checkSale(ManualSales::find($pdo, $review)['state'] === 'review' && count($manualPhotos) === 2,
     'Read-only recovery rejects an account with different terms');
 $ManagePanel->users['timeout-user']['expire'] = $remoteExpiry;
-checkSale(ManualSales::verifyDelivery($pdo, $ManagePanel, $review)['state'] === 'delivered' && $ManagePanel->calls === 3,
-    'Read-only recovery recognizes the exact tagged provider account without provisioning again');
+$command('adminsale:verify:' . $review);
+$command('adminsale:verify:' . $review);
+checkSale(ManualSales::find($pdo, $review)['state'] === 'delivered' && $ManagePanel->calls === 3 && count($manualPhotos) === 3
+    && str_contains(end($manualPhotos)['caption'], 'https://fixture.invalid/sub/timeout-user'),
+    'Read-only recovery delivers the confirmed account QR and does not create it or send the QR again');
 $pdo->prepare("INSERT INTO Payment_report VALUES ('20','paid','fixture',?,NULL,'10000')")->execute([(string) $now]);
 $payments = PanelReport::load($pdo, PanelReport::filters(['tab' => 'payments']));
 checkSale((int) $payments['all']['net'] === 60000 && (int) $payments['all']['outgoing'] === 300000,
@@ -249,4 +281,4 @@ $on = static fn (string $view): array => PanelReport::load($pdo, PanelReport::fi
 checkSale((int) $on('booked')['net'] === 400000 && (int) $on('collected')['net'] === 50000,
     'Booking and collection respect their independent report dates');
 
-echo "Manual sale webhook routing, wizard, access, idempotency, payment corrections, recovery, and web totals passed.\n";
+echo "Manual sale webhook routing, wizard, access, QR and text delivery, idempotency, payment corrections, recovery, and web totals passed.\n";

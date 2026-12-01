@@ -322,7 +322,7 @@ final class QrAndKeys
         ];
     }
 
-    public static function createqrcode($contents)
+    public static function createqrcode($contents, int $margin = 2)
     {
         if (is_array($contents)) {
             $contents = isset($contents[0]) && is_string($contents[0]) ? $contents[0] : '';
@@ -341,7 +341,7 @@ final class QrAndKeys
             encoding: new Encoding('UTF-8'),
             errorCorrectionLevel: ErrorCorrectionLevel::High,
             size: 500,
-            margin: 2,
+            margin: $margin,
         );
 
         try {
