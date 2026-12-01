@@ -3570,6 +3570,7 @@ try {
 
 
     rxSafeAddColumn($connect, "Payment_report", "crypto_currency",        "VARCHAR(20) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "crypto_verification_mode", "VARCHAR(10) NULL");
     rxSafeAddColumn($connect, "Payment_report", "crypto_network",         "VARCHAR(20) NULL");
     rxSafeAddColumn($connect, "Payment_report", "crypto_amount",          "DECIMAL(30,9) NULL");
     rxSafeAddColumn($connect, "Payment_report", "crypto_wallet_to",       "VARCHAR(255) NULL");

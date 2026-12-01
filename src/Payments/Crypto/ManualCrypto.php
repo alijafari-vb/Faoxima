@@ -14,7 +14,23 @@ final class ManualCrypto
             'TON'        => ['network' => 'TON',  'decimals' => 9, 'label' => 'تون (TON)',            'fa_short' => 'تون'],
             'USDT_TRC20' => ['network' => 'TRON', 'decimals' => 6, 'label' => 'تتر روی شبکه ترون',     'fa_short' => 'تتر-ترون'],
             'USDT_TON'   => ['network' => 'TON',  'decimals' => 6, 'label' => 'تتر روی شبکه تون',      'fa_short' => 'تتر-تون'],
+            Bep20Hash::CURRENCY => ['network' => 'BEP20', 'decimals' => 6, 'label' => 'تتر روی BNB Smart Chain (BEP20)', 'fa_short' => 'تتر BEP20'],
         ];
+    }
+
+    public static function crypto_invoice_is_manual(array $invoice): bool
+    {
+        $mode = $invoice['crypto_verification_mode'] ?? null;
+        if (in_array($mode, ['manual', 'automated'], true)) {
+            return $mode === 'manual';
+        }
+        $currency = $invoice['crypto_currency'] ?? '';
+        return $currency === Bep20Hash::CURRENCY || !isset(self::crypto_supported_currencies()[$currency]);
+    }
+
+    public static function crypto_has_mode_column(PDO $pdo): bool
+    {
+        return \Faoxima\Core\Database\Db::rxTableColumnPresent($pdo, 'Payment_report', 'crypto_verification_mode');
     }
 
     public static function crypto_pay_setting(string $name, string $default = ''): string
@@ -43,7 +59,7 @@ final class ManualCrypto
         }
 
 
-        if (preg_match('/\b0x[0-9a-fA-F]{64}\b/', $input, $m)) {
+        if (preg_match('/\b0x[0-9a-f]{64}\b/i', $input, $m)) {
             return strtolower($m[0]);
         }
 
@@ -599,7 +615,11 @@ final class ManualCrypto
             'USDT_TRC20' => 2,
             'USDT_TON'   => 2,
             'TON'        => 2,
+            Bep20Hash::CURRENCY => 6,
         ];
+        if ($currency === Bep20Hash::CURRENCY) {
+            return 6;
+        }
         $cfg = self::crypto_pay_setting('cryptocheck_display_decimals_' . $currency, '');
         if ($cfg !== '' && ctype_digit($cfg)) {
             return max(2, min(6, (int) $cfg));
@@ -607,16 +627,19 @@ final class ManualCrypto
         return $defaults[$currency] ?? 2;
     }
 
-    public static function crypto_unique_amount(float $baseCoinAmount, string $currency, ?int $extraDecimalsOverride = null, bool $iranianMode = false): float
+    public static function crypto_unique_amount(float $baseCoinAmount, string $currency, ?int $extraDecimalsOverride = null, bool $iranianMode = false): ?float
     {
         $displayDecimals = self::crypto_display_decimals($currency);
         $scale = (int) pow(10, $displayDecimals);
         $maxNoiseCfg = self::crypto_pay_setting('cryptocheck_max_cent_noise', '');
         $maxNoise = ($maxNoiseCfg !== '' && ctype_digit($maxNoiseCfg)) ? (int) $maxNoiseCfg : 24;
-        $maxNoise = max(1, min($maxNoise, $scale - 1));
+        $maxNoise = $currency === Bep20Hash::CURRENCY ? 9999 : max(1, min($maxNoise, $scale - 1));
 
-        $baseUnits = (int) ceil($baseCoinAmount * $scale - 1e-9);
-        if ($baseUnits < 1) $baseUnits = 1;
+        $scaled = ceil($baseCoinAmount * $scale - 1e-9);
+        if (!is_finite($scaled) || $scaled > 9000000000000000) {
+            return null;
+        }
+        $baseUnits = max(1, (int) $scaled);
 
         $pdo = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
         $existing = [];
@@ -625,28 +648,29 @@ final class ManualCrypto
                 $stmt = $pdo->prepare(
                     "SELECT crypto_amount FROM Payment_report
                       WHERE crypto_currency = :c
-                        AND payment_Status IN ('Unpaid','AwaitingHash')
-                        AND crypto_amount IS NOT NULL"
+                        AND crypto_amount BETWEEN :lo AND :hi
+                        AND (payment_Status IN ('Unpaid','AwaitingHash','ManualPending') OR time >= :recent)"
                 );
-                $stmt->execute([':c' => $currency]);
+                $stmt->execute([':c' => $currency, ':lo' => number_format($baseUnits / $scale, $displayDecimals, '.', ''),
+                    ':hi' => number_format(($baseUnits + $maxNoise) / $scale, $displayDecimals, '.', ''), ':recent' => date('Y/m/d H:i:s', time() - 18000)]);
                 while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                     $units = (int) round((float) $row['crypto_amount'] * $scale);
                     $existing[$units] = true;
                 }
-            } catch (Throwable $e) {  }
+            } catch (Throwable $e) {
+                return null;
+            }
         }
 
-        for ($attempt = 0; $attempt < 64; $attempt++) {
-            try { $rand = random_int(1, $maxNoise); }
-            catch (Throwable $e) { $rand = mt_rand(1, $maxNoise); }
-            $candidate = $baseUnits + $rand;
+        $start = random_int(0, $maxNoise - 1);
+        for ($attempt = 0; $attempt < $maxNoise; $attempt++) {
+            $candidate = $baseUnits + 1 + (($start + $attempt) % $maxNoise);
             if (!isset($existing[$candidate])) {
                 return $candidate / $scale;
             }
         }
 
-        $bump = $maxNoise + ((int) (microtime(true) * 1000) % max(1, $maxNoise)) + 1;
-        return ($baseUnits + $bump) / $scale;
+        return null;
     }
 
     public static function crypto_create_invoice($userId, int $amountIrt, string $currency, string $invoiceMeta = '', bool $iranianMode = false, ?string $source = null): array
@@ -674,9 +698,17 @@ final class ManualCrypto
         if ($rate === null || $rate <= 0) {
             return ['ok' => false, 'error' => 'rate-unavailable'];
         }
-        global $connect, $pdo;
+        global $pdo;
+        if (!$pdo instanceof PDO) {
+            return ['ok' => false, 'error' => 'db-write-failed'];
+        }
+        $hasMode = self::crypto_has_mode_column($pdo);
+        $mode = ($wallet['verification_mode'] ?? '') === 'manual' ? 'manual' : 'automated';
+        if ($currency === Bep20Hash::CURRENCY && $mode === 'automated' && !$hasMode) {
+            return ['ok' => false, 'error' => 'db-write-failed'];
+        }
         $userIdStr = (string) $userId;
-        $lockName = 'faoxima_crypto_init_' . substr(hash('sha256', $userIdStr . '|' . $currency), 0, 40);
+        $lockName = 'faoxima_crypto_amount_' . substr(hash('sha256', $currency), 0, 40);
         $methodLabel = 'arze digital offline';
         $network = $currencies[$currency]['network'];
         $locked = false;
@@ -693,28 +725,34 @@ final class ManualCrypto
 
             $rawCoin = $amountIrt / $rate;
             $finalCoin = self::crypto_unique_amount($rawCoin, $currency, null, $iranianMode);
+            if ($finalCoin === null) {
+                return ['ok' => false, 'error' => 'amount-unavailable'];
+            }
             $finalAmountIrt = (int) round($finalCoin * $rate);
             $orderId = bin2hex(random_bytes(6));
             $now = date('Y/m/d H:i:s');
             $statusUnpaid = 'Unpaid';
-            $stmt = $connect->prepare(
+            $modeColumn = $hasMode ? ', crypto_verification_mode' : '';
+            $modePlaceholder = $hasMode ? ', ?' : '';
+            $stmt = $pdo->prepare(
                 "INSERT INTO Payment_report
                     (id_user, id_order, time, price, payment_Status, Payment_Method,
-                     id_invoice, crypto_currency, crypto_network, crypto_amount, crypto_wallet_to, crypto_iranian_mode, crypto_rate_irt, source)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                     id_invoice, crypto_currency, crypto_network, crypto_amount, crypto_wallet_to, crypto_iranian_mode, crypto_rate_irt, source$modeColumn)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?$modePlaceholder)"
             );
             $amountIrtStr = (string) $amountIrt;
             $coinStr = number_format($finalCoin, $currencies[$currency]['decimals'], '.', '');
             $iranianModeStr = '0';
             $rateStr = (string) $rate;
             $sourceStr = ($source !== null && $source !== '') ? $source : null;
-            $stmt->bind_param(
-                'ssssssssssssss',
+            $values = [
                 $userIdStr, $orderId, $now, $amountIrtStr, $statusUnpaid, $methodLabel,
                 $invoiceMeta, $currency, $network, $coinStr, $wallet['wallet_address'], $iranianModeStr, $rateStr, $sourceStr
-            );
-            $saved = $stmt->execute() && $stmt->affected_rows === 1;
-            $stmt->close();
+            ];
+            if ($hasMode) {
+                $values[] = $mode;
+            }
+            $saved = $stmt->execute($values) && $stmt->rowCount() === 1;
             if (!$saved) {
                 return ['ok' => false, 'error' => 'db-write-failed'];
             }
@@ -738,6 +776,7 @@ final class ManualCrypto
             'wallet'            => $wallet['wallet_address'],
             'wallet_memo'       => trim((string) ($wallet['wallet_memo'] ?? '')),
             'currency'          => $currency,
+            'verification_mode' => $mode,
             'network'           => $network,
             'rate'              => $rate,
             'expires_at'        => time() + $ttl,
@@ -808,12 +847,12 @@ final class ManualCrypto
         }
     }
 
-    public static function crypto_record_verified_hash(string $orderId, string $source = 'auto_cron'): bool
+    public static function crypto_record_verified_hash(string $orderId, string $source = 'auto_cron', ?PDO $pdo = null, ?array $row = null): bool
     {
-        $pdo = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
+        $pdo ??= \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::getDatabaseConnection() : null;
         if (!($pdo instanceof PDO)) return false;
         try {
-            $row = \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::select('Payment_report', '*', 'id_order', $orderId, 'select') : null;
+            $row ??= \Faoxima\Core\Database\Db::runtimeReady() ? \Faoxima\Core\Database\Db::select('Payment_report', '*', 'id_order', $orderId, 'select') : null;
             if (!is_array($row)) return false;
             $hash = trim((string)($row['crypto_tx_hash'] ?? ''));
             if ($hash === '') return false;
@@ -858,7 +897,7 @@ final class ManualCrypto
         }
     }
 
-    public static function crypto_attach_hash(string $orderId, string $hashOrUrl): array
+    public static function crypto_attach_hash(string $orderId, string $hashOrUrl, string $userId): array
     {
         $hash = self::crypto_extract_hash($hashOrUrl);
         if ($hash === null) {
@@ -869,27 +908,42 @@ final class ManualCrypto
             return ['ok' => false, 'error' => 'no-db'];
         }
         try {
-            $invoice = $pdo->prepare('SELECT crypto_currency FROM Payment_report WHERE id_order = ? LIMIT 1');
-            $invoice->execute([$orderId]);
+            $invoice = $pdo->prepare("SELECT * FROM Payment_report WHERE id_order=? AND id_user=? AND Payment_Method='arze digital offline' LIMIT 1");
+            $invoice->execute([$orderId, $userId]);
+            $report = $invoice->fetch(PDO::FETCH_ASSOC);
+            if (!$report || !self::crypto_hash_can_submit($report)) {
+                return ['ok' => false, 'error' => 'order-not-pending'];
+            }
             $legacyHash = $hash;
-            if (in_array($invoice->fetchColumn(), ['USDT_BEP20', 'USDT_BSC'], true)) {
+            $currency = $report['crypto_currency'] ?? '';
+            if (in_array($currency, ['TRX', 'USDT_TRC20', 'USDT_BEP20', 'USDT_BSC'], true)) {
                 if (!preg_match('/\A(?:0x)?([0-9a-f]{64})\z/', $hash, $matches)) {
                     return ['ok' => false, 'error' => 'invalid-hash'];
                 }
-                $legacyHash = $matches[1];
-                $hash = '0x' . $legacyHash;
+                $hash = in_array($currency, ['USDT_BEP20', 'USDT_BSC'], true) ? '0x' . $matches[1] : $matches[1];
+                $legacyHash = $hash === $matches[1] ? '0x' . $matches[1] : $matches[1];
             }
             $dup = $pdo->prepare('SELECT id_order FROM Payment_report WHERE crypto_tx_hash IN (?, ?) AND id_order <> ? LIMIT 1');
             $dup->execute([$hash, $legacyHash, $orderId]);
             if ($dup->fetch()) {
                 return ['ok' => false, 'error' => 'hash-already-used'];
             }
+            $verified = $pdo->prepare('SELECT 1 FROM crypto_verified_hashes WHERE tx_hash IN (?,?) LIMIT 1');
+            $verified->execute([$hash, $legacyHash]);
+            if ($verified->fetchColumn() !== false) {
+                return ['ok' => false, 'error' => 'hash-already-used'];
+            }
+            if ($report['payment_Status'] === 'AwaitingHash' && ($report['crypto_tx_hash'] ?? '') === $hash) {
+                return ['ok' => true, 'hash' => $hash];
+            }
             $stmt = $pdo->prepare(
                 "UPDATE Payment_report
-                 SET crypto_tx_hash = :h, crypto_hash_at = :t, payment_Status = 'AwaitingHash'
-                 WHERE id_order = :o AND payment_Status IN ('Unpaid','AwaitingHash')"
+                 SET crypto_tx_hash = ?, crypto_hash_at = ?, payment_Status = 'AwaitingHash',
+                     crypto_check_count=0, crypto_last_error=NULL
+                 WHERE id_order=? AND id_user=? AND Payment_Method='arze digital offline'
+                   AND payment_Status=? AND crypto_tx_hash <=> ? AND crypto_hash_at <=> ?"
             );
-            $stmt->execute([':h' => $hash, ':t' => time(), ':o' => $orderId]);
+            $stmt->execute([$hash, time(), $orderId, $userId, $report['payment_Status'], $report['crypto_tx_hash'], $report['crypto_hash_at']]);
             if ($stmt->rowCount() < 1) {
                 return ['ok' => false, 'error' => 'order-not-pending'];
             }
@@ -906,34 +960,18 @@ final class ManualCrypto
         }
     }
 
+    public static function crypto_hash_can_submit(array $report): bool
+    {
+        if (in_array($report['payment_Status'] ?? '', ['Unpaid', 'AwaitingHash'], true)) {
+            return true;
+        }
+        return ($report['payment_Status'] ?? '') === 'reject' && !self::crypto_invoice_is_manual($report)
+            && (int) ($report['crypto_hash_at'] ?? 0) > time() - 1800;
+    }
+
     public static function crypto_http_get_json(string $url, array $headers = [], int $timeoutMs = 7000): ?array
     {
-        $ch = curl_init();
-        curl_setopt_array($ch, [
-            CURLOPT_URL => $url,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT_MS => $timeoutMs,
-            CURLOPT_CONNECTTIMEOUT_MS => 4000,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS => 3,
-            CURLOPT_SSL_VERIFYPEER => 1,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HTTPHEADER => array_merge([
-                'Accept: application/json',
-                'User-Agent: CryptoHashChecker/1.0',
-            ], $headers),
-        ]);
-        $body = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err  = curl_error($ch);
-        curl_close($ch);
-        if ($body === false || $code < 200 || $code >= 300) {
-            error_log("[crypto] HTTP {$code} for {$url}: {$err}");
-            return null;
-        }
-        $json = json_decode((string) $body, true);
-        if (!is_array($json)) return null;
-        return $json;
+        return ChainHttp::json($url, $headers, null, $timeoutMs);
     }
 
     public static function crypto_amount_within_tolerance(float $expected, float $observed, bool $iranianMode = false): bool
@@ -959,7 +997,7 @@ final class ManualCrypto
         return false;
     }
 
-    public static function crypto_check_tron_tx(string $hash, string $expectedTo, float $expectedAmount, ?string $tokenContract = null, bool $iranianMode = false): array
+    public static function crypto_check_tron_tx(string $hash, string $expectedTo, string|float $expectedAmount, ?string $tokenContract = null, bool $iranianMode = false): array
     {
         $hash = strtolower(trim($hash));
         if (!preg_match('/^[0-9a-f]{64}$/', $hash)) {
@@ -976,35 +1014,56 @@ final class ManualCrypto
         if ($key !== '') $headers[] = 'TRON-PRO-API-KEY: ' . $key;
 
         $tx = self::crypto_http_get_json($url, $headers);
-        if ($tx === null || empty($tx)) {
+        return self::crypto_verify_tron_response($tx, $hash, $expectedTo, $expectedAmount, $tokenContract, $iranianMode);
+    }
+
+    public static function crypto_verify_tron_response(?array $tx, string $hash, string $expectedTo, string|float $expectedAmount, ?string $tokenContract = null, bool $iranianMode = false): array
+    {
+        if ($tx === null) {
             return ['ok' => false, 'reason' => 'api-unreachable'];
         }
         if (empty($tx['hash'])) {
             return ['ok' => false, 'reason' => 'tx-not-found'];
         }
+        if (!is_string($tx['hash']) || strtolower($tx['hash']) !== $hash) {
+            return ['ok' => false, 'reason' => 'api-unreachable'];
+        }
         $confirmed = (int) ($tx['confirmed'] ?? 0) === 1;
-        if (!$confirmed && empty($tx['confirmations'])) {
+        if (!$confirmed && ($tokenContract === null || empty($tx['confirmations']))) {
             return ['ok' => false, 'reason' => 'tx-not-confirmed'];
         }
+        if ($tokenContract === null && !isset($tx['contractRet'])) {
+            return ['ok' => false, 'reason' => 'api-unreachable'];
+        }
         if (isset($tx['contractRet']) && $tx['contractRet'] !== 'SUCCESS') {
-            return ['ok' => false, 'reason' => 'tx-failed', 'detail' => $tx];
+            return ['ok' => false, 'reason' => 'tx-failed'];
         }
 
         $txTimestampMs = (int) ($tx['timestamp'] ?? 0);
         $txTimestampSec = $txTimestampMs > 0 ? (int) floor($txTimestampMs / 1000) : 0;
 
         if ($tokenContract === null) {
-            $contractType = (int) ($tx['contractType'] ?? 1);
+            if ($txTimestampSec <= 0 || !isset($tx['contractType'])) {
+                return ['ok' => false, 'reason' => 'api-unreachable'];
+            }
+            $contractType = (int) $tx['contractType'];
             if ($contractType !== 1) {
                 return ['ok' => false, 'reason' => 'not-trx-transfer'];
             }
             $to = trim((string) ($tx['toAddress'] ?? ''));
-            if (strcasecmp($to, $expectedTo) !== 0) {
+            if ($to !== $expectedTo) {
                 return ['ok' => false, 'reason' => 'wrong-recipient', 'detail' => ['to' => $to, 'want' => $expectedTo]];
             }
-            $amountSun = (float) ($tx['contractData']['amount'] ?? 0);
-            $amountTrx = $amountSun / 1000000.0;
-            if (!self::crypto_amount_within_tolerance($expectedAmount, $amountTrx, $iranianMode)) {
+            $rawSun = $tx['contractData']['amount'] ?? null;
+            $expectedSun = ChainAmount::units(is_float($expectedAmount) ? number_format($expectedAmount, 6, '.', '') : $expectedAmount, 6);
+            if ((!is_string($rawSun) && !is_int($rawSun)) || !ctype_digit((string) $rawSun) || $expectedSun === null) {
+                return ['ok' => false, 'reason' => 'api-unreachable'];
+            }
+            $amountTrx = (float) $rawSun / 1000000;
+            $hasTolerance = (float) self::crypto_pay_setting('cryptocheck_amount_tolerance', '0') > 0
+                || (float) self::crypto_pay_setting('cryptocheck_overpay_tolerance', '0') > 0;
+            if ($amountTrx <= 0 || (ltrim((string) $rawSun, '0') !== $expectedSun
+                && (!$hasTolerance || !self::crypto_amount_within_tolerance((float) $expectedAmount, $amountTrx, $iranianMode)))) {
                 return ['ok' => false, 'reason' => 'amount-mismatch', 'detail' => ['observed' => $amountTrx, 'want' => $expectedAmount]];
             }
             $sender = trim((string) ($tx['ownerAddress'] ?? $tx['contractData']['owner_address'] ?? ''));
@@ -1033,7 +1092,7 @@ final class ManualCrypto
             $decimals = (int) ($t['decimals'] ?? 6);
             $raw = (string) ($t['amount_str'] ?? $t['amount'] ?? '0');
             $amount = (float) $raw / pow(10, $decimals);
-            if (!self::crypto_amount_within_tolerance($expectedAmount, $amount, $iranianMode)) {
+            if (!self::crypto_amount_within_tolerance((float) $expectedAmount, $amount, $iranianMode)) {
                 return ['ok' => false, 'reason' => 'amount-mismatch', 'detail' => ['observed' => $amount, 'want' => $expectedAmount]];
             }
             $sender = trim((string) ($t['from_address'] ?? $t['fromAddress'] ?? $tx['ownerAddress'] ?? ''));

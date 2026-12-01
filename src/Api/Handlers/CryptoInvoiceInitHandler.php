@@ -11,6 +11,7 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     private const REASON_FA = [
         'payment-disabled'       => 'واریز مستقیم رمزارز غیرفعال است.',
+        'amount-unavailable'     => 'ساخت مبلغ یکتا موقتاً ممکن نیست. کمی بعد دوباره تلاش کنید.',
         'currency-not-supported' => 'این ارز پشتیبانی نمی‌شود',
         'wallet-not-configured'  => 'کیف‌پول این ارز روی سرور تنظیم نشده',
         'rate-unavailable'       => 'نرخ ارز در دسترس نیست، لطفاً چند دقیقه بعد تلاش کنید',
@@ -171,6 +172,7 @@ final class CryptoInvoiceInitHandler extends \Faoxima\Api\Handlers\BaseHandler
             'wallet_to'          => (string)$result['wallet'],
             'wallet_memo'        => (string)($result['wallet_memo'] ?? ''),
             'crypto_amount'      => $formattedAmount,
+            'verification_mode' => $result['verification_mode'],
             'amount_toman'       => $amount,
             'amount_toman_final' => (int)($result['final_amount_irt'] ?? $amount),
             'rate'               => (float)($result['rate'] ?? 0),

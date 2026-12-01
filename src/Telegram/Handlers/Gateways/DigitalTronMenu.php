@@ -53,6 +53,7 @@ final class DigitalTronMenu
                     'TON' => '🟦 تون (TON)',
                     'USDT_TRC20' => '🟢 تتر روی ترون',
                     'USDT_TON'   => '🟢 تتر روی تون',
+                    'USDT_BEP20' => '🟢 تتر روی BNB Smart Chain',
                 ];
                 $manualCurListPicker = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_manual_currencies') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies() : [];
                 $rows = [];
@@ -60,7 +61,7 @@ final class DigitalTronMenu
                 $hasManualInList = false;
                 foreach ($available as $w) {
                     $cur = (string) $w['currency'];
-                    $isManualPick = isset($manualCurListPicker[$cur]);
+                    $isManualPick = ($w['verification_mode'] ?? '') === 'manual';
                     if ($isManualPick) { $hasManualInList = true; } else { $hasAutoInList = true; }
                     $label = $faShort[$cur] ?? ($manualCurListPicker[$cur]['label'] ?? $cur);
                     if ($isManualPick) { $label .= ' 🛠'; }

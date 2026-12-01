@@ -44,8 +44,7 @@ final class CryptoReceiptUploadHandler extends \Faoxima\Api\Handlers\BaseHandler
         }
 
         $currency = (string)($payment['crypto_currency'] ?? '');
-        $manualCurrencies = \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies(true);
-        if (!isset($manualCurrencies[$currency])) {
+        if (!\Faoxima\Payments\Crypto\ManualCrypto::crypto_invoice_is_manual($payment)) {
             \Faoxima\Api\Runtime\Response::fail(422, 'این فاکتور نیاز به آپلود رسید ندارد.');
         }
 

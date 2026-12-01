@@ -83,8 +83,12 @@ if (!($pdo instanceof PDO)) {
 $check = new \Faoxima\Cron\Services\CryptoCheck($pdo, $setting, $paymentreports, dirname(__DIR__, 3));
 $check->expireStaleUnpaid();
 $check->expireStaleAwaitingHash();
-$check->configureRetryLimit();
 $check->registerFatalLogger();
+try {
+    $check->recoverVerified();
+} catch (Throwable $error) {
+    error_log('[cryptocheck] verified delivery retry failed: ' . $error::class);
+}
 $check->refundStuckPaid();
 $check->retryStuckServiceCreation();
 

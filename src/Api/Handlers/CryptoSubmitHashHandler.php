@@ -47,12 +47,12 @@ final class CryptoSubmitHashHandler extends \Faoxima\Api\Handlers\BaseHandler
             \Faoxima\Api\Runtime\Response::fail(422, 'این فاکتور از نوع ارز آفلاین نیست');
         }
         $currentStatus = (string)($report['payment_Status'] ?? '');
-        if (!in_array($currentStatus, ['Unpaid', 'AwaitingHash'], true)) {
+        if (!\Faoxima\Payments\Crypto\ManualCrypto::crypto_hash_can_submit($report)) {
             \Faoxima\Api\Runtime\Response::fail(409, 'این فاکتور قابل ثبت هش جدید نیست (وضعیت فعلی: ' . $currentStatus . ')');
         }
 
         try {
-            $result = \Faoxima\Payments\Crypto\ManualCrypto::crypto_attach_hash($orderId, $hashIn);
+            $result = \Faoxima\Payments\Crypto\ManualCrypto::crypto_attach_hash($orderId, $hashIn, (string) $this->user['id']);
         } catch (Throwable $e) {
             \Faoxima\Api\Runtime\Logger::exception($e, 'crypto_attach_hash threw', [
                 'user' => $this->user['id'], 'order' => $orderId,
@@ -75,9 +75,7 @@ final class CryptoSubmitHashHandler extends \Faoxima\Api\Handlers\BaseHandler
             'hash'  => substr((string)$result['hash'], 0, 10) . '...',
         ]);
 
-        $currency = (string)($report['crypto_currency'] ?? '');
-        $manualCurrencies = \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies(true);
-        $isManual = isset($manualCurrencies[$currency]);
+        $isManual = \Faoxima\Payments\Crypto\ManualCrypto::crypto_invoice_is_manual($report);
 
         if ($isManual) {
             \Faoxima\Api\Runtime\Response::ok([

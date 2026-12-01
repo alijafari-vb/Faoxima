@@ -17,7 +17,7 @@ final class SubmitCrypto
         $keyboard
     ) {
         $orderId = $dsm[1];
-                $reportStmt = $connect->prepare("SELECT id_order, payment_Status FROM Payment_report WHERE id_order = ? AND id_user = ? LIMIT 1");
+                $reportStmt = $connect->prepare("SELECT * FROM Payment_report WHERE id_order = ? AND id_user = ? AND Payment_Method='arze digital offline' LIMIT 1");
                 $userIdStr = (string) $from_id;
                 $reportStmt->bind_param('ss', $orderId, $userIdStr);
                 $reportStmt->execute();
@@ -27,7 +27,7 @@ final class SubmitCrypto
                     sendmessage($from_id, $datatextbot['dyn_wallet_invoice_not_found'] ?? "❌ فاکتور یافت نشد.", $keyboard, 'HTML');
                     return;
                 }
-                if (!in_array($rowChk['payment_Status'], ['Unpaid', 'AwaitingHash'], true)) {
+                if (!\Faoxima\Payments\Crypto\ManualCrypto::crypto_hash_can_submit($rowChk)) {
                     sendmessage($from_id, $datatextbot['dyn_wallet_invoice_not_pending'] ?? "❌ این فاکتور دیگر در حالت انتظار پرداخت نیست.", $keyboard, 'HTML');
                     return;
                 }
@@ -43,7 +43,7 @@ final class SubmitCrypto
                     "📨 لطفاً <b>هش (TxID) تراکنش</b> را ارسال کنید.\n\n"
                     . "هر دو فرمت قابل قبول است:\n"
                     . "• هش خام (مثلاً <code>09d6aaee138447689f92a0ee7a4382dd01fcc88413f8644f2dd8fb772b0c9402</code>)\n"
-                    . "• لینک کامل از Tonviewer / Tonscan / Tronscan",
+                    . (($rowChk['crypto_currency'] ?? '') === 'USDT_BEP20' ? "• لینک کامل تراکنش در BscScan" : "• لینک کامل از Tonviewer / Tonscan / Tronscan"),
                     $cancelKb,
                     'HTML'
                 );

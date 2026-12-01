@@ -110,7 +110,7 @@ final class CryptoPaymentConversation
                 sendmessage($from_id, \Faoxima\Telegram\Support\MessageTemplates::get('payment_crypto_hash_not_found'), null, 'HTML');
                 return;
             }
-            $r = \Faoxima\Payments\Crypto\ManualCrypto::crypto_attach_hash($orderId, (string) $text);
+            $r = \Faoxima\Payments\Crypto\ManualCrypto::crypto_attach_hash($orderId, (string) $text, (string) $from_id);
             if (empty($r['ok'])) {
                 $faMap = [
                     'invalid-hash'      => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_crypto_hash_error_invalid'),
@@ -124,9 +124,7 @@ final class CryptoPaymentConversation
                 return;
             }
             $hashOrderRow = \Faoxima\Core\Database\Db::select("Payment_report", "*", "id_order", $orderId, "select");
-            $hashOrderCur = (string) ($hashOrderRow['crypto_currency'] ?? '');
-            $manualCurListHash = \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies(true);
-            $isManualHashCur = isset($manualCurListHash[$hashOrderCur]);
+            $isManualHashCur = \Faoxima\Payments\Crypto\ManualCrypto::crypto_invoice_is_manual($hashOrderRow);
 
             if ($isManualHashCur) {
                 \Faoxima\Core\Database\Db::update("user", "Processing_value_four", $orderId, "id", $from_id);

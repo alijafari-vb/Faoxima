@@ -30,6 +30,10 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
         'below-min'                  => 'مبلغ کمتر از حداقل مجاز این روش است',
         'above-max'                  => 'مبلغ بیشتر از حداکثر مجاز این روش است',
         'invoice_not_found'          => 'فاکتور مربوط به این پرداخت پیدا نشد — لطفاً با پشتیبانی تماس بگیرید',
+        'tx-before-invoice'          => 'واریز قبل از صدور فاکتور انجام شده است',
+        'tx-after-invoice'           => 'واریز خارج از مهلت فاکتور انجام شده است. کد فاکتور را به پشتیبانی بدهید',
+        'no-matching-bep20-transfer' => 'انتقال تتر BEP20 به نشانی فاکتور در این تراکنش پیدا نشد',
+        'ambiguous-transfer'         => 'چند انتقال هم‌مبلغ پیدا شد. لطفاً با پشتیبانی تماس بگیرید',
     ];
 
     public function handle(): void
@@ -54,6 +58,10 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $paymentStatus = (string)($report['payment_Status'] ?? 'Unpaid');
         $reasonRaw = trim((string)($report['dec_not_confirmed'] ?? ''));
+        if ($paymentStatus === 'reject' && ($report['Payment_Method'] ?? '') === 'arze digital offline') {
+            $cryptoError = json_decode((string) ($report['crypto_last_error'] ?? ''), true);
+            $reasonRaw = self::REASON_FA[$cryptoError['reason'] ?? ''] ?? $reasonRaw;
+        }
         $reasonFa  = $this->resolveReason($paymentStatus, $reasonRaw);
 
 
@@ -247,6 +255,10 @@ final class PaymentStatusHandler extends \Faoxima\Api\Handlers\BaseHandler
             'pending_action'   => $pendingActionTag !== '' ? $pendingActionTag : null,
             'currency_code'    => trim((string)($report['crypto_currency'] ?? '')) ?: null,
             'crypto_amount'    => trim((string)($report['crypto_amount']   ?? '')) ?: null,
+            'crypto_delivery_pending' => $paymentStatus === 'paid'
+                && ($report['Payment_Method'] ?? '') === 'arze digital offline'
+                && !\Faoxima\Payments\Crypto\ManualCrypto::crypto_invoice_is_manual($report)
+                && (int) ($report['direct_payment_done'] ?? 0) === 0,
             'wallet_to'        => trim((string)($report['crypto_wallet_to'] ?? '')) ?: null,
             'verify'           => $sbvView,
             'tonpay_custom'    => $tonpayCustomView,

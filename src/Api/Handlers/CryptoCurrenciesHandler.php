@@ -14,6 +14,7 @@ final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
         'USDT_TRC20' => ['icon_key' => 'tether', 'color' => '#26a17b', 'fa_name' => 'تتر روی ترون',    'network' => 'TRON', 'memo' => false],
         'TON'        => ['icon_key' => 'ton',    'color' => '#0098ea', 'fa_name' => 'تون',            'network' => 'TON',  'memo' => true],
         'USDT_TON'   => ['icon_key' => 'tether', 'color' => '#26a17b', 'fa_name' => 'تتر روی تون',     'network' => 'TON',  'memo' => true],
+        'USDT_BEP20' => ['icon_key' => 'tether', 'color' => '#26a17b', 'fa_name' => 'تتر روی BNB Smart Chain', 'network' => 'BEP20', 'memo' => false],
     ];
 
     public function handle(): void
@@ -38,7 +39,7 @@ final class CryptoCurrenciesHandler extends \Faoxima\Api\Handlers\BaseHandler
         foreach ($activeWallets as $w) {
             $code = strtoupper((string)($w['currency'] ?? ''));
             if ($code === '' || !isset($supported[$code])) continue;
-            $isManual = isset($manualSupported[$code]);
+            $isManual = ($w['verification_mode'] ?? '') === 'manual';
             if ($isManual) { $hasManual = true; } else { $hasAuto = true; }
 
             $meta = self::CURRENCY_META[$code] ?? [

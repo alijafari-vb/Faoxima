@@ -19,12 +19,12 @@ $networks = DirectCryptoSettings::networks();
             $walletEnabled = (int) $wallet['enabled'] === 1;
             $status = !$walletEnabled ? 'غیرفعال' : (ManualCrypto::crypto_wallet_usable($wallet) ? 'فعال' : 'نشانی نیاز به اصلاح دارد');
             $editable = isset($networks[$code]) && strcasecmp($wallet['network'], $networks[$code][0]) === 0
-                && $wallet['verification_mode'] === $networks[$code][2];
+                && ($code === 'USDT_BEP20' || $wallet['verification_mode'] === $networks[$code][2]);
         ?>
             <details class="aw-sheet__group aw-sheet__group--advanced">
                 <summary>
                     <span><?= $escape($wallet['label'] ?: $code) ?></span>
-                    <span> · <?= $status ?> · <?= $manual ? 'بررسی دستی' : 'بررسی خودکار' ?></span>
+                    <span> · <?= $status ?> · <?= $manual ? 'بررسی دستی' : 'بررسی با هش' ?></span>
                 </summary>
                 <?php if ($editable): ?>
                     <form class="aw-form" method="post" action="<?= $escape($sectionUrl) ?>" autocomplete="off">
@@ -37,6 +37,15 @@ $networks = DirectCryptoSettings::networks();
                                 <span>نشانی عمومی کیف پول <bdi><?= $escape($wallet['network']) ?></bdi></span>
                                 <input name="address" dir="ltr" spellcheck="false" maxlength="255" value="<?= $escape($wallet['wallet_address']) ?>">
                             </label>
+                            <?php if ($code === 'USDT_BEP20'): ?>
+                                <label class="aw-field">
+                                    <span>شیوهٔ تأیید فاکتور جدید</span>
+                                    <select name="verification_mode" data-native-select>
+                                        <option value="automated" <?= !$manual ? 'selected' : '' ?>>هش‌چکر</option>
+                                        <option value="manual" <?= $manual ? 'selected' : '' ?>>هش و بررسی دستی رسید</option>
+                                    </select>
+                                </label>
+                            <?php endif; ?>
                             <label class="aw-field aw-toggle">
                                 <span>پذیرش فاکتور جدید</span>
                                 <input type="hidden" name="enabled" value="0">

@@ -2,7 +2,7 @@ import { call } from '../api.js?v=0.0.53';
 import { escapeHtml, copyToClipboard, toast, blobToDataUrl } from '../utils.js?v=0.0.52';
 import { icon } from '../icons.js?v=0.0.52';
 import { hapticImpact, hapticNotify, showConfirm } from '../telegram.js?v=0.0.52';
-import { startGatewayWatch } from './gateway-watch.js?v=4';
+import { startGatewayWatch } from './gateway-watch.js?v=7';
 import { getToken } from '../state.js';
 
 
@@ -189,6 +189,9 @@ export function renderCryptoOffline(view, opts = {}) {
             const res = await call('crypto_invoice_init', { method: 'POST', body });
             state.invoice = res?.obj || null;
             if (!state.invoice) throw new Error('پاسخ سرور خالی بود');
+            if (state.invoice.verification_mode) {
+                state.currency.is_manual = state.invoice.verification_mode === 'manual';
+            }
             if (state.invoice.kind === 'active_invoice') {
                 const active = state.invoice;
                 view.innerHTML = `
@@ -238,7 +241,7 @@ export function renderCryptoOffline(view, opts = {}) {
                     <p class="section-title">${isManual ? icon('wrench', 'class="ico ico-accent"') : exchangeIcon('ico-accent')} جزئیات پرداخت — ${escapeHtml(state.currency.name)}${isManual ? ' (بررسی دستی)' : ''}</p>
                     <p class="muted" style="font-size:13px">
                         مبلغ روبه‌رو را به آدرس زیر روی شبکه‌ی <b>${escapeHtml(inv.network)}</b> ارسال کنید.
-                        مقدار دقیق رو با ۲ رقم اعشار از کیف‌پول یا صرافی ارسال کنید.
+                        مبلغ دقیق نمایش‌داده‌شده را در یک انتقال بفرستید. در برداشت صرافی، مبلغ دریافتی بعد از کسر کارمزد را بررسی کنید.
                     </p>
 
                     ${isManual ? `

@@ -146,6 +146,7 @@ rejects(static fn () => PanelSettings::save($pdo, 'crypto', $cryptoSection, ['ma
     'The crypto global range cannot be reversed');
 $wallet = DirectCryptoSettings::wallets($pdo)['USDT_BEP20'];
 $walletInput = ['currency' => 'USDT_BEP20', 'address' => '0x' . str_repeat('0', 40), 'enabled' => '1',
+    'verification_mode' => 'manual',
     'revision' => PanelSettings::revision($wallet, $key)];
 rejects(static fn () => DirectCryptoSettings::save($pdo, $walletInput, $key, $admin), 'The zero BEP20 address is rejected');
 $walletInput['address'] = '0x' . str_repeat('a', 40);

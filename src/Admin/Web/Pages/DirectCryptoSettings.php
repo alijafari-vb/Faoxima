@@ -34,7 +34,6 @@ final class DirectCryptoSettings
         foreach (ManualCrypto::crypto_supported_currencies() as $code => $meta) {
             $networks[$code] = [$meta['network'], $meta['label'], 'automated'];
         }
-        $networks['USDT_BEP20'] = ['BEP20', 'تتر روی BNB Smart Chain', 'manual'];
         return $networks;
     }
 
@@ -47,10 +46,14 @@ final class DirectCryptoSettings
             throw new InvalidArgumentException('فرم کیف پول معتبر نیست.');
         }
         [$network, $label, $mode] = $networks[$code];
+        $selectedMode = $input['verification_mode'] ?? $mode;
+        if ($code === 'USDT_BEP20' && !in_array($selectedMode, ['manual', 'automated'], true)) {
+            throw new InvalidArgumentException('روش بررسی کیف پول معتبر نیست.');
+        }
         $address = trim($input['address']);
         $enabled = (int) $input['enabled'];
 
-        Store::tx($pdo, static function () use ($pdo, $input, $sessionKey, $admin, $code, $network, $label, $mode, $address, $enabled): void {
+        Store::tx($pdo, static function () use ($pdo, $input, $sessionKey, $admin, $code, $network, $label, $mode, $selectedMode, $address, $enabled): void {
             PanelConfirmation::requireCurrent($pdo, $admin);
             if ($code === 'TRX' && $enabled === 1) {
                 $tronado = $pdo->query("SELECT ValuePay FROM PaySetting WHERE NamePay = 'walletaddress' LIMIT 1 FOR UPDATE")->fetchColumn();
@@ -69,8 +72,12 @@ final class DirectCryptoSettings
             if (!hash_equals(PanelSettings::revision($wallet, $sessionKey), $input['revision'])) {
                 throw new InvalidArgumentException('تنظیمات کیف پول تغییر کرده‌اند. صفحه را تازه‌سازی و دوباره بررسی کنید.');
             }
-            if (strcasecmp($wallet['network'], $network) !== 0 || $wallet['verification_mode'] !== $mode) {
+            if (strcasecmp($wallet['network'], $network) !== 0 || ($code !== 'USDT_BEP20' && $wallet['verification_mode'] !== $mode)) {
                 throw new InvalidArgumentException('شبکه یا نوع بررسی ذخیره‌شده با این فرم سازگار نیست. تنظیمات ربات را بررسی کنید.');
+            }
+            $nextMode = $code === 'USDT_BEP20' ? $selectedMode : $mode;
+            if ($code === 'USDT_BEP20' && $nextMode === 'automated' && $enabled === 1 && !ManualCrypto::crypto_has_mode_column($pdo)) {
+                throw new InvalidArgumentException('ابتدا آماده‌سازی پایگاه دادهٔ هش‌چکر را اجرا کنید.');
             }
             $oldAddress = trim($wallet['wallet_address']);
             if (($enabled === 1 || $address !== $oldAddress) && !ManualCrypto::crypto_validate_address($address, $network)) {
@@ -79,19 +86,20 @@ final class DirectCryptoSettings
             if ($oldAddress !== $address && $oldAddress !== '' && ($address === '' || trim((string) $wallet['wallet_memo']) !== '')) {
                 throw new InvalidArgumentException('برای توقف دریافت، کیف پول را غیرفعال کنید و نشانی را نگه دارید. تغییر نشانیِ دارای یادداشت در تنظیمات ربات انجام می‌شود.');
             }
-            if ($oldAddress === $address && (int) $wallet['enabled'] === $enabled) {
+            if ($oldAddress === $address && (int) $wallet['enabled'] === $enabled && $wallet['verification_mode'] === $nextMode) {
                 return;
             }
             if ($stored) {
-                $pdo->prepare('UPDATE crypto_wallets SET wallet_address = ?, enabled = ? WHERE currency = ?')
-                    ->execute([$address, $enabled, $code]);
+                $pdo->prepare('UPDATE crypto_wallets SET wallet_address = ?, enabled = ?, verification_mode=? WHERE currency = ?')
+                    ->execute([$address, $enabled, $nextMode, $code]);
             } else {
                 $pdo->prepare('INSERT INTO crypto_wallets (currency, network, label, wallet_address, enabled, verification_mode)
-                    VALUES (?, ?, ?, ?, ?, ?)')->execute([$code, $network, $label, $address, $enabled, $mode]);
+                    VALUES (?, ?, ?, ?, ?, ?)')->execute([$code, $network, $label, $address, $enabled, $nextMode]);
             }
             ActivityHistory::recordAdminSettings($pdo, (string) $admin['id_admin'], 'crypto_wallet:' . $code, [
                 'wallet_address' => ['label' => 'نشانی دریافت', 'before' => $oldAddress, 'after' => $address],
                 'enabled' => ['label' => 'وضعیت دریافت', 'before' => (int) $wallet['enabled'], 'after' => $enabled],
+                'verification_mode' => ['label' => 'شیوهٔ بررسی', 'before' => $wallet['verification_mode'], 'after' => $nextMode],
             ]);
         });
     }

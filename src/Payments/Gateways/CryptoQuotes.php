@@ -244,7 +244,8 @@ final class CryptoQuotes
             : '';
 
         switch ($currency) {
-            case 'TRX':        $verify = \Faoxima\Payments\Crypto\ManualCrypto::crypto_check_tron_tx($hash, $expectedTo, $expectedAmount, null, false); break;
+            case 'TRX':        $verify = \Faoxima\Payments\Crypto\ManualCrypto::crypto_check_tron_tx($hash, $expectedTo, (string) $row['crypto_amount'], null, false); break;
+            case 'USDT_BEP20': $verify = \Faoxima\Payments\Crypto\Bep20Hash::verify($hash, $expectedTo, (string) $row['crypto_amount']); break;
             case 'USDT_TRC20': $verify = \Faoxima\Payments\Crypto\ManualCrypto::crypto_check_tron_tx($hash, $expectedTo, $expectedAmount, $usdtTrc20, false); break;
             case 'TON':        $verify = self::cryptoCheckTonTx($hash, $expectedTo, $expectedAmount, null, false, $expectedMemo); break;
             case 'USDT_TON':   $verify = self::cryptoCheckTonTx($hash, $expectedTo, $expectedAmount, $usdtJettonMaster, false, $expectedMemo); break;
@@ -272,6 +273,9 @@ final class CryptoQuotes
         }
         if ($currency === 'TON' || $currency === 'USDT_TON') {
             return 'https://tonviewer.com/transaction/' . $hash;
+        }
+        if ($currency === 'USDT_BEP20') {
+            return 'https://bscscan.com/tx/0x' . preg_replace('/\A0x/i', '', $hash);
         }
         return '';
     }

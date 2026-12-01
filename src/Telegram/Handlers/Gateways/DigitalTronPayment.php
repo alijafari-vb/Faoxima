@@ -22,8 +22,6 @@ final class DigitalTronPayment
         $user
     ) {
         $cur = $dpmm[1];
-                $manualCurList = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_manual_currencies') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_manual_currencies() : [];
-                $isManualCur = isset($manualCurList[$cur]);
                 $amountIrt = (int) ($user['Processing_value'] ?? 0);
                 if ($amountIrt <= 0) {
                     sendmessage($from_id, $datatextbot['dyn_wallet_charge_amount_undetectable'] ?? "❌ مبلغ شارژ قابل تشخیص نیست. لطفاً مجدداً از منوی شارژ کیف پول اقدام کنید.", $keyboard, 'HTML');
@@ -41,6 +39,7 @@ final class DigitalTronPayment
                     $errMap = [
                         'invoice-busy' => '⏳ ثبت فاکتور در حال انجام است. لطفاً کمی بعد دوباره تلاش کنید.',
                         'payment-disabled' => 'واریز مستقیم رمزارز غیرفعال است.',
+                        'amount-unavailable' => 'برای ساخت مبلغ یکتا کمی بعد دوباره تلاش کنید یا روش پرداخت دیگری انتخاب کنید.',
                         'currency-not-supported' => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_crypto_create_error_currency'),
                         'wallet-not-configured'  => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_crypto_create_error_wallet'),
                         'below-min'              => \Faoxima\Telegram\Support\MessageTemplates::plain('payment_crypto_create_error_below_min'),
@@ -54,6 +53,7 @@ final class DigitalTronPayment
                     \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
                     return;
                 }
+                $isManualCur = ($result['verification_mode'] ?? '') === 'manual';
                 $displayDecimals = method_exists(\Faoxima\Payments\Crypto\ManualCrypto::class, 'crypto_display_decimals') ? \Faoxima\Payments\Crypto\ManualCrypto::crypto_display_decimals($cur) : 2;
                 $amountStr = number_format((float) $result['amount_coin'], $displayDecimals, '.', '');
                 if (strpos($amountStr, '.') !== false) {
@@ -62,6 +62,8 @@ final class DigitalTronPayment
                 $expireMin = max(1, (int) round(($result['expires_at'] - time()) / 60));
                 if ($isManualCur) {
                     $explorerHint = \Faoxima\Telegram\Support\MessageTemplates::get('payment_crypto_hint_manual_network');
+                } elseif ($cur === 'USDT_BEP20') {
+                    $explorerHint = '🌐 پس از واریز روی BNB Smart Chain، هش یا پیوند تراکنش در BscScan را ارسال کنید.';
                 } else {
                     $explorerHint = ($cur === 'TRX' || $cur === 'USDT_TRC20')
                         ? \Faoxima\Telegram\Support\MessageTemplates::get('payment_crypto_hint_tronscan')
