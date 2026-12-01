@@ -15,14 +15,22 @@ use Throwable;
 
 final class ManualSaleConversation
 {
+    public const CALLBACK_PREFIX = 'adminsale:';
+
     private const STEP = 'admin_manual_sale';
     private const LISTS = ['all' => 'همهٔ فروش‌ها', 'unpaid' => 'پرداخت‌نشده‌ها', 'review' => 'نیازمند بررسی ساخت'];
+
+    public static function ownsCallback(string $callback): bool
+    {
+        return str_starts_with($callback, self::CALLBACK_PREFIX)
+            || preg_match('/\Ams:(?:menu|new(?::[0-9]{1,19})?)\z/', $callback) === 1;
+    }
 
     public static function handle(?PDO $pdo, TelegramAccess $access, string $role, array $update, array $user): bool
     {
         $callback = (string) ($update['callback_query']['data'] ?? '');
         $message = $update['message'] ?? $update['callback_query']['message'] ?? [];
-        $ownsCallback = str_starts_with($callback, 'ms:');
+        $ownsCallback = self::ownsCallback($callback);
         $text = $update['message']['text'] ?? null;
         $inFlow = ($user['step'] ?? '') === self::STEP && $callback === '' && isset($update['message']);
         if (!$ownsCallback && !$inFlow) {
@@ -50,19 +58,19 @@ final class ManualSaleConversation
             } elseif (is_string($text)) {
                 self::input($pdo, $admin, $text, $draft);
             } else {
-                self::reply($admin, 'لطفاً مقدار خواسته‌شده را به‌صورت متن بفرستید.', [[['بازگشت به فروش دستی', 'ms:menu']]]);
+                self::reply($admin, 'لطفاً مقدار خواسته‌شده را به‌صورت متن بفرستید.', [[['بازگشت به فروش دستی', self::CALLBACK_PREFIX . 'menu']]]);
             }
         } catch (InvalidArgumentException $exception) {
             if (in_array($draft['stage'] ?? '', ['preview', 'name', 'volume', 'days', 'price', 'payment'], true)) {
                 self::prompt($admin, $draft, self::escape($exception->getMessage()) . "\n\n");
             } else {
-                self::reply($admin, self::escape($exception->getMessage()), [[['بازگشت به فروش دستی', 'ms:menu']]]);
+                self::reply($admin, self::escape($exception->getMessage()), [[['بازگشت به فروش دستی', self::CALLBACK_PREFIX . 'menu']]]);
             }
         } catch (Throwable $exception) {
             $reference = (string) ($draft['id'] ?? '');
             error_log('[manual sale] ' . $reference . ' ' . $exception::class . ' ' . $exception->getCode());
-            $buttons = preg_match('/\A[a-f0-9]{16}\z/', $reference) ? [[['بررسی سفارش', 'ms:view:' . $reference]]] : [];
-            $buttons[] = [['فروش دستی', 'ms:menu']];
+            $buttons = preg_match('/\A[a-f0-9]{16}\z/', $reference) ? [[['بررسی سفارش', self::CALLBACK_PREFIX . 'view:' . $reference]]] : [];
+            $buttons[] = [['فروش دستی', self::CALLBACK_PREFIX . 'menu']];
             self::reply($admin, 'پردازش فروش دستی کامل نشد. وضعیت سفارش را بررسی کنید.', $buttons);
         }
         return true;
@@ -75,10 +83,10 @@ final class ManualSaleConversation
             case 'menu':
                 self::store($pdo, $admin);
                 self::reply($admin, "🧾 <b>فروش دستی اشتراک</b>\nسفارش‌های خارج از ربات و وضعیت دریافت وجه را مدیریت کنید.", [
-                    [['➕ ثبت فروش خارج از ربات', 'ms:new']],
-                    [['پرداخت‌نشده‌ها', 'ms:list:unpaid:0'], ['همهٔ فروش‌ها', 'ms:list:all:0']],
-                    [['نیازمند بررسی ساخت', 'ms:list:review:0'], ['جستجوی کد سفارش', 'ms:search']],
-                    [['بازگشت به مدیریت', 'admin_back']],
+                    [['➕ ثبت فروش خارج از ربات', self::CALLBACK_PREFIX . 'new']],
+                    [['پرداخت‌نشده‌ها', self::CALLBACK_PREFIX . 'list:unpaid:0'], ['همهٔ فروش‌ها', self::CALLBACK_PREFIX . 'list:all:0']],
+                    [['نیازمند بررسی ساخت', self::CALLBACK_PREFIX . 'list:review:0'], ['جستجوی کد سفارش', self::CALLBACK_PREFIX . 'search']],
+                    [['بازگشت به مدیریت', 'adm_hub_main']],
                 ]);
                 return;
             case 'new':
@@ -110,7 +118,7 @@ final class ManualSaleConversation
                 return;
             case 'search':
                 self::store($pdo, $admin, ['stage' => 'search']);
-                self::reply($admin, 'کد سفارش فروش دستی را بفرستید.', [[['لغو', 'ms:menu']]]);
+                self::reply($admin, 'کد سفارش فروش دستی را بفرستید.', [[['لغو', self::CALLBACK_PREFIX . 'menu']]]);
                 return;
             case 'view':
             case 'verify':
@@ -131,13 +139,13 @@ final class ManualSaleConversation
                     }
                     if ($operation === 'pay') {
                         self::reply($admin, 'دریافت ' . self::money($sale['amount']) . ' تومان برای سفارش <code>' . $key . '</code> ثبت شود؟',
-                            [[['تأیید دریافت وجه', 'ms:setpaid:' . $key . ':' . $arg]], [['بازگشت به سفارش', 'ms:view:' . $key]]]);
+                            [[['تأیید دریافت وجه', self::CALLBACK_PREFIX . 'setpaid:' . $key . ':' . $arg]], [['بازگشت به سفارش', self::CALLBACK_PREFIX . 'view:' . $key]]]);
                         return;
                     }
                     if ($operation === 'fix') {
                         self::store($pdo, $admin, ['stage' => 'reason', 'id' => $key, 'revision' => (int) $arg]);
                         self::reply($admin, 'دلیل اصلاح ثبت پرداخت را بفرستید. پس از ثبت، سفارش دوباره پرداخت‌نشده خواهد شد.',
-                            [[['لغو اصلاح', 'ms:view:' . $key]]]);
+                            [[['لغو اصلاح', self::CALLBACK_PREFIX . 'view:' . $key]]]);
                         return;
                     }
                     $sale = ManualSales::changePayment($pdo, $key, $admin, (int) $arg, true);
@@ -224,7 +232,7 @@ final class ManualSaleConversation
             $draft['stage'] = $next;
         } elseif ($stage === '') {
             self::store($pdo, $admin);
-            self::reply($admin, 'پیش‌نویس منقضی شده است.', [[['فروش دستی', 'ms:menu']]]);
+            self::reply($admin, 'پیش‌نویس منقضی شده است.', [[['فروش دستی', self::CALLBACK_PREFIX . 'menu']]]);
             return;
         } else {
             self::prompt($admin, $draft);
@@ -266,19 +274,19 @@ final class ManualSaleConversation
             default => 'موقعیت ساخت اشتراک را از فهرست انتخاب کنید.',
         };
         if ($draft['stage'] === 'name') {
-            $actions[] = [['🎲 ساخت نام خودکار', 'ms:auto:' . $id], ['تغییر موقعیت', 'ms:panels:' . $id . ':0']];
+            $actions[] = [['🎲 ساخت نام خودکار', self::CALLBACK_PREFIX . 'auto:' . $id], ['تغییر موقعیت', self::CALLBACK_PREFIX . 'panels:' . $id . ':0']];
         } elseif ($draft['stage'] === 'payment' || $draft['stage'] === 'preview') {
             if ($draft['stage'] === 'preview') {
-                $actions[] = [['✅ ثبت و ساخت اشتراک', 'ms:finish:' . $id]];
-                $actions[] = [['ویرایش مشخصات', 'ms:name:' . $id], ['تغییر موقعیت', 'ms:panels:' . $id . ':0']];
+                $actions[] = [['✅ ثبت و ساخت اشتراک', self::CALLBACK_PREFIX . 'finish:' . $id]];
+                $actions[] = [['ویرایش مشخصات', self::CALLBACK_PREFIX . 'name:' . $id], ['تغییر موقعیت', self::CALLBACK_PREFIX . 'panels:' . $id . ':0']];
             }
             if ($draft['price'] === 0) {
-                $actions[] = [['ثبت رایگان', 'ms:status:' . $id . ':paid']];
+                $actions[] = [['ثبت رایگان', self::CALLBACK_PREFIX . 'status:' . $id . ':paid']];
             } else {
-                $actions[] = [['پرداخت‌شده', 'ms:status:' . $id . ':paid'], ['پرداخت‌نشده', 'ms:status:' . $id . ':unpaid']];
+                $actions[] = [['پرداخت‌شده', self::CALLBACK_PREFIX . 'status:' . $id . ':paid'], ['پرداخت‌نشده', self::CALLBACK_PREFIX . 'status:' . $id . ':unpaid']];
             }
         }
-        $actions[] = [['لغو', 'ms:menu']];
+        $actions[] = [['لغو', self::CALLBACK_PREFIX . 'menu']];
         self::reply($admin, $prefix . $text, $actions);
     }
 
@@ -286,15 +294,15 @@ final class ManualSaleConversation
     {
         $rows = [];
         foreach (array_slice($panels, $page * 8, 8) as $panel) {
-            $rows[] = [[mb_substr($panel['name_panel'], 0, 50), 'ms:loc:' . $id . ':' . $panel['id']]];
+            $rows[] = [[mb_substr($panel['name_panel'], 0, 50), self::CALLBACK_PREFIX . 'loc:' . $id . ':' . $panel['id']]];
         }
         if ($page > 0) {
-            $rows[] = [['قبلی', 'ms:panels:' . $id . ':' . ($page - 1)]];
+            $rows[] = [['قبلی', self::CALLBACK_PREFIX . 'panels:' . $id . ':' . ($page - 1)]];
         }
         if (count($panels) > ($page + 1) * 8) {
-            $rows[] = [['بعدی', 'ms:panels:' . $id . ':' . ($page + 1)]];
+            $rows[] = [['بعدی', self::CALLBACK_PREFIX . 'panels:' . $id . ':' . ($page + 1)]];
         }
-        $rows[] = [['لغو', 'ms:menu']];
+        $rows[] = [['لغو', self::CALLBACK_PREFIX . 'menu']];
         self::reply($admin, 'موقعیت ساخت اشتراک را انتخاب کنید.', $rows);
     }
 
@@ -303,19 +311,19 @@ final class ManualSaleConversation
         $sales = ManualSales::listing($pdo, $filter, $page);
         $rows = [];
         foreach (array_slice($sales, 0, 6) as $sale) {
-            $rows[] = [[($sale['paid_at'] === null ? '◯ ' : '✓ ') . $sale['username'] . ' · ' . self::money($sale['amount']) . ' تومان', 'ms:view:' . $sale['id']]];
+            $rows[] = [[($sale['paid_at'] === null ? '◯ ' : '✓ ') . $sale['username'] . ' · ' . self::money($sale['amount']) . ' تومان', self::CALLBACK_PREFIX . 'view:' . $sale['id']]];
         }
         $pages = [];
         if ($page > 0) {
-            $pages[] = ['قبلی', 'ms:list:' . $filter . ':' . ($page - 1)];
+            $pages[] = ['قبلی', self::CALLBACK_PREFIX . 'list:' . $filter . ':' . ($page - 1)];
         }
         if (count($sales) > 6 && $page < 999) {
-            $pages[] = ['بعدی', 'ms:list:' . $filter . ':' . ($page + 1)];
+            $pages[] = ['بعدی', self::CALLBACK_PREFIX . 'list:' . $filter . ':' . ($page + 1)];
         }
         if ($pages !== []) {
             $rows[] = $pages;
         }
-        $rows[] = [['فروش دستی', 'ms:menu']];
+        $rows[] = [['فروش دستی', self::CALLBACK_PREFIX . 'menu']];
         self::reply($admin, '<b>' . self::LISTS[$filter] . '</b>' . ($sales === [] ? "\nسفارشی در این صفحه نیست." : ''), $rows);
     }
 
@@ -340,13 +348,13 @@ final class ManualSaleConversation
         }
         $rows = [];
         if (!$delivered) {
-            $rows[] = [['استعلام ساخت از پنل', 'ms:verify:' . $id]];
+            $rows[] = [['استعلام ساخت از پنل', self::CALLBACK_PREFIX . 'verify:' . $id]];
         }
         if ((int) $sale['amount'] > 0) {
             $rows[] = [[($paid ? 'اصلاح ثبت پرداخت' : 'ثبت دریافت وجه'),
-                'ms:' . ($paid ? 'fix' : 'pay') . ':' . $id . ':' . $sale['payment_revision']]];
+                self::CALLBACK_PREFIX . ($paid ? 'fix' : 'pay') . ':' . $id . ':' . $sale['payment_revision']]];
         }
-        $rows[] = [['فهرست فروش دستی', 'ms:menu']];
+        $rows[] = [['فهرست فروش دستی', self::CALLBACK_PREFIX . 'menu']];
         self::reply($admin, $text, $rows);
     }
 

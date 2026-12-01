@@ -211,7 +211,7 @@ final class BalanceAndCatalogManagement
             if ($subbuyuser['SUM(price_product)'] == null)
                 $subbuyuser['SUM(price_product)'] = 0;
             $manualSale = ($GLOBALS['adminrulecheck']['rule'] ?? '') === 'administrator'
-                ? [[['text' => '🧾 ثبت فروش دستی برای کاربر', 'callback_data' => 'ms:new:' . $id_user]]]
+                ? [[['text' => '🧾 ثبت فروش دستی برای کاربر', 'callback_data' => ManualSaleConversation::CALLBACK_PREFIX . 'new:' . $id_user]]]
                 : [];
             $keyboardmanage = [
                 'inline_keyboard' => [

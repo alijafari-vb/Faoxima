@@ -2,6 +2,8 @@
 
 namespace Faoxima\Admin\Keyboard;
 
+use Faoxima\Admin\Telegram\Handlers\ManualSaleConversation;
+
 final class AdminDashboardMenu
 {
     public static function build($role, array $textbotlang, ?array $_rx_adm_styles, ?array $_rx_rol_styles): ?string
@@ -16,7 +18,7 @@ final class AdminDashboardMenu
                     \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "💎 مالی و گزارشات", 'callback_data' => 'admin_finance'], 'admin_finance', $_rx_adm_styles)
                 ],
                 [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => '🛍 مدیریت اشتراک‌ها', 'callback_data' => 'subadmin'], 'subadmin', $_rx_adm_styles)],
-                [['text' => '🧾 فروش دستی اشتراک', 'callback_data' => 'ms:menu']],
+                [['text' => '🧾 فروش دستی اشتراک', 'callback_data' => ManualSaleConversation::CALLBACK_PREFIX . 'menu']],
                 [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "👥 مدیریت کاربران", 'callback_data' => 'admin_usershub'], 'admin_usershub', $_rx_adm_styles)],
                 [
                     \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "🤙 بخش پشتیبانی", 'callback_data' => 'admin_support'], 'admin_support', $_rx_adm_styles),

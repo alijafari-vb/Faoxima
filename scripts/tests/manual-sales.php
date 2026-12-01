@@ -2,17 +2,23 @@
 
 declare(strict_types=1);
 
+use Faoxima\Admin\Keyboard\AdminDashboardMenu;
 use Faoxima\Admin\Reporting\ManualSales;
 use Faoxima\Admin\Reporting\PanelReport;
 use Faoxima\Admin\Reporting\Statistics;
 use Faoxima\Admin\Security\TelegramAccess;
 use Faoxima\Admin\Telegram\Handlers\ManualSaleConversation;
+use Faoxima\Admin\Telegram\Runtime\Dispatcher;
 use Faoxima\Services\Fulfillment\SubscriptionRefunds;
+use Faoxima\Telegram\Runtime\Webhook;
+use Faoxima\Telegram\Support\Transport;
 
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/jdf.php';
 restore_exception_handler();
 date_default_timezone_set('Asia/Tehran');
 define('RX_APP_RUNTIME_LOADED', true);
+define('REFACTORED_LEGACY_ROOT', dirname(__DIR__, 2));
 
 function checkSale(bool $ok, string $test): void
 {
@@ -30,6 +36,11 @@ function sendmessage($owner, $message, $keyboard = null, ...$args): array
 function telegram($method, $args): array
 {
     return ['ok' => true];
+}
+
+function Editmessagetext($owner, $messageId, $message, $keyboard, ...$args): array
+{
+    return sendmessage($owner, $message, $keyboard);
 }
 
 final class FixtureManualSalePanel
@@ -60,10 +71,20 @@ final class FixtureManualSalePanel
 $pdo = new PDO(getenv('FAOXIMA_TEST_DSN') ?: throw new RuntimeException('Use a disposable MySQL or MariaDB database.'),
     getenv('FAOXIMA_TEST_DB_USER') ?: 'root', getenv('FAOXIMA_TEST_DB_PASSWORD') ?: '',
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]);
-$pdo->exec("CREATE TABLE user (id VARCHAR(32) PRIMARY KEY, Balance BIGINT, step VARCHAR(50), Processing_value TEXT)");
-$pdo->exec("INSERT INTO user VALUES ('10',0,'home','0'),('11',0,'home','0'),('20',25000,'home','0')");
-$pdo->exec("CREATE TABLE setting (redis_enabled VARCHAR(10))");
-$pdo->exec("INSERT INTO setting VALUES ('off')");
+$pdo->exec("CREATE TABLE user (id VARCHAR(32) PRIMARY KEY, Balance BIGINT, step VARCHAR(50), Processing_value TEXT,
+    username VARCHAR(32) DEFAULT 'fixture', register BIGINT DEFAULT 1, codeInvitation VARCHAR(16) DEFAULT 'fixture',
+    agent VARCHAR(5) DEFAULT 'f', User_Status VARCHAR(16) DEFAULT 'Active', verify INT DEFAULT 1,
+    last_message_time BIGINT DEFAULT 0, message_count INT DEFAULT 0)");
+$pdo->exec("INSERT INTO user (id, Balance, step, Processing_value) VALUES ('10',0,'home','0'),('11',0,'home','0'),('20',25000,'home','0')");
+$pdo->exec("CREATE TABLE setting (redis_enabled VARCHAR(10), keyboardmain TEXT, Channel_Report VARCHAR(32),
+    inlinebtnmain VARCHAR(16), roll_Status VARCHAR(16), Bot_Status VARCHAR(16))");
+$pdo->exec("INSERT INTO setting VALUES ('off','','','oninline','rolleoff','botstatuson')");
+$pdo->exec("CREATE TABLE admin (id_admin VARCHAR(32), rule VARCHAR(20))");
+$pdo->exec("INSERT INTO admin VALUES ('10','administrator'),('11','support')");
+$pdo->exec("CREATE TABLE topicid (report VARCHAR(32), idreport INT)");
+$pdo->exec("INSERT INTO topicid VALUES ('otherreport',0)");
+$pdo->exec("CREATE TABLE textbot (id_text VARCHAR(32), text TEXT)");
+$pdo->exec("CREATE TABLE channels (link VARCHAR(32))");
 $pdo->exec("CREATE TABLE marzban_panel (id INT PRIMARY KEY, code_panel VARCHAR(20), name_panel VARCHAR(70), type VARCHAR(20),
     limit_panel VARCHAR(20), position INT, status VARCHAR(16), shop_features TEXT)");
 $pdo->exec("INSERT INTO marzban_panel VALUES (1,'r1','Rebecca Fixture','rebecca','unlimited',1,'active','{\"custom_ip_limit\":2}'),
@@ -82,6 +103,50 @@ ManualSales::install($pdo);
 ManualSales::install($pdo);
 checkSale(ManualSales::available($pdo) && count(ManualSales::panels($pdo)) === 1, 'Installation is repeatable and lists live provisioning panels only');
 
+$APIKEY = 'local-manual-sale-fixture';
+$_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] = Transport::getTelegramExpectedSecretToken();
+class_alias(FixtureManualSalePanel::class, 'ManagePanel');
+$webhookClick = static function (string $callback, string $sender = '10'): array {
+    global $update, $from_id, $datain, $text, $callback_query_id, $message_id, $Chat_type, $domainhosts,
+        $username, $first_name, $last_name, $admin_ids, $adminrulecheck, $rx_admin_instant_deleted, $manualReplies;
+    $from_id = $sender;
+    $datain = $callback;
+    $text = '';
+    $Chat_type = 'private';
+    $domainhosts = 'fixture.invalid';
+    $first_name = $last_name = $username = 'fixture';
+    $callback_query_id = 'fixture-callback';
+    $message_id = 1;
+    $adminrulecheck = ['rule' => 'administrator'];
+    $rx_admin_instant_deleted = null;
+    $manualReplies = [];
+    $update = ['callback_query' => ['id' => $callback_query_id, 'data' => $callback,
+        'message' => ['chat' => ['id' => $sender, 'type' => $Chat_type]]]];
+    if (Webhook::run() === true && in_array($sender, $admin_ids, true)) {
+        Dispatcher::run();
+    }
+    return $manualReplies[0] ?? [];
+};
+$textbotlang = json_decode(file_get_contents(dirname(__DIR__, 2) . '/text.json'), true)['fa'];
+$setting = ['inlinebtnmain' => 'oninline'];
+$keyboardadmin = AdminDashboardMenu::build('administrator', $textbotlang, ['__rxplain__' => 1], null);
+$buttons = array_merge(...json_decode($keyboardadmin, true)['inline_keyboard']);
+$menuCallback = array_column($buttons, 'callback_data', 'text')['🧾 فروش دستی اشتراک'];
+$pdo->exec("UPDATE user SET step='getprice' WHERE id='10'");
+foreach ([$menuCallback, 'ms:menu'] as $callback) {
+    $reply = $webhookClick($callback);
+    $actions = array_column(array_merge(...($reply[2]['inline_keyboard'] ?? [])), 'callback_data');
+    checkSale(str_contains($reply[1] ?? '', 'فروش دستی اشتراک') && in_array('adminsale:new', $actions, true)
+        && in_array('adm_hub_main', $actions, true), 'New and previously sent dashboard buttons open manual sales through the webhook');
+}
+checkSale(str_contains($webhookClick('ms:new:20')[1] ?? '', 'نام'), 'A previously sent customer-management button starts the manual sale');
+$webhookClick($menuCallback);
+foreach (['10', '20'] as $sender) {
+    foreach (['myst:username:a:1', 'ms:username:a:1'] as $callback) {
+        checkSale(str_contains($webhookClick($callback, $sender)[1] ?? '', 'اشتراک‌های من'), 'Subscription table navigation works for admins and customers');
+    }
+}
+
 $ManagePanel = new FixtureManualSalePanel();
 $access = TelegramAccess::forSender('10', ['10', '11']);
 $staffAccess = TelegramAccess::forSender('11', ['10', '11']);
@@ -98,10 +163,10 @@ $command = static function (string $input, bool $callback = true, string $role =
 $draft = static fn (): array => json_decode($pdo->query("SELECT Processing_value FROM user WHERE id='10'")->fetchColumn(), true) ?: [];
 $findInvoice = static fn (string $id): array => $pdo->query("SELECT * FROM invoice WHERE id_invoice=" . $pdo->quote($id))->fetch(PDO::FETCH_ASSOC);
 
-$command('ms:new:20', true, 'support');
-$command('ms:new:20', true, 'administrator', 'group');
+$command('adminsale:new:20', true, 'support');
+$command('adminsale:new:20', true, 'administrator', 'group');
 checkSale($draft() === [] || $pdo->query("SELECT step FROM user WHERE id='10'")->fetchColumn() === 'home', 'Private admin gate rejects staff and groups');
-$command('ms:new:20');
+$command('adminsale:new:20');
 $id = $draft()['id'];
 $command('abc name', false);
 checkSale($draft()['stage'] === 'name', 'Invalid text does not advance the wizard');
@@ -109,9 +174,9 @@ $command('Customer-Promo', false);
 $command('۱۲', false);
 $command('۳۰', false);
 $command('۳۰۰٬۰۰۰', false);
-$command('ms:status:' . $id . ':unpaid');
-$command('ms:finish:' . $id);
-$command('ms:finish:' . $id);
+$command('adminsale:status:' . $id . ':unpaid');
+$command('adminsale:finish:' . $id);
+$command('adminsale:finish:' . $id);
 $record = ManualSales::find($pdo, $id);
 $invoice = $findInvoice($id);
 checkSale($record['state'] === 'delivered' && $record['paid_at'] === null && $invoice['id_user'] === '20'
@@ -124,29 +189,29 @@ $report = static fn (string $view): array => PanelReport::load($pdo, PanelReport
 checkSale((int) $report('booked')['net'] === 300000 && (int) $report('collected')['net'] === 0
     && (int) $report('unpaid')['net'] === 300000, 'Delivery alone creates booking and balance due, rather than a receipt');
 
-$command('ms:pay:' . $id . ':0');
-$command('ms:setpaid:' . $id . ':0');
-$command('ms:setpaid:' . $id . ':0');
+$command('adminsale:pay:' . $id . ':0');
+$command('adminsale:setpaid:' . $id . ':0');
+$command('adminsale:setpaid:' . $id . ':0');
 checkSale((int) $report('collected')['net'] === 300000 && (int) $report('unpaid')['net'] === 0
     && count(ManualSales::history($pdo, $id)) === 1, 'Stale receipt callbacks cannot record another payment');
-$command('ms:fix:' . $id . ':1');
+$command('adminsale:fix:' . $id . ':1');
 $command('وجه هنوز واریز نشده بود', false);
-$command('ms:setpaid:' . $id . ':0');
+$command('adminsale:setpaid:' . $id . ':0');
 $history = ManualSales::history($pdo, $id);
 checkSale(count($history) === 2 && $history[0]['action'] === 'reversed' && $history[0]['actor_id'] === '10'
     && $history[0]['reason'] === 'وجه هنوز واریز نشده بود' && (int) $report('collected')['net'] === 0
     && (int) $report('unpaid')['net'] === 300000 && $findInvoice($id)['Status'] === 'active',
     'Reversal is a signed audit event and cannot disable the delivered subscription');
 
-$command('ms:new');
+$command('adminsale:new');
 $external = $draft()['id'];
-$command('ms:auto:' . $external);
+$command('adminsale:auto:' . $external);
 checkSale((bool) preg_match('/\Au[a-f0-9]{10}\z/', $draft()['username']), 'The admin can pick automatic naming');
 $command('5', false);
 $command('10', false);
 $command('50000', false);
-$command('ms:status:' . $external . ':paid');
-$command('ms:finish:' . $external);
+$command('adminsale:status:' . $external . ':paid');
+$command('adminsale:finish:' . $external);
 checkSale(ManualSales::find($pdo, $external)['customer_id'] === null && $findInvoice($external)['id_user'] === '10'
     && (int) $report('collected')['net'] === 50000, 'External sales are delivered to the admin and may start as paid');
 checkSale((int) $pdo->query("SELECT SUM(Balance) FROM user")->fetchColumn() === 25000
@@ -184,4 +249,4 @@ $on = static fn (string $view): array => PanelReport::load($pdo, PanelReport::fi
 checkSale((int) $on('booked')['net'] === 400000 && (int) $on('collected')['net'] === 50000,
     'Booking and collection respect their independent report dates');
 
-echo "Manual sale wizard, access, idempotency, external payment and correction, recovery, and web totals passed.\n";
+echo "Manual sale webhook routing, wizard, access, idempotency, payment corrections, recovery, and web totals passed.\n";

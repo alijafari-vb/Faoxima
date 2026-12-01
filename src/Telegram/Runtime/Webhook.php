@@ -2,6 +2,9 @@
 
 namespace Faoxima\Telegram\Runtime;
 
+use Faoxima\Admin\Security\TelegramAccess;
+use Faoxima\Admin\Telegram\Handlers\ManualSaleConversation;
+
 /**
  * Telegram webhook request pipeline: the ordered stage chain for one update.
  * run() returns true when every stage let the request continue and anything else when a stage ended it (the old `return`).
@@ -241,6 +244,11 @@ final class Webhook
             version: $version ?? null
         ) !== true) {
             return;
+        }
+        // Older manual-sale entry buttons use the same prefix as the customer subscription list.
+        if (ManualSaleConversation::ownsCallback((string) $datain)
+            && TelegramAccess::forSender($from_id, $admin_ids) !== null) {
+            return true; // Continue with the admin dispatcher in index.php.
         }
         if (\Faoxima\Telegram\Conversation\Normalize::handle(
             admin_ids: $admin_ids ?? null,
