@@ -210,9 +210,6 @@ final class BalanceAndCatalogManagement
             ][$user['roll_Status']];
             if ($subbuyuser['SUM(price_product)'] == null)
                 $subbuyuser['SUM(price_product)'] = 0;
-            $manualSale = ($GLOBALS['adminrulecheck']['rule'] ?? '') === 'administrator'
-                ? [[['text' => '🧾 ثبت فروش دستی برای کاربر', 'callback_data' => ManualSaleConversation::CALLBACK_PREFIX . 'new:' . $id_user]]]
-                : [];
             $keyboardmanage = [
                 'inline_keyboard' => [
                     [['text' => "♻️  بروزرسانی اطلاعات", 'callback_data' => "updateinfouser_" . $id_user],],
@@ -226,7 +223,6 @@ final class BalanceAndCatalogManagement
                     [['text' => "🔄 خروج از زیرمجموعه", 'callback_data' => "removeaffiliate-" . $id_user], ['text' => "🔄 حذف زیرمجموعه‌ها", 'callback_data' => "removeaffiliateuser-" . $id_user]],
                     [['text' => "احراز هویت کاربر", 'callback_data' => "verify_" . $id_user], ['text' => "عدم احراز کاربر", 'callback_data' => "unverify-" . $id_user]],
                     [['text' => "🛒 افزودن سفارش", 'callback_data' => "addordermanualـ" . $id_user], ['text' => "➕ محدودیت تست", 'callback_data' => "limitusertest_" . $id_user]],
-                    ...$manualSale,
                     [['text' => $textbotlang['Admin']['ManageUser']['viewpaymentuser'], 'callback_data' => "viewpaymentuser_" . $id_user], ['text' => "انتقال حساب کاربری ", 'callback_data' => "transferaccount_" . $id_user]],
                     [['text' => "💡 خاموش کردن", 'callback_data' => "disableconfig-" . $id_user], ['text' => "💡 روشن کردن", 'callback_data' => "activeconfig-" . $id_user]],
                     [['text' => "📑 احراز عضویت", 'callback_data' => "confirmchannel-" . $id_user], ['text' => "0️⃣ صفر کردن موجودی", 'callback_data' => "zerobalance-" . $id_user]],

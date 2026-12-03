@@ -393,7 +393,7 @@ final class ReservationStore
     {
         $statement = $pdo->prepare(
             "SELECT 1 FROM renewal_operation WHERE service_key = ?
-             AND source IN ('wallet', 'miniapp')
+             AND source IN ('wallet', 'miniapp', 'manual_management')
              AND state IN ('applying', 'uncertain', 'reconciling', 'manual_review') LIMIT 1"
         );
         if ($statement === false || !$statement->execute([$serviceKey])) {

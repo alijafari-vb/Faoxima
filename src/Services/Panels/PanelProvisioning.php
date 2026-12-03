@@ -93,7 +93,7 @@ trait PanelProvisioning
             $Output['msg'] = 'Panel Not Found';
             return $Output;
         }
-        if ($Get_Data_Panel['subvip'] == "onsubvip") {
+        if ($Get_Data_Panel['subvip'] == "onsubvip" && empty($Data_Config['manual_management'])) {
             $inoice = \Faoxima\Core\Database\Db::select("invoice", "*", "username", $invoiceUsername, "select");
         } else {
             $inoice = false;
@@ -463,7 +463,9 @@ trait PanelProvisioning
                     );
                 }
             }
-            \Faoxima\Core\Database\Db::update("invoice", "user_info", json_encode($data_Output), "username", $usernameC);
+            if (empty($Data_Config['manual_management'])) {
+                \Faoxima\Core\Database\Db::update("invoice", "user_info", json_encode($data_Output), "username", $usernameC);
+            }
             if (!$response['status']) {
                 $Output['status'] = 'Unsuccessful';
                 $Output['msg'] = $data_Output['msg'];

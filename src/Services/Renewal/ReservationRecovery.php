@@ -31,9 +31,9 @@ final class ReservationRecovery
             \Faoxima\Services\Renewal\AdministrativeSettlement::arFinalizePending($runtimePdo, $now, 10);
         }
         try {
-            $pdo->prepare("UPDATE renewal_operation SET state = 'uncertain', stage = CONCAT(stage, ':interrupted'), updated_at = ? WHERE state = 'applying' AND source NOT IN ('payment', 'reservation') AND updated_at < ?")
+            $pdo->prepare("UPDATE renewal_operation SET state = 'uncertain', stage = CONCAT(stage, ':interrupted'), updated_at = ? WHERE state = 'applying' AND source NOT IN ('payment', 'reservation', 'manual_management') AND updated_at < ?")
                 ->execute([$now, $now - RX_RN_LOCK_SECONDS]);
-            $stmt = $pdo->prepare("SELECT * FROM renewal_operation WHERE state = 'uncertain' AND source NOT IN ('payment', 'reservation') AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id ASC LIMIT " . (int) $limit);
+            $stmt = $pdo->prepare("SELECT * FROM renewal_operation WHERE state = 'uncertain' AND source NOT IN ('payment', 'reservation', 'manual_management') AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id ASC LIMIT " . (int) $limit);
             $stmt->execute([$now]);
             $ops = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {

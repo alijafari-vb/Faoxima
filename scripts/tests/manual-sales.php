@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 use Faoxima\Admin\Keyboard\AdminDashboardMenu;
+use Faoxima\Admin\Reporting\ManualSaleProvisioning;
 use Faoxima\Admin\Reporting\ManualSales;
 use Faoxima\Admin\Reporting\PanelReport;
 use Faoxima\Admin\Reporting\Statistics;
 use Faoxima\Admin\Security\TelegramAccess;
 use Faoxima\Admin\Telegram\Handlers\ManualSaleConversation;
 use Faoxima\Admin\Telegram\Runtime\Dispatcher;
-use Faoxima\Services\Fulfillment\SubscriptionRefunds;
+use Faoxima\Services\Panels\PanelRenewal;
 use Faoxima\Telegram\Runtime\Webhook;
 use Faoxima\Telegram\Support\Transport;
 
@@ -18,6 +19,7 @@ require_once dirname(__DIR__, 2) . '/jdf.php';
 require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 restore_exception_handler();
 date_default_timezone_set('Asia/Tehran');
+define('RX_RN_VERIFY_DELAYS', '0');
 define('RX_APP_RUNTIME_LOADED', true);
 define('REFACTORED_LEGACY_ROOT', dirname(__DIR__, 2));
 
@@ -55,7 +57,12 @@ function sendphoto($owner, CURLFile $photo, string $caption, ?array &$delivery =
 
 final class FixtureManualSalePanel
 {
+    use PanelRenewal;
+
     public int $calls = 0;
+    public int $renewals = 0;
+    public int $resets = 0;
+    public bool $uncertainRenewal = false;
     public bool $uncertain = false;
     public array $users = [];
 
@@ -67,15 +74,38 @@ final class FixtureManualSalePanel
     public function createUser(string $panel, string $code, string $username, array $data, bool $rename): array
     {
         $this->calls++;
-        checkSale($code === 'customvolume' && !$rename && $data['ip_limit'] === 2, 'The same custom IP limit and exact name reach the provider');
+        checkSale($code === 'customvolume' && !$rename && $data['manual_management'] && $data['ip_limit'] === 2, 'The same custom IP limit and exact name reach the provider');
         $this->users[$username] = ['status' => 'active', 'username' => $username, 'data_limit' => $data['data_limit'],
             'expire' => $data['expire'], 'used_traffic' => 0, 'subscription_url' => 'https://fixture.invalid/sub/' . $username,
-            'note' => $data['from_id'] . ' |  | ' . $data['type']];
+            'panel_user_id' => (string) (100 + $this->calls), 'note' => $data['from_id'] . ' |  | ' . $data['type']];
         if ($this->uncertain) {
             throw new RuntimeException('fixture provider timeout after creating the account');
         }
         return ['status' => 'successful', 'username' => $username, 'subscription_url' => $this->users[$username]['subscription_url']];
     }
+
+    public function Modifyuser(string $username, string $panel, array $update): array
+    {
+        $this->renewals++;
+        $this->users[$username] = array_replace($this->users[$username], $update);
+        if ($this->uncertainRenewal) {
+            throw new RuntimeException('fixture timed out after the mutation');
+        }
+        return ['status' => true];
+    }
+
+    public function ResetUserDataUsage(string $username, string $panel): array
+    {
+        $this->resets++;
+        $this->users[$username]['used_traffic'] = 0;
+        return ['status' => true];
+    }
+
+    public function isPasarGuardDialect(array $panel): bool
+    {
+        return false;
+    }
+
 }
 
 $pdo = new PDO(getenv('FAOXIMA_TEST_DSN') ?: throw new RuntimeException('Use a disposable MySQL or MariaDB database.'),
@@ -102,17 +132,48 @@ $pdo->exec("INSERT INTO marzban_panel VALUES (1,'r1','Rebecca Fixture','rebecca'
     (2,'r2','Receipt Only','Manualsale','unlimited',2,'active',NULL)");
 $pdo->exec("CREATE TABLE invoice (id_invoice VARCHAR(200) PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(70), Service_location VARCHAR(70),
     time_sell VARCHAR(30), name_product VARCHAR(70), price_product VARCHAR(20), Volume VARCHAR(16), Service_time VARCHAR(16),
-    Status VARCHAR(20), bottype VARCHAR(20), notifctions TEXT, ip_limit VARCHAR(20), user_info TEXT, discount_amount VARCHAR(20), discount_code VARCHAR(20))
+    Status VARCHAR(20), uuid VARCHAR(40), bottype VARCHAR(20), notifctions TEXT, ip_limit VARCHAR(20), user_info TEXT, discount_amount VARCHAR(20), discount_code VARCHAR(20))
     DEFAULT CHARSET=utf8mb4");
 $pdo->exec("CREATE TABLE Payment_report (id_user VARCHAR(32), payment_Status VARCHAR(24), Payment_Method VARCHAR(40), time VARCHAR(30),
     at_updated VARCHAR(30), price VARCHAR(20)) DEFAULT CHARSET=utf8mb4");
 $pdo->exec("CREATE TABLE service_other (id_user VARCHAR(32), type VARCHAR(40), price VARCHAR(30), value TEXT, status VARCHAR(20), time VARCHAR(30))");
 $pdo->exec("CREATE TABLE cancel_service (id_invoice VARCHAR(200), id_user VARCHAR(32), status VARCHAR(20), refund_amount BIGINT, resolved_at VARCHAR(30))");
 
+        $pdo->exec("CREATE TABLE IF NOT EXISTS admin_manual_sale (
+            id CHAR(16) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+            admin_id VARCHAR(32) NOT NULL, customer_id VARCHAR(32) NULL,
+            panel_code VARCHAR(64) NOT NULL, panel_name VARCHAR(300) NOT NULL, username VARCHAR(40) NOT NULL,
+            gigabytes INT UNSIGNED NOT NULL, days SMALLINT UNSIGNED NOT NULL, amount BIGINT UNSIGNED NOT NULL,
+            ip_limit SMALLINT UNSIGNED NOT NULL, state VARCHAR(20) NOT NULL, created_at BIGINT UNSIGNED NOT NULL,
+            delivery_at BIGINT UNSIGNED NULL, paid_at BIGINT UNSIGNED NULL, payment_revision INT UNSIGNED NOT NULL DEFAULT 0,
+            KEY idx_ms_admin (admin_id, created_at), KEY idx_ms_customer (customer_id, created_at),
+            KEY idx_ms_outstanding (state, paid_at, created_at), KEY idx_ms_panel_user (panel_code, username)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS admin_manual_sale_payment (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sale_id CHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            revision INT UNSIGNED NOT NULL, actor_id VARCHAR(32) NOT NULL, occurred_at BIGINT UNSIGNED NOT NULL,
+            action VARCHAR(12) NOT NULL, amount BIGINT NOT NULL, reason VARCHAR(250) NOT NULL,
+            UNIQUE KEY uniq_ms_payment (sale_id, revision), KEY idx_ms_payment_time (occurred_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+$legacy = '1111111111111111';
+$regular = 'Normal-Order';
+$now = time();
+$knownLink = 'https://fixture.invalid/sub/legacy';
+$pdo->prepare("INSERT INTO admin_manual_sale (id,admin_id,customer_id,panel_code,panel_name,username,gigabytes,days,amount,ip_limit,state,created_at)
+    VALUES (?,'10','20','r1','Rebecca Fixture','legacy',10,10,12000,2,'delivered',?)")->execute([$legacy, $now]);
+$pdo->prepare("INSERT INTO admin_manual_sale_payment (sale_id,revision,actor_id,occurred_at,action,amount,reason)
+    VALUES (?,1,'10',?,'received',12000,'legacy reference')")->execute([$legacy, $now]);
+$pdo->prepare('UPDATE admin_manual_sale SET paid_at=?,payment_revision=1 WHERE id=?')->execute([$now, $legacy]);
+$invoiceInsert = $pdo->prepare('INSERT INTO invoice (id_invoice,id_user,username,Service_location,time_sell,name_product,price_product,Volume,Service_time,Status,bottype,user_info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+$invoiceInsert->execute([$legacy,'20','legacy','Rebecca Fixture',$now,'custom',12000,10,10,'active','admin_manual_sale',
+    json_encode(['username' => 'legacy', 'subscription_url' => $knownLink, 'panel_user_id' => '201'])]);
+$invoiceInsert->execute([$regular,'20','normal-svc','Rebecca Fixture',$now,'Regular plan',10000,10,10,'active','user',
+    json_encode(['username' => 'normal-svc', 'subscription_url' => 'https://fixture.invalid/sub/normal-svc', 'panel_user_id' => '202'])]);
+
 checkSale(!ManualSales::available($pdo), 'A previous installation has no manual sales');
 ManualSales::install($pdo);
 ManualSales::install($pdo);
-checkSale(ManualSales::available($pdo) && count(ManualSales::panels($pdo)) === 1, 'Installation is repeatable and lists live provisioning panels only');
+checkSale(ManualSales::available($pdo) && count(ManualSaleProvisioning::panels($pdo)) === 1, 'Installation is repeatable and lists live provisioning panels only');
 
 $APIKEY = 'local-manual-sale-fixture';
 $_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] = Transport::getTelegramExpectedSecretToken();
@@ -142,15 +203,15 @@ $textbotlang = json_decode(file_get_contents(dirname(__DIR__, 2) . '/text.json')
 $setting = ['inlinebtnmain' => 'oninline'];
 $keyboardadmin = AdminDashboardMenu::build('administrator', $textbotlang, ['__rxplain__' => 1], null);
 $buttons = array_merge(...json_decode($keyboardadmin, true)['inline_keyboard']);
-$menuCallback = array_column($buttons, 'callback_data', 'text')['🧾 فروش دستی اشتراک'];
+$menuCallback = array_column($buttons, 'callback_data', 'text')['🧾 فروش دستی مدیریت'];
 $pdo->exec("UPDATE user SET step='getprice' WHERE id='10'");
 foreach ([$menuCallback, 'ms:menu'] as $callback) {
     $reply = $webhookClick($callback);
     $actions = array_column(array_merge(...($reply[2]['inline_keyboard'] ?? [])), 'callback_data');
-    checkSale(str_contains($reply[1] ?? '', 'فروش دستی اشتراک') && in_array('adminsale:new', $actions, true)
+    checkSale(str_contains($reply[1] ?? '', 'فروش دستی مدیریت') && in_array('adminsale:new', $actions, true)
         && in_array('adm_hub_main', $actions, true), 'New and previously sent dashboard buttons open manual sales through the webhook');
 }
-checkSale(str_contains($webhookClick('ms:new:20')[1] ?? '', 'نام'), 'A previously sent customer-management button starts the manual sale');
+checkSale(str_contains($webhookClick('ms:new:20')[1] ?? '', 'نام'), 'A previously sent button opens the isolated sale');
 $webhookClick($menuCallback);
 foreach (['10', '20'] as $sender) {
     foreach (['myst:username:a:1', 'ms:username:a:1'] as $callback) {
@@ -172,113 +233,129 @@ $command = static function (string $input, bool $callback = true, string $role =
         'Manual sale actions are handled by their isolated conversation');
 };
 $draft = static fn (): array => json_decode($pdo->query("SELECT Processing_value FROM user WHERE id='10'")->fetchColumn(), true) ?: [];
-$findInvoice = static fn (string $id): array => $pdo->query("SELECT * FROM invoice WHERE id_invoice=" . $pdo->quote($id))->fetch(PDO::FETCH_ASSOC);
+$findInvoice = static fn (string $id): array|false => $pdo->query("SELECT * FROM invoice WHERE id_invoice=" . $pdo->quote($id))->fetch(PDO::FETCH_ASSOC);
 
-$command('adminsale:new:20', true, 'support');
-$command('adminsale:new:20', true, 'administrator', 'group');
-checkSale($draft() === [] || $pdo->query("SELECT step FROM user WHERE id='10'")->fetchColumn() === 'home', 'Private admin gate rejects staff and groups');
-$command('adminsale:new:20');
+$command('adminsale:new', true, 'support');
+$command('adminsale:new', true, 'administrator', 'group');
+checkSale($draft() === [], 'Staff and groups cannot create manual orders');
+$command('adminsale:new');
 $id = $draft()['id'];
 $command('abc name', false);
 checkSale($draft()['stage'] === 'name', 'Invalid text does not advance the wizard');
-$command('Customer-Promo', false);
-$command('۱۲', false);
+$command('Mehdi', false);
 $command('۳۰', false);
-$command('۳۰۰٬۰۰۰', false);
+$command('۲۰', false);
+$command('۲۰۰٬۰۰۰', false);
 $command('adminsale:status:' . $id . ':unpaid');
 $manualPhotos = [];
 $command('adminsale:finish:' . $id);
-$photo = $manualPhotos[0] ?? [];
-$link = 'https://fixture.invalid/sub/customer-promo';
-checkSale(($photo['owner'] ?? null) === '10' && strip_tags($photo['caption'] ?? '') === "🔗 لینک اشتراک\n$link"
-    && getimagesizefromstring($photo['image'])[2] === IMAGETYPE_PNG && !is_file($photo['path'])
-    && !str_contains(end($manualReplies)[1], $link), 'The administrator gets a forwardable QR with its URL as the caption and a separate order summary');
-if ($path = getenv('FAOXIMA_TEST_QR_OUTPUT')) {
-    file_put_contents($path, $photo['image']);
-}
 $command('adminsale:finish:' . $id);
-$command('adminsale:finish:' . $id, true, 'support');
-$command('adminsale:finish:' . $id, true, 'administrator', 'group');
-checkSale(count($manualPhotos) === 1 && str_contains(end($manualReplies)[1], $link),
-    'Reopening, staff, and group clicks cannot resend the QR, and the admin can retrieve the link from the order');
-$record = ManualSales::find($pdo, $id);
-$invoice = $findInvoice($id);
-checkSale($record['state'] === 'delivered' && $record['paid_at'] === null && $invoice['id_user'] === '20'
-    && $invoice['username'] === 'customer-promo' && (int) $invoice['price_product'] === 300000 && !SubscriptionRefunds::eligible($invoice)
-    && $ManagePanel->calls === 1 && count(ManualSales::listing($pdo, 'unpaid', 0)) === 1,
-    'An unpaid named order is delivered once, linked to the customer, and available for manual collection');
-checkSale(ManualSales::connection($pdo, $id) === $link, 'The administrator can retrieve the delivered connection');
-$now = time();
-$report = static fn (string $view): array => PanelReport::load($pdo, PanelReport::filters(['tab' => 'manual_sales', 'manual_view' => $view]))['all'];
-checkSale((int) $report('booked')['net'] === 300000 && (int) $report('collected')['net'] === 0
-    && (int) $report('unpaid')['net'] === 300000, 'Delivery alone creates booking and balance due, rather than a receipt');
+$photo = $manualPhotos[0] ?? [];
+$link = 'https://fixture.invalid/sub/mehdi';
+checkSale(count($manualPhotos) === 1 && ($photo['owner'] ?? null) === '10' && str_contains($photo['caption'] ?? '', $link)
+    && str_contains($photo['caption'] ?? '', $id) && str_contains($photo['caption'] ?? '', '30 گیگ · 20 روز')
+    && !str_contains($photo['caption'] ?? '', '200,000') && getimagesizefromstring($photo['image'])[2] === IMAGETYPE_PNG && !is_file($photo['path']),
+    'A shareable photo has the right link, subscriber and terms but no financial details, and duplicate clicks do not resend it');
+checkSale(ManualSales::find($pdo, $id)['state'] === 'delivered' && (int) ManualSales::subscription($pdo, $id)['debt'] === 200000
+    && $ManagePanel->calls === 1 && !$findInvoice($id), 'Standalone issue records debt without writing a customer invoice');
+checkSale((int) ManualSales::subscription($pdo, $legacy)['collected'] === 12000 && ManualSales::subscription($pdo, $legacy)['link'] === $knownLink
+    && count(ManualSales::history($pdo, $legacy)) === 1, 'Migration preserves legacy links, receipts, and bindings when repeated');
 
-$command('adminsale:pay:' . $id . ':0');
-$command('adminsale:setpaid:' . $id . ':0');
-$command('adminsale:setpaid:' . $id . ':0');
-checkSale((int) $report('collected')['net'] === 300000 && (int) $report('unpaid')['net'] === 0
-    && count(ManualSales::history($pdo, $id)) === 1, 'Stale receipt callbacks cannot record another payment');
-$command('adminsale:fix:' . $id . ':1');
-$command('وجه هنوز واریز نشده بود', false);
-$command('adminsale:setpaid:' . $id . ':0');
-$history = ManualSales::history($pdo, $id);
-checkSale(count($history) === 2 && $history[0]['action'] === 'reversed' && $history[0]['actor_id'] === '10'
-    && $history[0]['reason'] === 'وجه هنوز واریز نشده بود' && (int) $report('collected')['net'] === 0
-    && (int) $report('unpaid')['net'] === 300000 && $findInvoice($id)['Status'] === 'active',
-    'Reversal is a signed audit event and cannot disable the delivered subscription');
-
-$command('adminsale:new');
-$external = $draft()['id'];
-$command('adminsale:auto:' . $external);
-checkSale((bool) preg_match('/\Au[a-f0-9]{10}\z/', $draft()['username']), 'The admin can pick automatic naming');
-$command('5', false);
-$command('10', false);
-$command('50000', false);
-$command('adminsale:status:' . $external . ':paid');
+$command('adminsale:lookup:renew');
+$command($link, false);
+$lookup = $draft();
+checkSale(count($lookup['matches']) === 1 && $lookup['matches'][0]['key'] === $id, 'Renewal can locate a private subscription link');
+$command('adminsale:pick:' . $lookup['id'] . ':0');
+$renewal = $draft()['id'];
+$ManagePanel->users['mehdi']['used_traffic'] = 30 * RX_PF_GIB;
+$ManagePanel->users['mehdi']['status'] = 'expired';
+$ManagePanel->users['mehdi']['expire'] = time() - 10;
+$command('50', false);
+$command('30', false);
+$command('500000', false);
+$command('adminsale:status:' . $renewal . ':unpaid');
 $rejectManualPhoto = true;
-$command('adminsale:finish:' . $external);
+$command('adminsale:finish:' . $renewal);
 $rejectManualPhoto = false;
-checkSale(count($manualPhotos) === 2 && str_contains(end($manualReplies)[1], ManualSales::connection($pdo, $external)),
-    'A Telegram photo failure still delivers the link as text');
-checkSale(ManualSales::find($pdo, $external)['customer_id'] === null && $findInvoice($external)['id_user'] === '10'
-    && (int) $report('collected')['net'] === 50000, 'External sales are delivered to the admin and may start as paid');
-checkSale((int) $pdo->query("SELECT SUM(Balance) FROM user")->fetchColumn() === 25000
-    && (int) $pdo->query('SELECT COUNT(*) FROM Payment_report')->fetchColumn() === 0, 'Manual sales do not withdraw a wallet or enter gateway settlement');
+checkSale(str_contains(end($manualReplies)[1], $link), 'When Telegram rejects the image the confirmed link is still shown');
+$renewed = ManualSales::find($pdo, $renewal);
+$state = $ManagePanel->users['mehdi'];
+checkSale($renewed['subscription_id'] === $id && $renewed['order_kind'] === 'renew' && $renewed['state'] === 'delivered'
+    && (int) ManualSales::subscription($pdo, $id)['debt'] === 700000 && $state['subscription_url'] === $link
+    && $state['data_limit'] === 50 * RX_PF_GIB && $state['used_traffic'] === 0 && $state['status'] === 'active'
+    && abs($state['expire'] - (time() + 30 * 86400)) < 10 && $ManagePanel->renewals === 1 && $ManagePanel->resets === 1,
+    'Full renewal replaces volume and expiry on the same account, retains the link and creates one debt entry');
+checkSale(count(ManualSales::listing($pdo, 'unpaid', 0, 'mehdi')) === 2 && count(ManualSales::listing($pdo, 'all', 0, $id)) === 2
+    && ManualSales::subscriptions($pdo, '101', 'debt', 0, true)[0]['id'] === $id
+    && ManualSales::subscriptions($pdo, '', 'id', 0)[0]['id'] === $id,
+    'Order lookup accepts a subscription ID/name, and the subscription list supports the provider ID and debt filter');
+
+$command('adminsale:pay:' . $id);
+$command('bank-1122', false);
+checkSale((int) ManualSales::subscription($pdo, $id)['debt'] === 500000 && ManualSales::history($pdo, $id)[0]['reason'] === 'bank-1122',
+    'Receipts are recorded against individual orders');
+$command('adminsale:amount:' . $id);
+$command('180000', false);
+$command('اصلاح قیمت توافقی', false);
+$history = ManualSales::history($pdo, $id);
+checkSale((int) ManualSales::subscription($pdo, $id)['debt'] === 680000 && count($history) === 3
+    && $history[0]['action'] === 'price' && (int) $history[0]['old_amount'] === 200000 && (int) $history[0]['new_amount'] === 180000
+    && $history[1]['action'] === 'reversed' && $history[2]['action'] === 'received', 'Changing a paid amount records and reverses the old receipt before reopening the debt');
+try {
+    ManualSales::changePayment($pdo, $id, '10', 1, true);
+    throw new RuntimeException('A stale receipt update succeeded');
+} catch (InvalidArgumentException $expected) {
+    checkSale((int) ManualSales::subscription($pdo, $id)['debt'] === 680000, 'Stale finance entries cannot overwrite later revisions');
+}
 
 $ManagePanel->uncertain = true;
-$review = str_repeat('b', 16);
-$reviewDraft = ['id' => $review, 'username' => 'timeout-user', 'volume' => 3, 'days' => 15,
-    'price' => 100000, 'paid' => false, 'panel' => 'r1', 'customer' => '20'];
-checkSale(ManualSales::create($pdo, $ManagePanel, '10', $reviewDraft)['state'] === 'review', 'A timeout records a reviewable order');
-checkSale(ManualSales::create($pdo, $ManagePanel, '10', $reviewDraft)['state'] === 'review' && $ManagePanel->calls === 3,
-    'Reopening an uncertain order cannot send another create request');
-$pdo->prepare('UPDATE admin_manual_sale SET created_at=? WHERE id=?')->execute([$now - 61, $review]);
-$remoteExpiry = $ManagePanel->users['timeout-user']['expire'];
+$reviewSale = str_repeat('b', 16);
+$saleDraft = ['id' => $reviewSale, 'username' => 'timeout-user', 'volume' => 3, 'days' => 15, 'price' => 100000, 'paid' => true, 'panel' => 'r1'];
+checkSale(ManualSaleProvisioning::submit($pdo, $ManagePanel, '10', $saleDraft)['state'] === 'review' && ManualSales::history($pdo, $reviewSale) === [],
+    'Unverified issuance never posts a receipt');
+$pdo->prepare('UPDATE admin_manual_sale SET created_at=? WHERE id=?')->execute([$now - 61, $reviewSale]);
+$evidence = json_decode(ManualSales::find($pdo, $reviewSale)['evidence'], true);
 $ManagePanel->users['timeout-user']['expire'] += 86400;
-$command('adminsale:verify:' . $review);
-checkSale(ManualSales::find($pdo, $review)['state'] === 'review' && count($manualPhotos) === 2,
-    'Read-only recovery rejects an account with different terms');
-$ManagePanel->users['timeout-user']['expire'] = $remoteExpiry;
-$command('adminsale:verify:' . $review);
-$command('adminsale:verify:' . $review);
-checkSale(ManualSales::find($pdo, $review)['state'] === 'delivered' && $ManagePanel->calls === 3 && count($manualPhotos) === 3
-    && str_contains(end($manualPhotos)['caption'], 'https://fixture.invalid/sub/timeout-user'),
-    'Read-only recovery delivers the confirmed account QR and does not create it or send the QR again');
+checkSale(ManualSaleProvisioning::verify($pdo, $ManagePanel, $reviewSale)['state'] === 'review', 'Recovery rejects incorrect terms');
+$ManagePanel->users['timeout-user']['expire'] = $evidence['expires'];
+checkSale(ManualSaleProvisioning::verify($pdo, $ManagePanel, $reviewSale)['state'] === 'delivered'
+    && count(ManualSales::history($pdo, $reviewSale)) === 1 && $ManagePanel->calls === 2, 'Read-only sale recovery posts the receipt once');
+
+$ManagePanel->uncertainRenewal = true;
+$reviewRenewal = str_repeat('c', 16);
+$renewDraft = ['id' => $reviewRenewal, 'target' => $id, 'volume' => 7, 'days' => 21, 'price' => 90000, 'paid' => false];
+checkSale(ManualSaleProvisioning::submit($pdo, $ManagePanel, '10', $renewDraft)['state'] === 'review'
+    && (int) ManualSales::subscription($pdo, $id)['debt'] === 680000, 'Uncertain renewals never accrue debt');
+$pdo->prepare('UPDATE admin_manual_sale SET created_at=? WHERE id=?')->execute([$now - 61, $reviewRenewal]);
+$ManagePanel->users['mehdi']['panel_user_id'] = '777';
+checkSale(ManualSaleProvisioning::verify($pdo, $ManagePanel, $reviewRenewal)['state'] === 'review', 'Recovery rejects a replaced provider identity');
+$ManagePanel->users['mehdi']['panel_user_id'] = '101';
+checkSale(ManualSaleProvisioning::verify($pdo, $ManagePanel, $reviewRenewal)['state'] === 'delivered'
+    && ManualSaleProvisioning::verify($pdo, $ManagePanel, $reviewRenewal)['state'] === 'delivered'
+    && (int) ManualSales::subscription($pdo, $id)['debt'] === 770000 && $ManagePanel->renewals === 2, 'Read-only renewal recovery posts confirmed debt once');
+
+$ManagePanel->uncertainRenewal = false;
+$ManagePanel->users['normal-svc'] = ['status' => 'expired', 'username' => 'normal-svc', 'data_limit' => 10 * RX_PF_GIB,
+    'used_traffic' => 10, 'expire' => time() - 10, 'subscription_url' => 'https://fixture.invalid/sub/normal-svc', 'panel_user_id' => '202'];
+$normalBefore = $findInvoice($regular);
+$ordinaryCandidates = ManualSaleProvisioning::renewalCandidates($pdo, $regular);
+checkSale($ordinaryCandidates[0]['key'] === 'invoice:' . $regular, 'An explicit renewal search can select an existing bot subscription');
+$invoiceRenewal = str_repeat('d', 16);
+checkSale(ManualSaleProvisioning::submit($pdo, $ManagePanel, '10', ['id' => $invoiceRenewal, 'target' => 'invoice:' . $regular,
+    'volume' => 3, 'days' => 30, 'price' => 2500, 'paid' => false])['state'] === 'delivered'
+    && $findInvoice($regular) === $normalBefore, 'Renewing a bot subscription through management leaves its ordinary invoice unchanged');
+checkSale((int) $pdo->query('SELECT SUM(Balance) FROM user')->fetchColumn() === 25000
+    && (int) $pdo->query('SELECT COUNT(*) FROM Payment_report')->fetchColumn() === 0
+    && (int) $pdo->query('SELECT COUNT(*) FROM service_other')->fetchColumn() === 0, 'Standalone accounting does not touch wallet, user payments or ordinary extension records');
+
 $pdo->prepare("INSERT INTO Payment_report VALUES ('20','paid','fixture',?,NULL,'10000')")->execute([(string) $now]);
 $payments = PanelReport::load($pdo, PanelReport::filters(['tab' => 'payments']));
-checkSale((int) $payments['all']['net'] === 60000 && (int) $payments['all']['outgoing'] === 300000,
-    'Unified web payments count receipts and corrections alongside ordinary payments exactly once');
 $grouped = array_column(Statistics::rx_stats_real_payment_totals($pdo), null, 'Payment_Method');
-checkSale((int) $grouped['فروش دستی']['sumpay'] === 50000 && (int) $grouped['فروش دستی']['countpay'] === 1,
-    'Telegram payment totals include net manual receipts and ignore reversed settlements');
-Statistics::snapshotPurchase($pdo, $id, $now);
+Statistics::snapshotPurchase($pdo, $legacy, $now);
 $sales = PanelReport::load($pdo, PanelReport::filters(['tab' => 'sales']));
-checkSale((int) $sales['all']['net'] === 450000, 'General sales include each delivered manual order once, even with a legacy sale snapshot');
-$pdo->prepare('UPDATE admin_manual_sale SET created_at=? WHERE id=?')->execute([$now - 86400, $external]);
-$today = (new DateTimeImmutable('@' . $now))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y-m-d');
-$on = static fn (string $view): array => PanelReport::load($pdo, PanelReport::filters(['tab' => 'manual_sales', 'manual_view' => $view,
-    'period' => 'custom', 'from' => $today, 'to' => $today]))['all'];
-checkSale((int) $on('booked')['net'] === 400000 && (int) $on('collected')['net'] === 50000,
-    'Booking and collection respect their independent report dates');
-
-echo "Manual sale webhook routing, wizard, access, QR and text delivery, idempotency, payment corrections, recovery, and web totals passed.\n";
+$manual = static fn (string $mode): int => (int) PanelReport::load($pdo, PanelReport::filters(['tab' => 'manual_sales', 'manual_view' => $mode]))['all']['net'];
+checkSale((int) $payments['all']['net'] === 10000 && !isset($grouped['فروش دستی']) && (int) $sales['all']['net'] === 10000,
+    'Ordinary sales and real payment reports exclude standalone accounting and previously integrated manual invoices');
+checkSale($manual('unpaid') === 772500 && $manual('collected') === 112000 && $manual('booked') === 884500,
+    'Dedicated reports include creation, renewals, correction, and older manual receipts');
+echo "Manual management access, migration, issuance and QR, full renewal, isolated accounting, audit, recovery, and reports passed.\n";

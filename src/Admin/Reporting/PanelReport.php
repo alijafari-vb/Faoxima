@@ -177,7 +177,7 @@ final class PanelReport
             if ($manualView === 'collected') {
                 return ["SELECT e.occurred_at AS event_at, m.customer_id AS member_id, e.action AS kind,
                     m.panel_name AS dimension, e.amount AS amount FROM admin_manual_sale_payment e
-                    JOIN admin_manual_sale m ON m.id=e.sale_id WHERE e.amount<>0",
+                    JOIN admin_manual_sale m ON m.id=e.sale_id WHERE m.state='delivered' AND e.amount<>0",
                     ['received' => 'دریافت وجه', 'reversed' => 'اصلاح دریافت'], $view, 'موقعیت'];
             }
             $unpaid = $manualView === 'unpaid' ? ' AND m.paid_at IS NULL' : '';
@@ -215,18 +215,13 @@ final class PanelReport
             $paid = Statistics::rx_stats_real_payment_predicate('p');
             $created = self::eventTime('p.time');
             $updated = self::eventTime('p.at_updated');
-            $manual = ManualSales::available($pdo) ? " UNION ALL SELECT e.occurred_at, m.customer_id,
-                CASE WHEN e.action='received' THEN 'paid' ELSE 'manual_correction' END,
-                'فروش دستی', e.amount FROM admin_manual_sale_payment e
-                JOIN admin_manual_sale m ON m.id=e.sale_id WHERE e.amount<>0" : '';
             return ["SELECT CASE WHEN p.payment_Status = 'paid' THEN COALESCE($updated, $created) ELSE $created END AS event_at,
                     CONVERT(p.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci AS member_id,
                     COALESCE(NULLIF(LOWER(p.payment_Status), ''),'unknown') AS kind,
                     NULLIF(p.Payment_Method,'') AS dimension, CASE WHEN $paid THEN " . self::number('p.price') . " ELSE 0 END AS amount
-                FROM Payment_report p WHERE p.Payment_Method NOT IN ('add balance by admin','low balance by admin') $manual",
+                FROM Payment_report p WHERE p.Payment_Method NOT IN ('add balance by admin','low balance by admin')",
                 ['paid' => 'پرداخت‌شده', 'waiting' => 'در انتظار بررسی', 'unpaid' => 'پرداخت‌نشده',
-                    'reject' => 'ردشده', 'processing' => 'در حال پردازش', 'unknown' => 'نامشخص', 'cancelled' => 'لغوشده',
-                    'manual_correction' => 'اصلاح دریافت فروش دستی'],
+                    'reject' => 'ردشده', 'processing' => 'در حال پردازش', 'unknown' => 'نامشخص', 'cancelled' => 'لغوشده'],
                 'دریافت ثبت‌شده', 'روش پرداخت'];
         }
         if ($tab === 'wallet') {

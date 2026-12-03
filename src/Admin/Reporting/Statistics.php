@@ -85,12 +85,8 @@ final class Statistics
     public static function rx_stats_sales_source(\PDO $pdo)
     {
         self::rx_stats_ensure_sales_history($pdo);
-        $manual = ManualSales::available($pdo);
-        $legacy = static fn (string $alias): string => !$manual ? '' : " AND NOT EXISTS (
-            SELECT 1 FROM admin_manual_sale m WHERE m.id = CONVERT($alias.id_invoice USING ascii) COLLATE ascii_bin)";
-        $manualSales = $manual ? " UNION ALL SELECT m.id, m.customer_id,
-            CONVERT(m.created_at USING utf8mb4) COLLATE utf8mb4_unicode_ci, " . $pdo->quote(ManualSales::PRODUCT) . ",
-            m.amount, NULL, NULL, 'active' FROM admin_manual_sale m WHERE m.state = 'delivered'" : '';
+        $hasLegacy = \Faoxima\Core\Database\Db::rxTableColumnPresent($pdo, 'admin_manual_sale', 'id');
+        $legacy = static fn (string $alias): string => !$hasLegacy ? '' : " AND NOT EXISTS (SELECT 1 FROM admin_manual_sale m WHERE m.id = CONVERT($alias.id_invoice USING ascii) COLLATE ascii_bin)";
         return "(SELECT CONVERT(i.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id_invoice,
                        CONVERT(i.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id_user,
                        CONVERT(i.time_sell USING utf8mb4) COLLATE utf8mb4_unicode_ci AS time_sell,
@@ -105,7 +101,7 @@ final class Statistics
                 UNION ALL
                 SELECT h.id_invoice, h.id_user, CONVERT(COALESCE(h.settled_at, h.time_sell) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS time_sell, h.name_product, h.price_product,
                        h.discount_amount, h.discount_code, 'active' AS Status
-                FROM invoice_sales_history h WHERE 1=1" . $legacy('h') . $manualSales . ")";
+                FROM invoice_sales_history h WHERE 1=1" . $legacy('h') . ")";
     }
 
     public static function rx_stats_preserve_invoice_batch(\PDO $pdo, $where, array $params, $mutation, array $mutationParams = [], $limit = 500)
@@ -288,14 +284,6 @@ final class Statistics
         $predicate = self::rx_stats_real_payment_predicate();
         $stmt = $pdo->query("SELECT SUM(price) AS sumpay, Payment_Method, COUNT(price) AS countpay FROM Payment_report WHERE {$predicate} GROUP BY Payment_Method");
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        if (ManualSales::available($pdo)) {
-            $manual = $pdo->query("SELECT SUM(amount) AS sumpay, 'فروش دستی' AS Payment_Method,
-                SUM(CASE WHEN action='received' THEN 1 ELSE -1 END) AS countpay
-                FROM admin_manual_sale_payment WHERE amount<>0 HAVING SUM(amount)>0")->fetch(PDO::FETCH_ASSOC);
-            if ($manual) {
-                $rows[] = $manual;
-            }
-        }
         return $rows;
     }
 }

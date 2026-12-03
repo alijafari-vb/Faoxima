@@ -589,7 +589,9 @@ trait PanelRenewal
             $verify = $this->rxRenewalVerifyLoop($panel, $username, $plan);
             if (!empty($verify['ok'])) {
                 \Faoxima\Services\Renewal\ReservationStore::opUpdate($pdo, $opId, array('state' => 'verified', 'stage' => 'done', 'result_state' => $verify['after'], 'last_error' => null));
-                $this->rxRenewalLocalSuccess($panel, $username, $idInvoice);
+                if ($source !== \Faoxima\Admin\Reporting\ManualSaleProvisioning::SOURCE) {
+                    $this->rxRenewalLocalSuccess($panel, $username, $idInvoice);
+                }
                 $adminFinalize = ($source === 'admin' && is_callable([\Faoxima\Services\Renewal\AdministrativeSettlement::class, 'arFinalizeOperation'])) ? \Faoxima\Services\Renewal\AdministrativeSettlement::arFinalizeOperation($pdo, $opId) : null;
                 return array(
                     'status' => true,

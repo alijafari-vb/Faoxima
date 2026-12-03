@@ -19,7 +19,7 @@ final class PanelNavigation
             ['manual_service.php', 'موجودی فروش دستی', 'cart-check'], ['stock.php', 'انبار شبکهٔ ملی', 'package'],
         ]],
         ['مالی و پرداخت', 'wallet', [
-            ['finance.php', 'تنظیمات پرداخت', 'wallet'],
+            ['manual_sales.php', 'فروش دستی مدیریت', 'cart-check'], ['finance.php', 'تنظیمات پرداخت', 'wallet'],
             ['payment.php', 'تراکنش‌ها', 'credit-card'], ['receipts.php', 'رسیدهای پرداخت', 'receipt'],
             ['forapp.php', 'تطبیق فوراپ', 'credit-card'],
         ]],

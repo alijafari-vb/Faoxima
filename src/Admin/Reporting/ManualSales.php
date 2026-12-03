@@ -7,21 +7,17 @@ namespace Faoxima\Admin\Reporting;
 use Faoxima\Core\Database\Db;
 use Faoxima\Payments\Fulfillment\Store;
 use Faoxima\Services\Delivery\ServiceDelivery;
-use Faoxima\Services\Fulfillment\Delivery;
-use Faoxima\Services\Fulfillment\ProviderState;
-use Faoxima\Services\Panels\ConnectionPolicy;
-use Faoxima\Services\Panels\Drivers\Rebecca;
-use Faoxima\Services\Panels\PanelLimits;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 use InvalidArgumentException;
 use PDO;
-use RuntimeException;
-use Throwable;
 
 final class ManualSales
 {
-    public const INVOICE_TYPE = 'admin_manual_sale';
-    public const PRODUCT = '⚙️ سرویس دلخواه';
+    public const INVOICE_TYPE = 'admin_manual_sale'; // Legacy sales only.
+    public const MAX_PRICE = 999999999999;
+    public const SORTS = ['recent' => 'آخرین سفارش', 'debt' => 'بیشترین بدهی', 'name' => 'نام اشتراک', 'id' => 'شناسه'];
+    public const FILTERS = ['all' => 'همهٔ سفارش‌ها', 'unpaid' => 'پرداخت‌نشده', 'paid' => 'پرداخت‌شده', 'review' => 'در انتظار بررسی'];
+    public const ORDER_STATES = ['provisioning' => 'در حال اجرا', 'review' => 'نیازمند بررسی', 'failed' => 'انجام نشد'];
 
     public static function install(PDO $pdo): void
     {
@@ -41,39 +37,58 @@ final class ManualSales
             action VARCHAR(12) NOT NULL, amount BIGINT NOT NULL, reason VARCHAR(250) NOT NULL,
             UNIQUE KEY uniq_ms_payment (sale_id, revision), KEY idx_ms_payment_time (occurred_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS admin_manual_subscription (
+            id CHAR(16) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+            panel_code VARCHAR(64) NOT NULL, panel_name VARCHAR(300) NOT NULL, username VARCHAR(191) NOT NULL,
+            source_invoice VARCHAR(200) COLLATE utf8mb4_bin NULL,
+            link TEXT NULL, link_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+            identity_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL, provider_id VARCHAR(191) NULL,
+            snapshot TEXT NULL, created_at BIGINT UNSIGNED NOT NULL,
+            UNIQUE KEY uniq_ms_source_invoice (source_invoice), KEY idx_ms_link (link_hash),
+            KEY idx_ms_username (username), KEY idx_ms_identity (panel_code, username)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        if (!Db::rxTableColumnPresent($pdo, 'admin_manual_sale', 'subscription_id')) {
+            $pdo->exec("ALTER TABLE admin_manual_sale
+                ADD COLUMN subscription_id CHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL,
+                ADD COLUMN order_kind VARCHAR(8) NOT NULL DEFAULT 'sale',
+                ADD COLUMN paid_requested TINYINT NOT NULL DEFAULT 0,
+                ADD COLUMN evidence MEDIUMTEXT NULL,
+                ADD KEY idx_ms_subscription (subscription_id, state, created_at)");
+        }
+        $pdo->exec("CREATE TABLE IF NOT EXISTS admin_manual_sale_price (
+            sale_id CHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, revision INT UNSIGNED NOT NULL,
+            actor_id VARCHAR(32) NOT NULL, occurred_at BIGINT UNSIGNED NOT NULL,
+            old_amount BIGINT UNSIGNED NOT NULL, new_amount BIGINT UNSIGNED NOT NULL, reason VARCHAR(250) NOT NULL,
+            PRIMARY KEY (sale_id, revision)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        // Each old sale already has a stable ID and its own legacy invoice. Keep those IDs and receipts.
+        Store::tx($pdo, static function () use ($pdo): void {
+            $pdo->exec("INSERT INTO admin_manual_subscription (id, panel_code, panel_name, username, source_invoice, created_at)
+                SELECT id, panel_code, panel_name, username, id, created_at FROM admin_manual_sale WHERE subscription_id IS NULL
+                ON DUPLICATE KEY UPDATE id=admin_manual_subscription.id");
+            $rows = $pdo->query("SELECT m.id, i.user_info FROM admin_manual_sale m LEFT JOIN invoice i
+                ON BINARY i.id_invoice=m.id AND i.bottype='admin_manual_sale' WHERE m.subscription_id IS NULL");
+            $update = $pdo->prepare('UPDATE admin_manual_subscription SET link=?, link_hash=?, provider_id=? WHERE id=?');
+            foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $remote = json_decode((string) $row['user_info'], true);
+                $link = self::remoteLink(is_array($remote) ? $remote : []);
+                $providerId = self::providerId(is_array($remote) ? $remote : []);
+                $update->execute([$link, self::linkHash($link), $providerId, $row['id']]);
+            }
+            $pdo->exec('UPDATE admin_manual_sale SET subscription_id=id, paid_requested=(paid_at IS NOT NULL) WHERE subscription_id IS NULL');
+        });
     }
 
     public static function available(PDO $pdo): bool
     {
-        return Db::rxTableColumnPresent($pdo, 'admin_manual_sale', 'payment_revision')
-            && Db::rxTableColumnPresent($pdo, 'admin_manual_sale_payment', 'revision');
+        return Db::rxTableColumnPresent($pdo, 'admin_manual_sale', 'subscription_id')
+            && Db::rxTableColumnPresent($pdo, 'admin_manual_subscription', 'snapshot')
+            && Db::rxTableColumnPresent($pdo, 'admin_manual_sale_price', 'revision');
     }
 
-    public static function panels(PDO $pdo): array
+    public static function validId(string $id): bool
     {
-        $rows = $pdo->query("SELECT * FROM marzban_panel WHERE status='active' ORDER BY position, id")->fetchAll(PDO::FETCH_ASSOC);
-        return array_values(array_filter($rows, self::supportsPanel(...)));
-    }
-
-    private static function supportsPanel(array $panel): bool
-    {
-        return Delivery::panelReconcilable($panel) && ($panel['national_net_status'] ?? '') !== 'on_national_net'
-            && ($panel['type'] ?? '') !== 'jovadpanel' && !empty($panel['code_panel']);
-    }
-
-    private static function panel(PDO $pdo, string $code): ?array
-    {
-        $query = $pdo->prepare("SELECT * FROM marzban_panel WHERE code_panel = ? AND status='active' LIMIT 1");
-        $query->execute([$code]);
-        $row = $query->fetch(PDO::FETCH_ASSOC);
-        return $row && self::supportsPanel($row) ? $row : null;
-    }
-
-    public static function recentPanel(PDO $pdo, string $admin): ?string
-    {
-        $query = $pdo->prepare('SELECT panel_code FROM admin_manual_sale WHERE admin_id=? ORDER BY created_at DESC, id DESC LIMIT 1');
-        $query->execute([$admin]);
-        return $query->fetchColumn() ?: null;
+        return preg_match('/\A[a-f0-9]{16}\z/', $id) === 1;
     }
 
     public static function find(PDO $pdo, string $id, bool $lock = false): ?array
@@ -83,11 +98,117 @@ final class ManualSales
         return $query->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
-    public static function customerExists(PDO $pdo, string $id): bool
+    public static function subscription(PDO $pdo, string $id): ?array
     {
-        $query = $pdo->prepare('SELECT 1 FROM user WHERE id=? LIMIT 1');
+        $query = $pdo->prepare("SELECT x.*, COALESCE(SUM(m.amount),0) AS booked,
+            COALESCE(SUM(CASE WHEN m.paid_at IS NOT NULL THEN m.amount ELSE 0 END),0) AS collected,
+            COALESCE(SUM(CASE WHEN m.paid_at IS NULL THEN m.amount ELSE 0 END),0) AS debt,
+            COUNT(m.id) AS orders FROM admin_manual_subscription x LEFT JOIN admin_manual_sale m
+            ON m.subscription_id=x.id AND m.state='delivered' WHERE x.id=? GROUP BY x.id, x.panel_code,
+            x.panel_name, x.username, x.source_invoice, x.link, x.link_hash, x.identity_hash, x.provider_id, x.snapshot, x.created_at");
         $query->execute([$id]);
-        return $query->fetchColumn() !== false;
+        return $query->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    public static function subscriptions(PDO $pdo, string $term, string $sort, int $page, bool $debtOnly = false): array
+    {
+        [$where, $parameters] = self::search($term, false);
+        $order = match ($sort) {
+            'name' => 'x.username ASC, x.id ASC',
+            'debt' => 'debt DESC, latest DESC, x.id DESC',
+            'id' => "CASE WHEN x.provider_id REGEXP '^[0-9]{1,19}$' THEN 0 WHEN x.provider_id IS NOT NULL THEN 1 ELSE 2 END,
+                CASE WHEN x.provider_id REGEXP '^[0-9]{1,19}$' THEN CAST(x.provider_id AS UNSIGNED) END, x.provider_id, x.id",
+            default => 'latest DESC, x.id DESC',
+        };
+        $offset = self::offset($page);
+        $having = $debtOnly ? ' AND debt > 0' : '';
+        $stmt = $pdo->prepare("SELECT x.id, x.username, x.panel_name, x.provider_id, COUNT(m.id) AS orders,
+            SUM(CASE WHEN m.paid_at IS NULL THEN m.amount ELSE 0 END) AS debt, MAX(m.created_at) AS latest
+            FROM admin_manual_subscription x JOIN admin_manual_sale m ON m.subscription_id=x.id AND m.state='delivered'
+            WHERE $where GROUP BY x.id, x.username, x.panel_name, x.provider_id HAVING orders > 0 $having
+            ORDER BY $order LIMIT 9 OFFSET $offset");
+        $stmt->execute($parameters);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public static function subscriptionCount(PDO $pdo, string $term): int
+    {
+        [$where, $parameters] = self::search($term, false);
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM admin_manual_subscription x WHERE $where
+            AND EXISTS (SELECT 1 FROM admin_manual_sale m WHERE m.subscription_id=x.id AND m.state='delivered')");
+        $stmt->execute($parameters);
+        return (int) $stmt->fetchColumn();
+    }
+
+    public static function listing(PDO $pdo, string $filter, int $page, string $term = '', string $subscription = ''): array
+    {
+        [$where, $parameters] = self::search($term, true);
+        $where .= match ($filter) {
+            'unpaid' => " AND m.state='delivered' AND m.paid_at IS NULL",
+            'paid' => " AND m.state='delivered' AND m.paid_at IS NOT NULL",
+            'review' => " AND m.state IN ('provisioning','review')",
+            default => '',
+        };
+        if ($subscription !== '') {
+            $where .= ' AND m.subscription_id=?';
+            $parameters[] = $subscription;
+        }
+        $offset = self::offset($page);
+        $query = $pdo->prepare("SELECT m.* FROM admin_manual_sale m JOIN admin_manual_subscription x ON x.id=m.subscription_id
+            WHERE $where ORDER BY m.created_at DESC, m.id DESC LIMIT 9 OFFSET $offset");
+        $query->execute($parameters);
+        return $query->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private static function offset(int $page): int
+    {
+        return max(0, min(9999, $page)) * 8;
+    }
+
+    private static function search(string $term, bool $orders): array
+    {
+        $term = trim($term);
+        if ($term === '') {
+            return ['1=1', []];
+        }
+        if (strlen($term) > 4000) {
+            return ['1=0', []];
+        }
+        if (str_contains($term, '://')) {
+            return ['x.link_hash=?', [self::linkHash($term)]];
+        }
+        $term = ltrim(ServiceSearch::asciiDigits($term), '#');
+        $like = '%' . strtr($term, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        $where = "x.id=? OR x.source_invoice=? OR x.provider_id=? OR x.username LIKE ? ESCAPE '!'";
+        return $orders ? ["($where OR m.id=?)", [$term, $term, $term, $like, $term]] : ["($where)", [$term, $term, $term, $like]];
+    }
+
+    public static function status(array $order): string
+    {
+        return $order['state'] === 'delivered'
+            ? ($order['paid_at'] === null ? 'پرداخت‌نشده' : ((int) $order['amount'] === 0 ? 'رایگان' : 'پرداخت‌شده'))
+            : (self::ORDER_STATES[$order['state']] ?? 'نامشخص');
+    }
+
+    public static function remoteLink(array $data): ?string
+    {
+        $link = $data['subscription_url'] ?? null;
+        if (ServiceDelivery::rxValidSubscriptionUrl($link) && strlen($link) <= 4000) {
+            return ServiceDelivery::rxNormalizeSubscriptionUrl($link);
+        }
+        $config = $data['configs'][0] ?? $data['links'][0] ?? null;
+        return is_string($config) && strlen($config) <= 4000 && preg_match('~\A[a-z][a-z0-9+.-]*://\S+\z~iD', $config) === 1 ? $config : null;
+    }
+
+    public static function linkHash(?string $link): ?string
+    {
+        return $link === null ? null : hash('sha256', ServiceDelivery::rxNormalizeSubscriptionUrl(trim($link)));
+    }
+
+    public static function providerId(array $data): ?string
+    {
+        $id = $data['panel_user_id'] ?? $data['uuid'] ?? null;
+        return (is_string($id) || is_int($id)) && strlen((string) $id) <= 191 && (string) $id !== '' ? (string) $id : null;
     }
 
     public static function number(string $input, int $min, int $max): ?int
@@ -109,225 +230,83 @@ final class ManualSales
         return preg_match('/\A[a-z0-9][a-z0-9_-]{1,30}[a-z0-9]\z/', $input) ? $input : null;
     }
 
-    public static function create(PDO $pdo, object $provider, string $admin, array $draft): array
-    {
-        $id = (string) ($draft['id'] ?? '');
-        if (!preg_match('/\A[a-f0-9]{16}\z/', $id)) {
-            throw new InvalidArgumentException('پیش‌نویس سفارش معتبر نیست.');
-        }
-        if ($existing = self::find($pdo, $id)) {
-            if ($existing['admin_id'] !== $admin) {
-                throw new InvalidArgumentException('پیش‌نویس سفارش معتبر نیست.');
-            }
-            return $existing;
-        }
-        $username = self::username((string) ($draft['username'] ?? ''));
-        $volume = (int) ($draft['volume'] ?? 0);
-        $days = (int) ($draft['days'] ?? 0);
-        $price = (int) ($draft['price'] ?? -1);
-        $customer = $draft['customer'] ?? null;
-        if ($username === null || $volume < 1 || $volume > 100000 || $days < 1 || $days > 3650
-            || $price < 0 || $price > 999999999999 || !is_bool($draft['paid'] ?? null)
-            || ($customer !== null && (!is_string($customer) || !self::customerExists($pdo, $customer)))) {
-            throw new InvalidArgumentException('نام، مشخصات سفارش یا شناسهٔ مشتری معتبر نیست.');
-        }
-        $panel = self::panel($pdo, (string) ($draft['panel'] ?? ''));
-        if (!$panel) {
-            throw new InvalidArgumentException('موقعیت انتخاب‌شده برای ایجاد اشتراک در دسترس نیست.');
-        }
-        $lock = PanelLimits::panel_limit_lock_acquire($panel['name_panel']);
-        if ($lock === null) {
-            throw new InvalidArgumentException('موقعیت در حال پردازش سفارش دیگری است. دوباره تأیید کنید.');
-        }
-        try {
-            if ($existing = self::find($pdo, $id)) {
-                if ($existing['admin_id'] !== $admin) {
-                    throw new InvalidArgumentException('پیش‌نویس سفارش معتبر نیست.');
-                }
-                return $existing;
-            }
-            if (PanelLimits::panel_creation_limit_reached_unlocked($panel)) {
-                throw new InvalidArgumentException('ظرفیت ساخت اشتراک در این موقعیت تکمیل است.');
-            }
-            $duplicate = $pdo->prepare('SELECT 1 FROM invoice WHERE Service_location=? AND username=? LIMIT 1');
-            $duplicate->execute([$panel['name_panel'], $username]);
-            if ($duplicate->fetchColumn() !== false) {
-                throw new InvalidArgumentException('این نام اشتراک در این موقعیت استفاده شده است.');
-            }
-            $before = ProviderState::panelSnapshot($provider, $panel['name_panel'], $username, $panel['type']);
-            if (empty($before['ok'])) {
-                throw new InvalidArgumentException('بررسی نام اشتراک در پنل ممکن نشد. دوباره تأیید کنید.');
-            }
-            if (!empty($before['exists'])) {
-                throw new InvalidArgumentException('این نام اشتراک در پنل وجود دارد. نام دیگری انتخاب کنید.');
-            }
-
-            $now = time();
-            $limit = ConnectionPolicy::customIpLimit($panel);
-            Store::tx($pdo, static function () use ($pdo, $id, $admin, $customer, $panel, $username, $volume, $days, $price, $now, $limit, $draft): void {
-                $pdo->prepare("INSERT INTO admin_manual_sale
-                    (id,admin_id,customer_id,panel_code,panel_name,username,gigabytes,days,amount,ip_limit,state,created_at)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,'provisioning',?)")
-                    ->execute([$id, $admin, $customer, $panel['code_panel'], $panel['name_panel'], $username, $volume, $days, $price, $limit, $now]);
-                $pdo->prepare("INSERT INTO invoice
-                    (id_invoice,id_user,username,Service_location,time_sell,name_product,price_product,Volume,Service_time,Status,bottype,notifctions,ip_limit)
-                    VALUES (?,?,?,?,?,?,?,?,?,'processing',?,?,?)")
-                    ->execute([$id, $customer ?? $admin, $username, $panel['name_panel'], (string) $now, self::PRODUCT, $price, $volume, $days,
-                        self::INVOICE_TYPE, '{"volume":false,"time":false}', $limit]);
-                if ($draft['paid'] || $price === 0) {
-                    self::writePayment($pdo, $id, $admin, 1, $price, $now, true, 'ثبت هنگام صدور سفارش');
-                }
-            });
-        } finally {
-            PanelLimits::panel_limit_lock_release($lock);
-        }
-
-        try {
-            $remote = $provider->createUser($panel['name_panel'], 'customvolume', $username, [
-                'expire' => $now + $days * 86400, 'data_limit' => $volume * 1073741824,
-                'from_id' => $customer ?? $admin, 'username' => '', 'type' => 'manual sale ' . $id,
-                'ip_limit' => $limit, 'id_invoice' => $id,
-            ], false);
-            if (($remote['status'] ?? '') === 'successful' && ($remote['username'] ?? null) === $username) {
-                return self::complete($pdo, $id, $remote);
-            }
-        } catch (Throwable $error) {
-            error_log('[manual sale] Provisioning requires review: ' . $id . ' (' . $error::class . ')');
-        }
-        return self::needsReview($pdo, $id);
-    }
-
-    private static function needsReview(PDO $pdo, string $id): array
-    {
-        return Store::tx($pdo, static function () use ($pdo, $id): array {
-            $row = self::find($pdo, $id, true);
-            if ($row['state'] === 'provisioning') {
-                $pdo->prepare("UPDATE admin_manual_sale SET state='review' WHERE id=?")->execute([$id]);
-                $pdo->prepare("UPDATE invoice SET Status='manual_review' WHERE id_invoice=? AND Status='processing' AND bottype=?")
-                    ->execute([$id, self::INVOICE_TYPE]);
-                $row['state'] = 'review';
-            }
-            return $row;
-        });
-    }
-
-    public static function verifyDelivery(PDO $pdo, object $provider, string $id): array
-    {
-        $row = self::find($pdo, $id);
-        if (!$row) {
-            throw new InvalidArgumentException('سفارش پیدا نشد.');
-        }
-        if ($row['state'] === 'delivered' || time() - (int) $row['created_at'] < 60) {
-            return $row;
-        }
-        $panel = self::panel($pdo, $row['panel_code']);
-        if (!$panel) {
-            return $row;
-        }
-        $live = ProviderState::panelSnapshot($provider, $panel['name_panel'], $row['username'], $panel['type']);
-        if (empty($live['ok']) || empty($live['exists']) || ($live['username'] ?? '') !== $row['username']
-            || (int) $live['data_limit'] !== (int) $row['gigabytes'] * 1073741824) {
-            return $row;
-        }
-        $duration = (int) $row['days'] * 86400;
-        $expiryDifference = !empty($live['pending'])
-            ? abs((int) $live['pending_duration'] - $duration)
-            : abs((int) $live['expire'] - ((int) $row['created_at'] + $duration));
-        if ($expiryDifference > RX_PF_EXPIRE_TOLERANCE) {
-            return $row;
-        }
-        $note = $live['raw']['note'] ?? null;
-        if (!is_string($note) && $panel['type'] === 'rebecca') {
-            $read = Rebecca::rebeccaGetUser($panel['name_panel'], $row['username']);
-            $note = $read['data']['note'] ?? null;
-        }
-        if (!is_string($note) || !str_ends_with(trim($note), '| manual sale ' . $id)) {
-            return $row;
-        }
-        return self::complete($pdo, $id, $live['raw']);
-    }
-
-    private static function complete(PDO $pdo, string $id, array $remote): array
-    {
-        return Store::tx($pdo, static function () use ($pdo, $id, $remote): array {
-            $sale = self::find($pdo, $id, true);
-            if ($sale['state'] === 'delivered') {
-                return $sale;
-            }
-            $details = array_intersect_key($remote, array_flip(['username', 'subscription_url', 'panel_user_id', 'uuid']));
-            $links = $remote['configs'] ?? $remote['links'] ?? [];
-            if (is_array($links)) {
-                $details['configs'] = array_values(array_filter(array_slice($links, 0, 5),
-                    static fn ($value): bool => is_string($value) && strlen($value) <= 4000));
-            }
-            $now = time();
-            $invoice = $pdo->prepare("UPDATE invoice SET Status='active', user_info=?, time_sell=?
-                WHERE id_invoice=? AND bottype=? AND Status IN ('processing','manual_review')");
-            $invoice->execute([json_encode($details, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), (string) $now, $id, self::INVOICE_TYPE]);
-            if ($invoice->rowCount() !== 1) {
-                throw new RuntimeException('manual_sale_invoice_not_ready');
-            }
-            $pdo->prepare("UPDATE admin_manual_sale SET state='delivered', delivery_at=? WHERE id=?")->execute([$now, $id]);
-            return self::find($pdo, $id);
-        });
-    }
-
-    public static function connection(PDO $pdo, string $id): ?string
-    {
-        $query = $pdo->prepare('SELECT user_info FROM invoice WHERE id_invoice=? AND bottype=?');
-        $query->execute([$id, self::INVOICE_TYPE]);
-        $remote = json_decode((string) $query->fetchColumn(), true);
-        $link = $remote['subscription_url'] ?? null;
-        if (ServiceDelivery::rxValidSubscriptionUrl($link) && strlen($link) <= 1800) {
-            return ServiceDelivery::rxNormalizeSubscriptionUrl($link);
-        }
-        $first = $remote['configs'][0] ?? null;
-        return is_string($first) && strlen($first) <= 1800 ? $first : null;
-    }
-
     public static function changePayment(PDO $pdo, string $id, string $admin, int $revision, bool $paid, string $reason = ''): array
     {
-        $reason = trim($reason);
-        if (!$paid && ($reason === '' || mb_strlen($reason) > 250)) {
-            throw new InvalidArgumentException('دلیل اصلاح را در حداکثر ۲۵۰ نویسه وارد کنید.');
-        }
+        $reason = self::reason($reason, !$paid);
         return Store::tx($pdo, static function () use ($pdo, $id, $admin, $revision, $paid, $reason): array {
-            $row = self::find($pdo, $id, true);
-            if (!$row || (int) $row['amount'] === 0) {
-                throw new InvalidArgumentException('این سفارش پرداخت قابل تغییر ندارد.');
-            }
-            if ($revision !== (int) $row['payment_revision'] || $paid === ($row['paid_at'] !== null)) {
+            $row = self::editable($pdo, $id, $revision);
+            if ((int) $row['amount'] === 0 || $paid === ($row['paid_at'] !== null)) {
                 return $row;
             }
             self::writePayment($pdo, $id, $admin, $revision + 1, (int) $row['amount'], time(), $paid,
-                $paid ? 'ثبت دریافت وجه' : $reason);
+                $reason !== '' ? $reason : 'ثبت دریافت وجه');
             return self::find($pdo, $id);
         });
     }
 
-    private static function writePayment(PDO $pdo, string $id, string $admin, int $revision, int $amount, int $now, bool $paid, string $reason): void
+    public static function changeAmount(PDO $pdo, string $id, string $admin, int $revision, int $amount, string $reason): array
+    {
+        $reason = self::reason($reason, true);
+        if ($amount < 0 || $amount > self::MAX_PRICE) {
+            throw new InvalidArgumentException('مبلغ جدید معتبر نیست.');
+        }
+        return Store::tx($pdo, static function () use ($pdo, $id, $admin, $revision, $amount, $reason): array {
+            $row = self::editable($pdo, $id, $revision);
+            $old = (int) $row['amount'];
+            if ($amount === $old) {
+                return $row;
+            }
+            $now = time();
+            if ($old > 0 && $row['paid_at'] !== null) {
+                self::writePayment($pdo, $id, $admin, ++$revision, $old, $now, false, 'ابطال دریافت قبلی برای اصلاح مبلغ');
+            }
+            $pdo->prepare('INSERT INTO admin_manual_sale_price (sale_id, revision, actor_id, occurred_at, old_amount, new_amount, reason)
+                VALUES (?,?,?,?,?,?,?)')->execute([$id, ++$revision, $admin, $now, $old, $amount, $reason]);
+            $pdo->prepare('UPDATE admin_manual_sale SET amount=?, paid_at=?, payment_revision=? WHERE id=?')
+                ->execute([$amount, $amount === 0 ? $now : null, $revision, $id]);
+            return self::find($pdo, $id);
+        });
+    }
+
+    private static function editable(PDO $pdo, string $id, int $revision): array
+    {
+        $row = self::find($pdo, $id, true);
+        if (!$row || $row['state'] !== 'delivered') {
+            throw new InvalidArgumentException('اصلاح مالی پس از تأیید تحویل امکان‌پذیر است.');
+        }
+        if ($revision !== (int) $row['payment_revision']) {
+            throw new InvalidArgumentException('سفارش تغییر کرده است. جزئیات را دوباره باز کنید.');
+        }
+        return $row;
+    }
+
+    private static function reason(string $reason, bool $required): string
+    {
+        $reason = trim($reason);
+        if (($required && $reason === '') || mb_strlen($reason) > 250 || str_contains($reason, '://')) {
+            throw new InvalidArgumentException('دلیل یا شمارهٔ پیگیری را حداکثر در ۲۵۰ نویسه و بدون لینک وارد کنید.');
+        }
+        return $reason;
+    }
+
+    public static function writePayment(PDO $pdo, string $id, string $admin, int $revision, int $amount, int $now, bool $paid, string $reason): void
     {
         $pdo->prepare('INSERT INTO admin_manual_sale_payment (sale_id, revision, actor_id, occurred_at, action, amount, reason)
             VALUES (?,?,?,?,?,?,?)')->execute([$id, $revision, $admin, $now, $paid ? 'received' : 'reversed', $paid ? $amount : -$amount, $reason]);
         $pdo->prepare('UPDATE admin_manual_sale SET paid_at=?, payment_revision=? WHERE id=?')->execute([$paid ? $now : null, $revision, $id]);
     }
 
-    public static function history(PDO $pdo, string $id): array
+    public static function history(PDO $pdo, string $id, int $page = 0): array
     {
-        $query = $pdo->prepare('SELECT actor_id, occurred_at, action, amount, reason FROM admin_manual_sale_payment
-            WHERE sale_id=? ORDER BY revision DESC LIMIT 5');
-        $query->execute([$id]);
+        $offset = self::offset($page);
+        $query = $pdo->prepare("SELECT * FROM (
+            SELECT revision, actor_id, occurred_at, action, amount, reason, NULL AS old_amount, NULL AS new_amount
+                FROM admin_manual_sale_payment WHERE sale_id=?
+            UNION ALL
+            SELECT revision, actor_id, occurred_at, 'price', CAST(new_amount AS SIGNED)-CAST(old_amount AS SIGNED), reason, old_amount, new_amount
+                FROM admin_manual_sale_price WHERE sale_id=?
+            ) events ORDER BY revision DESC LIMIT 9 OFFSET $offset");
+        $query->execute([$id, $id]);
         return $query->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    public static function listing(PDO $pdo, string $filter, int $page): array
-    {
-        $where = match ($filter) {
-            'unpaid' => "WHERE state='delivered' AND paid_at IS NULL",
-            'review' => "WHERE state<>'delivered'",
-            default => '',
-        };
-        $offset = max(0, min(999, $page)) * 6;
-        return $pdo->query("SELECT * FROM admin_manual_sale $where ORDER BY created_at DESC, id DESC LIMIT 7 OFFSET $offset")->fetchAll(PDO::FETCH_ASSOC);
     }
 }
