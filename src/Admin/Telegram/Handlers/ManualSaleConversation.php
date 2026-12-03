@@ -571,7 +571,7 @@ final class ManualSaleConversation
             ? round(max(0, $snap['data_limit'] - $snap['used_traffic']) / RX_PF_GIB, 2) . ' گیگ' : ($snap === [] ? 'نامشخص' : 'نامحدود');
         $days = ($snap['expire'] ?? 0) > 0 ? (int) ceil(max(0, $snap['expire'] - time()) / 86400) . ' روز'
             : (isset($snap['pending_duration']) ? ceil($snap['pending_duration'] / 86400) . ' روز از اولین اتصال' : ($snap === [] ? 'نامشخص' : 'نامحدود'));
-        $text = "📦 <b>اشتراک دستی</b> <code>$name</code>\nشناسه <code>{$sub['id']}</code> · " . self::escape($sub['panel_name'])
+        $text = "📦 <b>اشتراک دستی</b> <code>$name</code>\n" . self::escape($sub['panel_name'])
             . (!empty($sub['provider_id']) ? "\nشناسهٔ پنل <code>" . self::escape($sub['provider_id']) . '</code>' : '')
             . "\nحجم کل $total · حجم مانده $remaining\nاعتبار $days" . ($live === null ? "\nوضعیت زنده در دسترس نیست." : '')
             . "\n\nجمع سفارش‌ها " . self::money($sub['booked']) . ' · وصول ' . self::money($sub['collected'])
@@ -592,13 +592,20 @@ final class ManualSaleConversation
         $paid = $order['paid_at'] !== null;
         $kind = ManualSales::kindIcon($order) . ($order['order_kind'] === 'renew' ? ' تمدید دستی' : ' فروش دستی');
         $terms = $order['gigabytes'] . ' گیگ · ' . $order['days'] . ' روز';
+        if ($delivered && ManualSaleProvisioning::startsOnConnect($order)) {
+            $terms .= ' از اولین اتصال';
+        }
         $name = self::escape($order['username']);
-        $serviceId = self::escape($sub['provider_id'] ?? $sub['id']);
-        $caption = "📦 <b>اشتراک $name</b>\nشناسهٔ اشتراک <code>$serviceId</code>\n$terms";
+        $service = $sub['provider_id'] === null ? '' : 'شناسهٔ پنل <code>' . self::escape($sub['provider_id']) . "</code>\n";
+        $caption = "📦 <b>اشتراک $name</b>\n$service$terms";
         $text = "<b>$kind</b> · <code>$name</code>\nکد سفارش <code>$id</code> · " . self::escape($order['panel_name'])
-            . "\nشناسهٔ اشتراک <code>$serviceId</code>\n$terms · " . self::money($order['amount']) . ' تومان · '
+            . "\n$service$terms · " . self::money($order['amount']) . ' تومان · '
             . ManualSales::statusIcon($order) . ' <b>' . ManualSales::status($order) . '</b>'
             . "\nمدیر <code>" . self::escape($order['admin_id']) . '</code> · ' . date('Y/m/d H:i', (int) $order['created_at']);
+        $review = ManualSaleProvisioning::reviewMessage($order);
+        if ($review !== null) {
+            $text .= "\n\n" . $review;
+        }
         $link = $delivered ? $sub['link'] : null;
         if ($link !== null && (!$deliver || !self::sendSubscriptionQr($admin, $link, $caption))) {
             $text .= "\n\n<code>" . self::escape($link) . '</code>';

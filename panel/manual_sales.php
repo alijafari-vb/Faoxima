@@ -154,12 +154,16 @@ try {
         if ($action === 'submit' && $preview !== null) {
             $placed = ManualSaleProvisioning::submit($pdo, $provider(), $adminId, $preview);
             unset($_SESSION['fx_manual_previews'][$previewKey]);
-            $_SESSION['fx_manual_notice'] = ManualSales::status($placed) === 'نیازمند بررسی' ? 'نتیجهٔ سفارش از پنل قابل بررسی است.' : 'سفارش در دفتر مدیریت ثبت شد.';
+            if ($placed['state'] === 'delivered') {
+                $_SESSION['fx_manual_notice'] = 'سفارش ثبت و تحویل شد.';
+            }
             $go(['order' => $placed['id'], 'delivery' => '1']);
         }
         if ($order !== null && $action === 'verify') {
             $verified = ManualSaleProvisioning::verify($pdo, $provider(), $order['id']);
-            $_SESSION['fx_manual_notice'] = $verified['state'] === 'delivered' ? 'تحویل سفارش تأیید شد.' : 'وضعیت فعلی سفارش بررسی شد.';
+            if ($verified['state'] === 'delivered') {
+                $_SESSION['fx_manual_notice'] = 'تحویل سفارش تأیید شد.';
+            }
             $go(['delivery' => '1'] + $orderHref);
         }
         if ($order !== null && $action === 'delete_order' && $remove === 'order') {
@@ -330,7 +334,7 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
             <footer><button class="btn ms-danger" name="_action" value="delete_order">🗑 تأیید حذف سفارش</button>
                 <a class="btn btn-outline" href="<?= $escape($previous) ?>">↩️ بازگشت</a></footer>
         </form>
-    <?php elseif ($ready && $order !== null): ?>
+    <?php elseif ($ready && $order !== null): $review = ManualSaleProvisioning::reviewMessage($order); ?>
         <section class="aw-card ms-detail">
             <div class="aw-card__head"><div><h2><?= ManualSales::kindIcon($order) . ' ' . $formatKind($order) ?> · <bdi><?= $escape($order['username']) ?></bdi></h2>
                 <p>کد سفارش <bdi><?= $escape($order['id']) ?></bdi> · <?= $escape($order['panel_name']) ?></p></div>
@@ -344,6 +348,7 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
                 <div><dt>تأیید تحویل</dt><dd><bdi><?= $escape($date($order['delivery_at'])) ?></bdi></dd></div>
                 <div><dt>دریافت ثبت‌شده</dt><dd><bdi><?= $escape($date($order['paid_at'])) ?></bdi></dd></div>
             </dl>
+            <?php if ($review !== null): ?><p class="aw-note"><?= $escape($review) ?></p><?php endif; ?>
             <div class="aw-filter__actions">
                 <?php if ($sub !== null): ?><a class="btn btn-outline" href="<?= $escape($url(['subscription' => $sub['id'], 'from_order' => $order['id']])) ?>">📦 جزئیات اشتراک</a><?php endif; ?>
                 <?php if ($order['state'] === 'delivered' && $link !== null): ?><a class="btn btn-outline" href="<?= $escape($url(['delivery' => '1'] + $orderHref)) ?>#delivery">🔗 لینک و QR</a><?php endif; ?>
@@ -356,7 +361,9 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
         </section>
         <?php if ($showDelivery && $link !== null): ?>
             <section class="aw-card ms-delivery" id="delivery">
-                <div><h2>اطلاعات تحویل اشتراک</h2><p><bdi><?= $escape($order['username']) ?></bdi> · <bdi><?= $escape($sub['provider_id'] ?? $order['subscription_id']) ?></bdi> · <?= $number($order['gigabytes']) ?> گیگ · <?= $number($order['days']) ?> روز</p>
+                <div><h2>اطلاعات تحویل اشتراک</h2><p><bdi><?= $escape($order['username']) ?></bdi>
+                    <?php if (isset($sub['provider_id'])): ?> · شناسهٔ پنل <bdi><?= $escape($sub['provider_id']) ?></bdi><?php endif; ?>
+                    · <?= $number($order['gigabytes']) ?> گیگ · <?= $number($order['days']) ?> روز<?= ManualSaleProvisioning::startsOnConnect($order) ? ' از اولین اتصال' : '' ?></p>
                     <label class="aw-field" for="subscription-url">لینک اتصال</label>
                     <div class="ms-link"><input id="subscription-url" readonly value="<?= $escape($link) ?>" dir="ltr" spellcheck="false">
                         <button class="btn btn-outline" type="button" data-copy-subscription>📋 <span>کپی</span></button></div>
@@ -455,7 +462,7 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
                 : (isset($snap['pending_duration']) ? $number(ceil($snap['pending_duration'] / 86400)) . ' روز از اولین اتصال' : ($snap === [] ? 'نامشخص' : 'نامحدود'));
             ?>
             <section class="aw-card ms-detail">
-                <div class="aw-card__head"><div><h2><bdi><?= $escape($sub['username']) ?></bdi></h2><p><?= $escape($sub['panel_name']) ?> · شناسهٔ اشتراک <bdi><?= $escape($sub['provider_id'] ?? $sub['id']) ?></bdi></p></div>
+                <div class="aw-card__head"><div><h2><bdi><?= $escape($sub['username']) ?></bdi></h2><p><?= $escape($sub['panel_name']) ?></p></div>
                     <div class="aw-filter__actions"><a class="btn btn-primary" href="<?= $escape($url(['tab' => 'renew'] + $subscriptionHref)) ?>">🔄 تمدید اشتراک</a>
                     <a class="btn ms-danger" href="<?= $escape($url(['remove' => 'choose'] + $subscriptionHref)) ?>">🗑 حذف اشتراک</a></div></div>
                 <div class="ms-cards">

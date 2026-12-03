@@ -258,7 +258,8 @@ final class ManualSaleProvisioning
                 throw new InvalidArgumentException('آزاد بودن نام در پنل تأیید نشد. نام یا موقعیت را بررسی کنید.');
             }
             $now = time();
-            $evidence = ['expires' => $now + (int) $draft['days'] * 86400];
+            $evidence = ['expires' => $now + (int) $draft['days'] * 86400,
+                'on_hold' => self::rebeccaStartsOnConnect($panel)];
             $limit = ConnectionPolicy::customIpLimit($panel);
             Store::tx($pdo, static function () use ($pdo, $draft, $admin, $panel, $username, $id, $now, $limit, $evidence): void {
                 self::insertSubscription($pdo, $id, $panel, $username, null, $now);
@@ -267,25 +268,26 @@ final class ManualSaleProvisioning
         } finally {
             PanelLimits::panel_limit_lock_release($lock);
         }
+        $remote = [];
         try {
             $remote = $provider->createUser($panel['name_panel'], 'customvolume', $username, [
                 'expire' => $evidence['expires'], 'data_limit' => (int) $draft['volume'] * RX_PF_GIB,
                 'from_id' => $admin, 'username' => '', 'type' => 'manual sale ' . $id, 'ip_limit' => $limit,
                 'manual_management' => true,
             ], false);
-            if (($remote['status'] ?? '') === 'successful' && ($remote['username'] ?? null) === $username) {
-                $live = self::inspect($provider, $panel, $username);
-                if (self::createdMatches($live, ManualSales::find($pdo, $id), $evidence)) {
-                    return self::complete($pdo, $id, $live, $remote);
-                }
-                // Save the provider acknowledgement separately from verification of actual service limits.
-                self::state($pdo, $id, 'review', $evidence + ['identity' => self::identity($remote)]);
-                return ManualSales::find($pdo, $id);
-            }
         } catch (Throwable $error) {
             error_log('[manual management] Sale needs review ' . $id . ' ' . $error::class);
         }
-        return self::state($pdo, $id, 'review');
+        $acknowledged = ($remote['status'] ?? '') === 'successful' && ($remote['username'] ?? null) === $username;
+        if ($acknowledged) {
+            $evidence += ['acknowledged' => true, 'identity' => self::identity($remote),
+                'provider_id' => ManualSales::providerId($remote)];
+        }
+        $order = ManualSales::find($pdo, $id);
+        if ($acknowledged || $panel['type'] === 'rebecca') {
+            return self::checkSale($pdo, $provider, $order, $panel, $evidence, $acknowledged ? $remote : []);
+        }
+        return self::saleReview($pdo, $order, $evidence, 'unconfirmed');
     }
 
     private static function renew(PDO $pdo, object $provider, string $admin, array $draft): array
@@ -374,31 +376,130 @@ final class ManualSaleProvisioning
     public static function verify(PDO $pdo, object $provider, string $id): array
     {
         $order = ManualSales::find($pdo, $id) ?? throw new InvalidArgumentException('سفارش پیدا نشد.');
-        if (!in_array($order['state'], ['review', 'provisioning'], true) || time() - (int) $order['created_at'] < 60) {
+        if (!in_array($order['state'], ['review', 'provisioning'], true)
+            || ($order['state'] === 'provisioning' && time() - (int) $order['created_at'] < 60)) {
             return $order;
         }
         $evidence = Claims::decode($order['evidence']) ?? [];
         $panel = self::panel($pdo, $order['panel_code']);
         if ($panel === null || ($evidence['panel'] ?? $panel['name_panel']) !== $panel['name_panel']) {
-            return $order;
+            return $order['order_kind'] === 'sale' ? self::saleReview($pdo, $order, $evidence, 'panel_unavailable') : $order;
         }
         if ($order['order_kind'] === 'renew') {
             return self::verifyRenewal($pdo, $provider, $order, $panel, $evidence);
         }
+        return self::checkSale($pdo, $provider, $order, $panel, $evidence);
+    }
+
+    private static function checkSale(PDO $pdo, object $provider, array $order, array $panel, array $evidence, array $remote = []): array
+    {
+        $id = $order['id'];
         $live = self::inspect($provider, $panel, $order['username']);
-        if (!self::createdMatches($live, $order, $evidence)) {
-            // Verified missing account after the provisioning lock window can safely be marked failed.
-            return !empty($live['ok']) && empty($live['exists']) && time() - (int) $order['created_at'] > RX_RN_LOCK_SECONDS
-                ? self::state($pdo, $id, 'failed') : $order;
+        if ($remote !== [] && !empty($live['ok']) && empty($live['exists'])) {
+            usleep(150000);
+            $live = self::inspect($provider, $panel, $order['username']);
         }
-        $note = $live['raw']['note'] ?? null;
-        if (!is_string($note) && $panel['type'] === 'rebecca') {
-            $raw = Rebecca::rebeccaGetUser($panel['name_panel'], $order['username']);
-            $note = $raw['data']['note'] ?? null;
+        if (empty($live['ok'])) {
+            return self::saleReview($pdo, $order, $evidence, 'read_failed');
         }
-        $known = !empty($evidence['identity']) && $evidence['identity'] === self::identity($live['raw']);
-        return $known || (is_string($note) && str_ends_with(trim($note), '| manual sale ' . $id))
-            ? self::complete($pdo, $id, $live) : $order;
+        if (empty($live['exists'])) {
+            if (empty($evidence['acknowledged']) && empty($evidence['identity']) && time() - (int) $order['created_at'] > RX_RN_LOCK_SECONDS) {
+                return self::state($pdo, $id, 'failed');
+            }
+            return self::saleReview($pdo, $order, $evidence, 'not_visible');
+        }
+        if (!self::createdMatches($live, $order, $evidence, $panel)) {
+            return self::saleReview($pdo, $order, $evidence, 'terms_mismatch');
+        }
+
+        $raw = $live['raw'];
+        $rebecca = $panel['type'] === 'rebecca';
+        $actualId = ManualSales::providerId($raw);
+        $knownId = $evidence['provider_id'] ?? null;
+        if ($rebecca && $actualId === null) {
+            try {
+                foreach (Rebecca::rebeccaListUsers($panel['name_panel'], usernames: [$order['username']]) as $candidate) {
+                    if (($candidate['username'] ?? null) === $order['username']) {
+                        $actualId = ServiceSearch::numericId($candidate['id'] ?? null);
+                        break;
+                    }
+                }
+            } catch (Throwable $error) {
+                error_log('[manual management] Sale ID lookup ' . $id . ' ' . $error::class);
+                return self::saleReview($pdo, $order, $evidence, 'read_failed');
+            }
+            $raw['panel_user_id'] = $actualId;
+        }
+        if ($knownId !== null && $actualId !== null && $knownId !== $actualId) {
+            return self::saleReview($pdo, $order, $evidence, 'identity_mismatch');
+        }
+        $linkHash = ManualSales::linkHash(ManualSales::remoteLink($raw));
+        $known = $evidence['identity'] ?? null;
+        $same = $known !== null && ($known === self::identity($raw) || ($knownId === null && $known === $linkHash));
+        if (!$same && ($remote === [] || $rebecca)) {
+            $note = $raw['note'] ?? null;
+            if (!is_string($note) && $rebecca) {
+                try {
+                    $response = Rebecca::rebeccaGetUser($panel['name_panel'], $order['username']);
+                } catch (Throwable $error) {
+                    error_log('[manual management] Sale identity lookup ' . $id . ' ' . $error::class);
+                    return self::saleReview($pdo, $order, $evidence, 'read_failed');
+                }
+                $note = $response['data']['note'] ?? null;
+            }
+            if (!is_string($note) || !str_ends_with(trim($note), '| manual sale ' . $id)) {
+                return self::saleReview($pdo, $order, $evidence, 'identity_unconfirmed');
+            }
+        }
+        if ($rebecca && ServiceSearch::numericId($actualId) === null) {
+            return self::saleReview($pdo, $order, $evidence, 'id_unavailable');
+        }
+        if ($rebecca) {
+            $link = Rebecca::rebeccaSubscriptionUrl($raw, (string) ($panel['url_panel'] ?? ''))
+                ?: Rebecca::rebeccaSubscriptionUrl($remote, (string) ($panel['url_panel'] ?? ''));
+            if ($link === '') {
+                return self::saleReview($pdo, $order, $evidence, 'link_unavailable');
+            }
+            $raw['subscription_url'] = $link;
+        }
+        $live['raw'] = $raw;
+        return self::complete($pdo, $id, $live, $remote);
+    }
+
+    private static function saleReview(PDO $pdo, array $order, array $evidence, string $reason): array
+    {
+        if ($order['state'] === 'review' && ($evidence['review_reason'] ?? null) === $reason) {
+            return $order;
+        }
+        $evidence['review_reason'] = $reason;
+        return self::state($pdo, $order['id'], 'review', $evidence);
+    }
+
+    public static function reviewMessage(array $order): ?string
+    {
+        if ($order['state'] === 'provisioning') {
+            return 'صدور یا تمدید در جریان است. کمی بعد دوباره نتیجه را بررسی کنید.';
+        }
+        if ($order['state'] !== 'review') {
+            return null;
+        }
+        $evidence = Claims::decode($order['evidence']) ?? [];
+        return match ($evidence['review_reason'] ?? '') {
+            'panel_unavailable' => 'موقعیت سفارش برای بررسی در دسترس نیست.',
+            'read_failed' => 'خواندن وضعیت سرویس از پنل ناموفق بود. اتصال موقعیت را بررسی کنید.',
+            'not_visible' => 'سرویس هنوز در پنل پیدا نشده است. همین سفارش را دوباره بررسی کنید.',
+            'terms_mismatch' => 'حجم یا اعتبار سرویس در پنل با سفارش مطابقت ندارد. مشخصات را در پنل بررسی کنید.',
+            'identity_mismatch', 'identity_unconfirmed' => 'تعلق سرویس روی پنل به این سفارش تأیید نشد.',
+            'id_unavailable' => 'شناسهٔ عددی سرویس هنوز از ربکا دریافت نشده است.',
+            'link_unavailable' => 'لینک اتصال اشتراک هنوز از ربکا دریافت نشده است.',
+            default => 'تحویل هنوز تأیید نشده است. وضعیت را از همین سفارش دوباره بررسی کنید.',
+        };
+    }
+
+    public static function startsOnConnect(array $order): bool
+    {
+        $snapshot = (Claims::decode($order['evidence']) ?? [])['verified'] ?? [];
+        return ($snapshot['status'] ?? '') === 'on_hold' && !empty($snapshot['pending_duration']);
     }
 
     public static function mayRemoveService(PDO $pdo, array $subscription): bool
@@ -514,10 +615,22 @@ final class ManualSaleProvisioning
         return $live;
     }
 
-    private static function createdMatches(array $live, array $order, array $evidence): bool
+    private static function rebeccaStartsOnConnect(array $panel): bool
     {
-        return !empty($live['exists']) && $live['data_limit'] === (int) $order['gigabytes'] * RX_PF_GIB
-            && abs($live['expire'] - (int) ($evidence['expires'] ?? ((int) $order['created_at'] + (int) $order['days'] * 86400))) <= RX_PF_EXPIRE_TOLERANCE;
+        return $panel['type'] === 'rebecca' && ($panel['conecton'] ?? '') === 'onconecton';
+    }
+
+    private static function createdMatches(array $live, array $order, array $evidence, array $panel): bool
+    {
+        if ($live['data_limit'] !== (int) $order['gigabytes'] * RX_PF_GIB) {
+            return false;
+        }
+        $duration = (int) $order['days'] * 86400;
+        if ($live['pending']) {
+            return ($evidence['on_hold'] ?? ($panel['type'] === 'rebecca')) && $live['pending_duration'] !== null
+                && abs($live['pending_duration'] - $duration) <= RX_PF_EXPIRE_TOLERANCE;
+        }
+        return abs($live['expire'] - (int) ($evidence['expires'] ?? ((int) $order['created_at'] + $duration))) <= RX_PF_EXPIRE_TOLERANCE;
     }
 
     private static function renewalMatches(array $live, array $evidence): bool

@@ -343,7 +343,7 @@ final class Rebecca
     return $timestamp;
 }
 
-    public static function rebeccaCreateUser($namePanel, string $username, int $dataLimitBytes, int $expireTs, $serviceValue, $note = '', int $ipLimit = 0, ?int $onHoldExpireDurationSeconds = null)
+    public static function rebeccaCreateUser($namePanel, string $username, int $dataLimitBytes, int $expireTs, $serviceValue, $note = '', int $ipLimit = 0, ?int $onHoldExpireDurationSeconds = null, bool $strictJson = false)
 {
     $config = self::getRebeccaPanelConfig($namePanel);
     if ($config['status'] === false) {
@@ -367,8 +367,31 @@ final class Rebecca
         $payload["expire"] = self::rebeccaNormalizeExpire($expireTs);
     }
     $response = self::rebeccaApiRequest($config, 'POST', '/api/v2/users', $payload);
-    return self::rebeccaDecodeResponse($response);
+    return self::rebeccaDecodeResponse($response, $strictJson);
 }
+
+    public static function rebeccaSubscriptionUrl(array $user, string $baseUrl): string
+    {
+        foreach ([$user['subscription_url'] ?? null, $user['subscription_urls']['username-key'] ?? null] as $link) {
+            if (!is_string($link) || $link === '' || preg_match('/[\s\x00-\x1f\x7f]/', $link) || str_contains($link, '\\')) {
+                continue;
+            }
+            $parts = parse_url($link);
+            if ($parts === false) {
+                continue;
+            }
+            $relative = !isset($parts['scheme']) && !isset($parts['host']);
+            if ($relative && (str_starts_with($link, '//')
+                || (trim($parts['path'] ?? '', '/') === '' && ($parts['query'] ?? '') === ''))) {
+                continue;
+            }
+            $url = $relative ? rtrim($baseUrl, '/') . '/' . ltrim($link, '/') : $link;
+            if (\Faoxima\Services\Delivery\ServiceDelivery::rxValidSubscriptionUrl($url)) {
+                return $url;
+            }
+        }
+        return '';
+    }
 
     public static function rebeccaGetUser($namePanel, string $username)
 {

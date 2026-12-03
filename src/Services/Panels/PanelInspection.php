@@ -699,10 +699,7 @@ trait PanelInspection
             if (!in_array($rebeccaStatus, ["active", "disabled", "expired", "limited", "on_hold"], true)) {
                 $rebeccaStatus = "active";
             }
-            $subscriptionUrl = (string) ($userData['subscription_url'] ?? '');
-            if ($subscriptionUrl !== '' && !preg_match('~^https?://~i', $subscriptionUrl)) {
-                $subscriptionUrl = rtrim((string) ($Get_Data_Panel['url_panel'] ?? ''), '/') . "/" . ltrim($subscriptionUrl, "/");
-            }
+            $subscriptionUrl = \Faoxima\Services\Panels\Drivers\Rebecca::rebeccaSubscriptionUrl($userData, (string) ($Get_Data_Panel['url_panel'] ?? ''));
             if (method_exists(\Faoxima\Services\Panels\Drivers\Rebecca::class, 'rebeccaBuildDisplayLinks')) {
                 $links = \Faoxima\Services\Panels\Drivers\Rebecca::rebeccaBuildDisplayLinks($Get_Data_Panel['name_panel'], $userData, $username);
                 if (empty($links) && !empty($subscriptionUrl)) {

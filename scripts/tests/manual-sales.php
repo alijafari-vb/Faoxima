@@ -66,10 +66,16 @@ final class FixtureManualSalePanel
     public bool $uncertainRemoval = false;
     public bool $uncertainRenewal = false;
     public bool $uncertain = false;
+    public bool $onHold = false;
+    public array $unavailableReads = [];
     public array $users = [];
 
     public function DataUser(string $panel, string $username): array
     {
+        if (!empty($this->unavailableReads[$username])) {
+            $this->unavailableReads[$username]--;
+            return ['status' => 'Unsuccessful', 'msg' => 'User not found'];
+        }
         return $this->users[$username] ?? ['status' => 'Unsuccessful', 'msg' => 'User not found'];
     }
 
@@ -80,7 +86,13 @@ final class FixtureManualSalePanel
         $this->users[$username] = ['status' => 'active', 'username' => $username, 'data_limit' => $data['data_limit'],
             'expire' => $data['expire'], 'used_traffic' => 0, 'subscription_url' => 'https://fixture.invalid/sub/' . $username,
             'panel_user_id' => (string) (100 + $this->calls), 'note' => $data['from_id'] . ' |  | ' . $data['type']];
+        if ($this->onHold) {
+            $this->users[$username]['status'] = 'on_hold';
+            $this->users[$username]['expire'] = null;
+            $this->users[$username]['on_hold_expire_duration'] = $data['expire'] - time();
+        }
         if ($this->uncertain) {
+            $this->unavailableReads[$username] = 1;
             throw new RuntimeException('fixture provider timeout after creating the account');
         }
         return ['status' => 'successful', 'username' => $username, 'subscription_url' => $this->users[$username]['subscription_url']];
@@ -139,7 +151,7 @@ $pdo->exec("INSERT INTO topicid VALUES ('otherreport',0)");
 $pdo->exec("CREATE TABLE textbot (id_text VARCHAR(32), text TEXT)");
 $pdo->exec("CREATE TABLE channels (link VARCHAR(32))");
 $pdo->exec("CREATE TABLE marzban_panel (id INT PRIMARY KEY, code_panel VARCHAR(20), name_panel VARCHAR(70), type VARCHAR(20),
-    limit_panel VARCHAR(20), position INT, status VARCHAR(16), shop_features TEXT,
+    limit_panel VARCHAR(20), position INT, status VARCHAR(16), shop_features TEXT, conecton VARCHAR(20),
     pricecustomvolume TEXT, pricecustomtime TEXT, custom_duration_pricing TEXT,
     mainvolume TEXT, maxvolume TEXT, maintime TEXT, maxtime TEXT, fx_pricing_config TEXT)");
 $pdo->exec("INSERT INTO marzban_panel (id,code_panel,name_panel,type,limit_panel,position,status,shop_features)
@@ -355,7 +367,6 @@ $reviewSale = str_repeat('b', 16);
 $saleDraft = ['id' => $reviewSale, 'username' => 'timeout-user', 'volume' => 3, 'days' => 15, 'price' => 100000, 'paid' => true, 'panel' => 'r1'];
 checkSale(ManualSaleProvisioning::submit($pdo, $ManagePanel, '10', $saleDraft)['state'] === 'review' && ManualSales::history($pdo, $reviewSale) === [],
     'Unverified issuance never posts a receipt');
-$pdo->prepare('UPDATE admin_manual_sale SET created_at=? WHERE id=?')->execute([$now - 61, $reviewSale]);
 $evidence = json_decode(ManualSales::find($pdo, $reviewSale)['evidence'], true);
 $ManagePanel->users['timeout-user']['expire'] += 86400;
 checkSale(ManualSaleProvisioning::verify($pdo, $ManagePanel, $reviewSale)['state'] === 'review', 'Recovery rejects incorrect terms');
@@ -477,4 +488,45 @@ $ManagePanel->uncertainRemoval = false;
 ManualSaleProvisioning::deleteSubscription($pdo, $id, $ManagePanel);
 checkSale(ManualSales::subscription($pdo, $id) === null && !isset($ManagePanel->users['mehdi'])
     && ManualSales::listing($pdo, 'all', 0, 'mehdi') === [] && $manual('unpaid') === 2500, 'Verified full deletion removes both the provider account and its manual financial effect');
+
+$pdo->exec("UPDATE marzban_panel SET conecton='onconecton' WHERE id=1");
+$ManagePanel->onHold = true;
+$ManagePanel->uncertain = false;
+$command('adminsale:new');
+$onHold = $draft()['id'];
+foreach (['first-connection', '4', '10', '5000'] as $value) {
+    $command($value, false);
+}
+$command('adminsale:status:' . $onHold . ':unpaid');
+$manualPhotos = [];
+$command('adminsale:finish:' . $onHold);
+$onHoldOrder = ManualSales::find($pdo, $onHold);
+$onHoldSub = ManualSales::subscription($pdo, $onHold);
+$caption = $manualPhotos[0]['caption'] ?? '';
+checkSale($onHoldOrder['state'] === 'delivered' && $onHoldSub['provider_id'] === $ManagePanel->users['first-connection']['panel_user_id']
+    && str_contains($caption, '10 روز از اولین اتصال') && str_contains($caption, $onHoldSub['link'])
+    && str_contains($caption, '<code>' . $onHoldSub['provider_id'] . '</code>')
+    && !str_contains($caption, $onHold), 'An on-hold Rebecca service is delivered immediately with its real numeric ID and QR');
+
+$ManagePanel->uncertain = true;
+$olderSale = str_repeat('e', 16);
+$olderDraft = ['id' => $olderSale, 'username' => 'older-pending', 'volume' => 4, 'days' => 10, 'price' => 5000, 'paid' => true, 'panel' => 'r1'];
+$pending = ManualSaleProvisioning::submit($pdo, $ManagePanel, '10', $olderDraft);
+checkSale($pending['state'] === 'review', 'An ambiguous creation remains pending while the account is invisible');
+$pdo->prepare('UPDATE admin_manual_sale SET evidence=? WHERE id=?')
+    ->execute([json_encode(['expires' => time() + 10 * 86400]), $olderSale]);
+$pdo->exec("UPDATE marzban_panel SET conecton='offconecton' WHERE id=1");
+$duration = $ManagePanel->users['older-pending']['on_hold_expire_duration'];
+$ManagePanel->users['older-pending']['on_hold_expire_duration'] += 86400;
+$manualPhotos = [];
+$command('adminsale:verify:' . $olderSale);
+$message = end($manualReplies)[1];
+checkSale($manualPhotos === [] && !str_contains($message, 'شناسهٔ پنل') && substr_count($message, $olderSale) === 1
+    && str_contains($message, 'مطابقت ندارد'), 'Unverified orders explain the mismatch and display their reference only as an order code');
+$ManagePanel->users['older-pending']['on_hold_expire_duration'] = $duration;
+$calls = $ManagePanel->calls;
+$command('adminsale:verify:' . $olderSale);
+$command('adminsale:verify:' . $olderSale);
+checkSale(ManualSales::find($pdo, $olderSale)['state'] === 'delivered' && count($manualPhotos) === 1 && $ManagePanel->calls === $calls
+    && count(ManualSales::history($pdo, $olderSale)) === 1, 'The same legacy pending order is recovered immediately with a single receipt and QR');
 echo "Manual management access, migration, issuance and QR, renewal, independent accounting, tables, navigation, recovery and both removal modes passed.\n";

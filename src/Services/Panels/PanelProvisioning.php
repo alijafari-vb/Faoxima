@@ -527,7 +527,8 @@ trait PanelProvisioning
             if (!$isRelocation && $rebeccaOnHoldEnabled && $expire != 0) {
                 $rebeccaOnHoldDuration = $expire - time();
             }
-            $createResponse = \Faoxima\Services\Panels\Drivers\Rebecca::rebeccaCreateUser($Get_Data_Panel['name_panel'], $usernameC, $data_limit, $expire, $rebeccaServiceValue, $note, $rebeccaIpLimit, $rebeccaOnHoldDuration);
+            $manual = !empty($Data_Config['manual_management']);
+            $createResponse = \Faoxima\Services\Panels\Drivers\Rebecca::rebeccaCreateUser($Get_Data_Panel['name_panel'], $usernameC, $data_limit, $expire, $rebeccaServiceValue, $note, $rebeccaIpLimit, $rebeccaOnHoldDuration, $manual);
             if ($createResponse['status'] === false) {
                 $Output['status'] = 'Unsuccessful';
                 $Output['msg'] = $createResponse['msg'];
@@ -535,7 +536,10 @@ trait PanelProvisioning
             } else {
                 $createdData = $createResponse['data'];
                 $subscriptionUrl = is_array($createdData) ? ($createdData['subscription_url'] ?? '') : '';
-                if (!preg_match('/^(https?:\/\/)?([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(:\d+)?((\/[^\s\/]+)+)?$/', $subscriptionUrl)) {
+                if ($manual) {
+                    $subscriptionUrl = is_array($createdData) ? \Faoxima\Services\Panels\Drivers\Rebecca::rebeccaSubscriptionUrl($createdData, (string) $Get_Data_Panel['url_panel']) : '';
+                    $Output['panel_user_id'] = \Faoxima\Services\Subscriptions\ServiceSearch::numericId($createdData['id'] ?? null);
+                } elseif (!preg_match('/^(https?:\/\/)?([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(:\d+)?((\/[^\s\/]+)+)?$/', $subscriptionUrl)) {
                     $subscriptionUrl = rtrim((string) ($Get_Data_Panel['url_panel'] ?? ''), '/') . "/" . ltrim($subscriptionUrl, "/");
                 }
                 $configs = method_exists(\Faoxima\Services\Panels\Drivers\Rebecca::class, 'rebeccaBuildDisplayLinks') && is_array($createdData)
