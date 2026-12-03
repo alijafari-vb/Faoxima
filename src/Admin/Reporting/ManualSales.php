@@ -18,7 +18,7 @@ final class ManualSales
     public const SORTS = ['recent', 'name', 'name_desc', 'debt', 'debt_asc', 'quota', 'quota_desc'];
     public const ORDER_SORTS = ['recent', 'name', 'name_desc', 'amount', 'amount_asc', 'status', 'status_desc'];
     public const FILTERS = ['all' => 'همهٔ سفارش‌ها', 'unpaid' => 'پرداخت‌نشده‌ها', 'paid' => 'پرداخت‌شده‌ها',
-        'renew' => 'تمدیدها', 'sale' => 'فروش‌ها', 'review' => 'نیازمند بررسی'];
+        'renew' => 'تمدیدها', 'sale' => 'فروش‌ها', 'debt' => 'بدهی قبلی', 'review' => 'نیازمند بررسی'];
     public const ORDER_STATES = ['provisioning' => 'در حال اجرا', 'review' => 'نیازمند بررسی', 'failed' => 'انجام نشد'];
 
     public static function install(PDO $pdo): void
@@ -165,6 +165,7 @@ final class ManualSales
             'paid' => " AND m.state='delivered' AND m.paid_at IS NOT NULL",
             'sale' => " AND m.order_kind='sale'",
             'renew' => " AND m.order_kind='renew'",
+            'debt' => " AND m.order_kind='debt'",
             'review' => " AND m.state IN ('provisioning','review')",
             default => '',
         };
@@ -258,7 +259,12 @@ final class ManualSales
 
     public static function kindIcon(array $order): string
     {
-        return $order['order_kind'] === 'renew' ? '🔄' : '🆕';
+        return match ($order['order_kind']) {'renew' => '🔄', 'debt' => '🧾', default => '🆕'};
+    }
+
+    public static function kindLabel(array $order): string
+    {
+        return match ($order['order_kind']) {'renew' => 'تمدید دستی', 'debt' => 'بدهی قبلی', default => 'فروش دستی'};
     }
 
     public static function remoteLink(array $data): ?string

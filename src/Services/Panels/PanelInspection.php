@@ -696,7 +696,7 @@ trait PanelInspection
                 );
             }
             $rebeccaStatus = strtolower((string) ($userData['status'] ?? 'active'));
-            if (!in_array($rebeccaStatus, ["active", "disabled", "expired", "limited", "on_hold"], true)) {
+            if (!in_array($rebeccaStatus, ["active", "disabled", "expired", "limited", "on_hold", "deleted"], true)) {
                 $rebeccaStatus = "active";
             }
             $subscriptionUrl = \Faoxima\Services\Panels\Drivers\Rebecca::rebeccaSubscriptionUrl($userData, (string) ($Get_Data_Panel['url_panel'] ?? ''));

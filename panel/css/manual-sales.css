@@ -1,12 +1,12 @@
 .ms-workspace .ms-detail { display: grid; gap: 16px; }
 .ms-detail .aw-card__head { margin-block-end: 0; }
 .ms-detail .aw-card__head, .ms-list-head { flex-wrap: wrap; }
-.ms-facts, .ms-cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
-.ms-facts div, .ms-cards > div { padding: 11px 13px; border: 1px solid var(--border-mid); border-radius: 9px; background: var(--surface-2); }
-.ms-facts dt, .ms-cards span { display: block; color: var(--text-muted); font-size: .79rem; }
-.ms-facts dd, .ms-cards strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.ms-cards strong { display: block; margin-block-start: 4px; font-size: 1.18rem; }
-.ms-cards > div:first-child { border-color: var(--accent-mid); background: var(--accent-soft); }
+.ms-facts { margin: 0; border: 1px solid var(--border-mid); border-radius: 12px; overflow: hidden; }
+.ms-facts > div { display: grid; grid-template-columns: minmax(0, 10.5rem) minmax(0, 1fr); align-items: baseline; gap: 8px 14px; padding: 9px 13px; }
+.ms-facts > div + div { border-block-start: 1px solid var(--border-mid); }
+.ms-facts dt { color: var(--text-muted); font-size: .84rem; }
+.ms-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ms-facts .ms-debt { background: var(--accent-soft); color: var(--accent-ink); }
 .ms-state { display: inline-block; padding: 3px 8px; border-radius: 7px; color: var(--text-muted); background: var(--surface-2); white-space: nowrap; }
 .ms-state[data-state="paid"] { color: var(--success); background: var(--success-soft); }
 .ms-state[data-state="due"] { color: var(--danger); background: var(--danger-soft); }
@@ -14,7 +14,7 @@
 .ms-pagination { display: flex; gap: 8px; }
 .ms-pagination:not(:empty) { margin-block-start: 12px; }
 .ms-delivery { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1fr) auto; }
-.ms-delivery p { margin-block: 6px 12px; }
+.ms-delivery .ms-facts { margin-block: 10px 14px; }
 .ms-delivery img { width: min(180px, 100%); height: auto; border-radius: 10px; }
 .ms-link { display: flex; gap: 8px; margin-block: 4px; }
 .ms-link .btn { flex: none; }
@@ -30,4 +30,7 @@
 .ms-workspace .ms-danger { border: 1px solid currentColor; }
 .ms-workspace .ms-danger:hover { background: color-mix(in srgb, var(--danger, #f07988) 22%, var(--surface-1)); }
 .ms-remove > .btn { justify-self: start; }
-@media (max-width: 600px) { .ms-delivery { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+    .ms-delivery { grid-template-columns: minmax(0, 1fr); }
+    .ms-facts > div { grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); padding-inline: 9px; }
+}

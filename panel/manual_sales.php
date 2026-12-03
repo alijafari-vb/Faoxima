@@ -19,9 +19,9 @@ $adminId = (string) $admin['id_admin'];
 header('Referrer-Policy: no-referrer');
 require_once dirname(__DIR__) . '/jdf.php';
 
-$tabs = ['subscriptions' => 'اشتراک‌های دستی', 'orders' => 'سفارش‌های دستی', 'sale' => 'فروش دستی', 'renew' => 'تمدید دستی'];
-$tabIcons = ['subscriptions' => '📦', 'orders' => '📋', 'sale' => '🆕', 'renew' => '🔄'];
-$filterIcons = ['paid' => '✅', 'unpaid' => '❌', 'renew' => '🔄', 'sale' => '🆕', 'review' => '🧰'];
+$tabs = ['subscriptions' => 'اشتراک‌های دستی', 'orders' => 'سفارش‌های دستی', 'sale' => 'فروش دستی', 'renew' => 'تمدید دستی', 'attach' => 'افزودن به فروش دستی'];
+$tabIcons = ['subscriptions' => '📦', 'orders' => '📋', 'sale' => '🆕', 'renew' => '🔄', 'attach' => '📥'];
+$filterIcons = ['paid' => '✅', 'unpaid' => '❌', 'renew' => '🔄', 'sale' => '🆕', 'debt' => '🧾', 'review' => '🧰'];
 $input = static fn (array $source, string $key): string => is_string($source[$key] ?? null) ? trim($source[$key]) : '';
 $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $number = static fn ($value): string => Pagination::fx_persian_num(number_format((int) $value));
@@ -122,17 +122,23 @@ try {
             $days = ManualSales::number($input($_POST, 'days'), 1, 3650);
             $price = ManualSales::number($input($_POST, 'price'), 0, ManualSales::MAX_PRICE);
             $paid = $input($_POST, 'paid');
-            if ($volume === null || $days === null || $price === null || !in_array($paid, ['yes', 'no'], true)) {
+            if ($tab === 'attach' && ($price === null || $price === 0)) {
+                throw new InvalidArgumentException('مبلغ بدهی را به تومان و بیشتر از صفر وارد کنید.');
+            }
+            if ($tab !== 'attach' && ($volume === null || $days === null || $price === null || !in_array($paid, ['yes', 'no'], true))) {
                 throw new InvalidArgumentException('حجم، مدت، مبلغ و وضعیت پرداخت را کامل کنید.');
             }
             $draft = ['id' => bin2hex(random_bytes(8)), 'volume' => $volume, 'days' => $days, 'price' => $price, 'paid' => $price === 0 || $paid === 'yes'];
-            if ($tab === 'renew') {
+            if (in_array($tab, ['renew', 'attach'], true)) {
                 $option = $sub === null ? ($lookups[$lookupKey]['options'][$input($_GET, 'target')] ?? null)
                     : ['key' => $sub['id'], 'username' => $sub['username'], 'panel' => $sub['panel_name']];
                 if (!$option) {
                     throw new InvalidArgumentException('اشتراک را دوباره از نتایج جست‌وجو انتخاب کنید.');
                 }
                 $draft += ['target' => $option['key'], 'username' => $option['username'], 'panel_name' => $option['panel']];
+                if ($tab === 'attach') {
+                    $draft['debt'] = true;
+                }
             } elseif ($tab === 'sale') {
                 $panels = array_column(ManualSaleProvisioning::panels($pdo), null, 'code_panel');
                 $panel = $panels[$input($_POST, 'panel')] ?? null;
@@ -152,19 +158,27 @@ try {
             $go(['tab' => $tab, 'preview' => $key]);
         }
         if ($action === 'submit' && $preview !== null) {
-            $placed = ManualSaleProvisioning::submit($pdo, $provider(), $adminId, $preview);
+            $debt = !empty($preview['debt']);
+            $placed = $debt ? ManualSaleProvisioning::registerDebt($pdo, $provider(), $adminId, $preview['id'], $preview['target'], $preview['price'])
+                : ManualSaleProvisioning::submit($pdo, $provider(), $adminId, $preview);
             unset($_SESSION['fx_manual_previews'][$previewKey]);
+            if ($debt) {
+                $_SESSION['fx_manual_notice'] = 'بدهی قبلی در دفتر دستی ثبت شد.';
+                $go(['order' => $placed['id']]);
+            }
             if ($placed['state'] === 'delivered') {
                 $_SESSION['fx_manual_notice'] = 'سفارش ثبت و تحویل شد.';
+                $go(['subscription' => $placed['subscription_id'], 'delivery' => '1', 'from_order' => $placed['id']]);
             }
-            $go(['order' => $placed['id'], 'delivery' => '1']);
+            $go(['order' => $placed['id']]);
         }
         if ($order !== null && $action === 'verify') {
             $verified = ManualSaleProvisioning::verify($pdo, $provider(), $order['id']);
             if ($verified['state'] === 'delivered') {
                 $_SESSION['fx_manual_notice'] = 'تحویل سفارش تأیید شد.';
+                $go(['subscription' => $verified['subscription_id'], 'delivery' => '1', 'from_order' => $verified['id']]);
             }
-            $go(['delivery' => '1'] + $orderHref);
+            $go($orderHref);
         }
         if ($order !== null && $action === 'delete_order' && $remove === 'order') {
             $revision = ManualSales::number($input($_POST, 'revision'), 0, 4294967295);
@@ -225,13 +239,14 @@ try {
             $rows = ManualSales::listing($pdo, $filter, $page, $term, $sub['id'] ?? '', $sort);
         } elseif ($tab === 'sale') {
             $panels = ManualSaleProvisioning::panels($pdo);
-        } elseif ($tab === 'renew') {
+        } elseif (in_array($tab, ['renew', 'attach'], true)) {
             if ($sub !== null) {
                 $selected = ['username' => $sub['username'], 'panel' => $sub['panel_name']];
             } elseif ($term !== '') {
                 $selected = $lookups[$lookupKey]['options'][$input($_GET, 'target')] ?? null;
                 if ($selected === null) {
-                    $candidates = ManualSaleProvisioning::renewalCandidates($pdo, $term, $page);
+                    $candidates = $tab === 'attach' ? ManualSaleProvisioning::debtCandidates($pdo, $term, $page)
+                        : ManualSaleProvisioning::renewalCandidates($pdo, $term, $page);
                     $options = [];
                     foreach (array_slice($candidates, 0, 8) as $candidate) {
                         $options[substr(hash('sha256', $candidate['key']), 0, 20)] = $candidate;
@@ -244,7 +259,7 @@ try {
             }
         }
     }
-    $showDelivery = $order !== null && $order['state'] === 'delivered' && $input($_GET, 'delivery') === '1';
+    $showDelivery = $order === null && $sub !== null && $tab === 'subscriptions' && $remove === '' && $input($_GET, 'delivery') === '1';
     $link = $order !== null && $order['state'] !== 'delivered' ? null : ($live['link'] ?? $sub['link'] ?? null);
     if ($showDelivery && $link !== null && !InfoCardRenderer::isQrDisabled()) {
         require_once dirname(__DIR__) . '/vendor/autoload.php';
@@ -263,11 +278,10 @@ $previous = match (true) {
     $remove === 'order' && $order !== null => $url($orderHref),
     in_array($remove, ['ledger', 'full'], true) && $sub !== null => $url(['remove' => 'choose'] + $subscriptionHref),
     $remove === 'choose' && $sub !== null => $url($subscriptionHref),
-    $order !== null && $showDelivery => $url($orderHref),
     $order !== null && $input($_GET, 'from') === 'sub' => $url(array_diff_key($orderHref, array_flip(['order', 'from']))),
     $order !== null => $url(['tab' => 'orders', 'status' => $filter, 'lookup' => $lookupKey, 'sort' => $sort, 'page' => $page]),
-    $tab === 'renew' && $sub !== null => $url($subscriptionHref),
-    $tab === 'renew' && $selected !== null => $url(['tab' => 'renew', 'lookup' => $lookupKey, 'page' => $page]),
+    in_array($tab, ['renew', 'attach'], true) && $sub !== null => $url($subscriptionHref),
+    in_array($tab, ['renew', 'attach'], true) && $selected !== null => $url(['tab' => $tab, 'lookup' => $lookupKey, 'page' => $page]),
     $sub !== null && ManualSales::validId($input($_GET, 'from_order')) => $url(['order' => $input($_GET, 'from_order')]),
     $sub !== null => $url(['tab' => 'subscriptions', 'lookup' => $lookupKey, 'sort' => $sort, 'page' => $page]),
     $tab !== 'subscriptions' || $args['sort'] !== 'recent' || $lookupKey !== '' || $debtOnly || $page > 0 => $url(['tab' => $tab === 'orders' && ($filter !== 'all' || $sort !== 'recent' || $lookupKey !== '') ? 'orders' : 'subscriptions']),
@@ -285,7 +299,7 @@ $formValue = static fn (string $key): string => $input($_POST, $key) !== '' ? $i
     : (string) ($editDraft[$key] ?? '');
 $csrf = Csrf::fx_csrf_field();
 $formatState = static fn (array $row): string => $row['state'] !== 'delivered' ? 'review' : ($row['paid_at'] === null ? 'due' : 'paid');
-$formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ? 'تمدید دستی' : 'فروش دستی';
+$formatKind = ManualSales::kindLabel(...);
 ?>
 <!doctype html>
 <html lang="fa" dir="rtl" data-theme="dark">
@@ -295,7 +309,7 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
     <title>فروش دستی مدیریت | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=1">
-    <link rel="stylesheet" href="css/manual-sales.css?v=1">
+    <link rel="stylesheet" href="css/manual-sales.css?v=2">
     <script src="js/theme.js?v=workspace1" defer></script>
     <script src="js/subscriptions.js?v=1" defer></script>
 </head>
@@ -320,10 +334,19 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
     <?php if ($ready && $preview !== null): ?>
         <form class="aw-card aw-form" method="post" action="<?= $escape($url(['tab' => $tab, 'preview' => $previewKey])) ?>">
             <?= $csrf ?><input type="hidden" name="_action" value="submit">
-            <h2>تأیید <?= isset($preview['target']) ? 'تمدید اشتراک' : 'صدور اشتراک' ?></h2>
-            <p><bdi><?= $escape($preview['username']) ?></bdi> · <?= $escape($preview['panel_name']) ?></p>
-            <p><?= $number($preview['volume']) ?> گیگ · <?= $number($preview['days']) ?> روز · <?= $number($preview['price']) ?> تومان · <?= $preview['paid'] ? '✅ پرداخت‌شده' : '❌ پرداخت‌نشده' ?></p>
-            <?php if (isset($preview['target'])): ?><p class="aw-note">دوره و حجم تازه جایگزین ماندهٔ قبلی می‌شوند. لینک اشتراک حفظ می‌شود.</p><?php endif; ?>
+            <h2><?= !empty($preview['debt']) ? 'تأیید ثبت بدهی قبلی' : (isset($preview['target']) ? 'تأیید تمدید اشتراک' : 'تأیید صدور اشتراک') ?></h2>
+            <dl class="ms-facts">
+                <div><dt>👤 نام اشتراک</dt><dd><bdi><?= $escape($preview['username']) ?></bdi></dd></div>
+                <div><dt>📍 موقعیت</dt><dd><?= $escape($preview['panel_name']) ?></dd></div>
+                <?php if (empty($preview['debt'])): ?>
+                    <div><dt>📊 حجم</dt><dd><?= $number($preview['volume']) ?> گیگابایت</dd></div>
+                    <div><dt>⏳ مدت</dt><dd><?= $number($preview['days']) ?> روز</dd></div>
+                <?php endif; ?>
+                <div><dt>💰 مبلغ</dt><dd><?= $number($preview['price']) ?> تومان</dd></div>
+                <div><dt>📌 وضعیت پرداخت</dt><dd><?= $preview['paid'] ? '✅ پرداخت‌شده' : '❌ پرداخت‌نشده' ?></dd></div>
+            </dl>
+            <?php if (!empty($preview['debt'])): ?><p class="aw-note">بدهی قبلی در دفتر دستی ثبت می‌شود. اعتبار و حجم اشتراک همان مقادیر فعلی خواهند بود.</p>
+            <?php elseif (isset($preview['target'])): ?><p class="aw-note">دوره و حجم تازه جایگزین ماندهٔ قبلی می‌شوند. لینک اشتراک حفظ می‌شود.</p><?php endif; ?>
             <footer><button class="btn btn-primary" type="submit">✅ تأیید و اجرا</button><a class="btn btn-outline" href="<?= $escape($previous) ?>">↩️ مرحلهٔ قبل</a></footer>
         </form>
     <?php elseif ($ready && $order !== null && $remove === 'order'): ?>
@@ -336,22 +359,27 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
         </form>
     <?php elseif ($ready && $order !== null): $review = ManualSaleProvisioning::reviewMessage($order); ?>
         <section class="aw-card ms-detail">
-            <div class="aw-card__head"><div><h2><?= ManualSales::kindIcon($order) . ' ' . $formatKind($order) ?> · <bdi><?= $escape($order['username']) ?></bdi></h2>
-                <p>کد سفارش <bdi><?= $escape($order['id']) ?></bdi> · <?= $escape($order['panel_name']) ?></p></div>
+            <div class="aw-card__head"><h2><?= ManualSales::kindIcon($order) . ' ' . $formatKind($order) ?></h2>
                 <span class="ms-state" data-state="<?= $formatState($order) ?>"><?= ManualSales::statusIcon($order) . ' ' . ManualSales::status($order) ?></span>
             </div>
             <dl class="ms-facts">
-                <div><dt>حجم و مدت</dt><dd><?= $number($order['gigabytes']) ?> گیگ · <?= $number($order['days']) ?> روز</dd></div>
-                <div><dt>مبلغ سفارش</dt><dd><?= $number($order['amount']) ?> تومان</dd></div>
-                <div><dt>مدیر ثبت‌کننده</dt><dd><bdi><?= $escape($order['admin_id']) ?></bdi></dd></div>
-                <div><dt>زمان ثبت</dt><dd><bdi><?= $escape($date($order['created_at'])) ?></bdi></dd></div>
-                <div><dt>تأیید تحویل</dt><dd><bdi><?= $escape($date($order['delivery_at'])) ?></bdi></dd></div>
-                <div><dt>دریافت ثبت‌شده</dt><dd><bdi><?= $escape($date($order['paid_at'])) ?></bdi></dd></div>
+                <div><dt>👤 نام اشتراک</dt><dd><bdi><?= $escape($order['username']) ?></bdi></dd></div>
+                <?php if (isset($sub['provider_id'])): ?><div><dt>🆔 شناسه اشتراک</dt><dd><bdi><?= $escape($sub['provider_id']) ?></bdi></dd></div><?php endif; ?>
+                <div><dt>📋 کد سفارش</dt><dd><bdi><?= $escape($order['id']) ?></bdi></dd></div>
+                <div><dt>📍 موقعیت</dt><dd><?= $escape($order['panel_name']) ?></dd></div>
+                <?php if ($order['order_kind'] !== 'debt'): ?>
+                    <div><dt>📊 حجم سفارش</dt><dd><?= $number($order['gigabytes']) ?> گیگابایت</dd></div>
+                    <div><dt>⏳ مدت سفارش</dt><dd><?= $number($order['days']) ?> روز<?= ManualSaleProvisioning::startsOnConnect($order) ? ' از اولین اتصال' : '' ?></dd></div>
+                <?php endif; ?>
+                <div><dt>💰 مبلغ سفارش</dt><dd><?= $number($order['amount']) ?> تومان</dd></div>
+                <div><dt>👤 مدیر ثبت‌کننده</dt><dd><bdi><?= $escape($order['admin_id']) ?></bdi></dd></div>
+                <div><dt>🗓 زمان ثبت</dt><dd><bdi><?= $escape($date($order['created_at'])) ?></bdi></dd></div>
+                <?php if ($order['order_kind'] !== 'debt'): ?><div><dt>📦 تأیید تحویل</dt><dd><bdi><?= $escape($date($order['delivery_at'])) ?></bdi></dd></div><?php endif; ?>
+                <div><dt>💵 دریافت ثبت‌شده</dt><dd><bdi><?= $escape($date($order['paid_at'])) ?></bdi></dd></div>
             </dl>
             <?php if ($review !== null): ?><p class="aw-note"><?= $escape($review) ?></p><?php endif; ?>
             <div class="aw-filter__actions">
                 <?php if ($sub !== null): ?><a class="btn btn-outline" href="<?= $escape($url(['subscription' => $sub['id'], 'from_order' => $order['id']])) ?>">📦 جزئیات اشتراک</a><?php endif; ?>
-                <?php if ($order['state'] === 'delivered' && $link !== null): ?><a class="btn btn-outline" href="<?= $escape($url(['delivery' => '1'] + $orderHref)) ?>#delivery">🔗 لینک و QR</a><?php endif; ?>
                 <?php if (in_array($order['state'], ['review', 'provisioning'], true)): ?>
                     <form method="post" action="<?= $escape($url($orderHref)) ?>"><?= $csrf ?><button class="btn btn-primary" name="_action" value="verify">🔍 بررسی نتیجه از پنل</button></form>
                 <?php else: ?>
@@ -359,18 +387,6 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
                 <?php endif; ?>
             </div>
         </section>
-        <?php if ($showDelivery && $link !== null): ?>
-            <section class="aw-card ms-delivery" id="delivery">
-                <div><h2>اطلاعات تحویل اشتراک</h2><p><bdi><?= $escape($order['username']) ?></bdi>
-                    <?php if (isset($sub['provider_id'])): ?> · شناسهٔ پنل <bdi><?= $escape($sub['provider_id']) ?></bdi><?php endif; ?>
-                    · <?= $number($order['gigabytes']) ?> گیگ · <?= $number($order['days']) ?> روز<?= ManualSaleProvisioning::startsOnConnect($order) ? ' از اولین اتصال' : '' ?></p>
-                    <label class="aw-field" for="subscription-url">لینک اتصال</label>
-                    <div class="ms-link"><input id="subscription-url" readonly value="<?= $escape($link) ?>" dir="ltr" spellcheck="false">
-                        <button class="btn btn-outline" type="button" data-copy-subscription>📋 <span>کپی</span></button></div>
-                    <p class="aw-note" role="status" data-copy-notice></p></div>
-                <?php if ($qr !== null): ?><img width="180" height="180" src="<?= $escape($qr) ?>" alt="QR لینک اتصال اشتراک"><?php endif; ?>
-            </section>
-        <?php endif; ?>
         <?php if ($order['state'] === 'delivered'): ?>
             <div class="aw-report-grid">
                 <form class="aw-card aw-form" method="post" action="<?= $escape($url($orderHref)) ?>">
@@ -429,11 +445,11 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
             <?php endif; ?>
             <a class="btn btn-outline" href="<?= $escape($previous) ?>">↩️ بازگشت</a>
         </section>
-    <?php elseif ($ready && ($tab === 'sale' || ($tab === 'renew' && $selected !== null))): ?>
+    <?php elseif ($ready && ($tab === 'sale' || (in_array($tab, ['renew', 'attach'], true) && $selected !== null))): ?>
         <form class="aw-card aw-form" method="post" action="<?= $escape($url($args)) ?>">
             <?= $csrf ?><input type="hidden" name="_action" value="prepare">
-            <h2><?= $tab === 'sale' ? 'صدور اشتراک دستی' : 'تمدید اشتراک' ?></h2>
-            <?php if ($tab === 'renew'): ?><p><bdi><?= $escape($selected['username']) ?></bdi> · <?= $escape($selected['panel']) ?></p><?php endif; ?>
+            <h2><?= match ($tab) {'sale' => 'صدور اشتراک دستی', 'attach' => 'ثبت بدهی قبلی اشتراک', default => 'تمدید اشتراک'} ?></h2>
+            <?php if ($selected !== null): ?><p>👤 <bdi><?= $escape($selected['username']) ?></bdi></p><p>📍 <?= $escape($selected['panel']) ?></p><?php endif; ?>
             <div class="aw-field-grid">
                 <?php if ($tab === 'sale'): ?>
                     <label class="aw-field">نام اشتراک<input name="username" value="<?= $escape($formValue('username')) ?>" dir="ltr" minlength="3" maxlength="32" placeholder="mehdi" required></label>
@@ -441,10 +457,14 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
                         <?php foreach ($panels as $panel): ?><option value="<?= $escape($panel['code_panel']) ?>"<?= $formValue('panel') === $panel['code_panel'] ? ' selected' : '' ?>><?= $escape($panel['name_panel']) ?></option><?php endforeach; ?>
                     </select></label>
                 <?php endif; ?>
-                <label class="aw-field">حجم (گیگابایت)<input name="volume" inputmode="numeric" value="<?= $escape($formValue('volume')) ?>" required></label>
-                <label class="aw-field">اعتبار (روز)<input name="days" inputmode="numeric" value="<?= $escape($formValue('days')) ?>" required></label>
-                <label class="aw-field">مبلغ نهایی (تومان)<input name="price" inputmode="numeric" value="<?= $escape($formValue('price')) ?>" required></label>
-                <label class="aw-field">وضعیت پرداخت<select name="paid" required><option value="no">❌ پرداخت‌نشده</option><option value="yes"<?= in_array($formValue('paid'), ['yes', '1'], true) ? ' selected' : '' ?>>✅ پرداخت‌شده</option></select></label>
+                <?php if ($tab !== 'attach'): ?>
+                    <label class="aw-field">حجم (گیگابایت)<input name="volume" inputmode="numeric" value="<?= $escape($formValue('volume')) ?>" required></label>
+                    <label class="aw-field">اعتبار (روز)<input name="days" inputmode="numeric" value="<?= $escape($formValue('days')) ?>" required></label>
+                <?php endif; ?>
+                <label class="aw-field"><?= $tab === 'attach' ? 'مبلغ بدهی قبلی (تومان)' : 'مبلغ نهایی (تومان)' ?><input name="price" inputmode="numeric" value="<?= $escape($formValue('price')) ?>" required></label>
+                <?php if ($tab !== 'attach'): ?>
+                    <label class="aw-field">وضعیت پرداخت<select name="paid" required><option value="no">❌ پرداخت‌نشده</option><option value="yes"<?= in_array($formValue('paid'), ['yes', '1'], true) ? ' selected' : '' ?>>✅ پرداخت‌شده</option></select></label>
+                <?php endif; ?>
             </div>
             <?php if ($tab === 'sale' && $panels === []): ?><p class="aw-note">موقعیت فعال سازگار برای صدور در دسترس نیست.</p><?php endif; ?>
             <footer><button class="btn btn-primary" type="submit"<?= $tab === 'sale' && $panels === [] ? ' disabled' : '' ?>>🔍 بازبینی سفارش</button></footer>
@@ -462,23 +482,44 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
                 : (isset($snap['pending_duration']) ? $number(ceil($snap['pending_duration'] / 86400)) . ' روز از اولین اتصال' : ($snap === [] ? 'نامشخص' : 'نامحدود'));
             ?>
             <section class="aw-card ms-detail">
-                <div class="aw-card__head"><div><h2><bdi><?= $escape($sub['username']) ?></bdi></h2><p><?= $escape($sub['panel_name']) ?></p></div>
-                    <div class="aw-filter__actions"><a class="btn btn-primary" href="<?= $escape($url(['tab' => 'renew'] + $subscriptionHref)) ?>">🔄 تمدید اشتراک</a>
-                    <a class="btn ms-danger" href="<?= $escape($url(['remove' => 'choose'] + $subscriptionHref)) ?>">🗑 حذف اشتراک</a></div></div>
-                <div class="ms-cards">
-                    <div><span>ماندهٔ بدهی</span><strong><?= $number($sub['debt']) ?> <small>تومان</small></strong></div>
-                    <div><span>جمع سفارش‌ها</span><strong><?= $number($sub['booked']) ?> <small>تومان</small></strong></div>
-                    <div><span>وصول ثبت‌شده</span><strong><?= $number($sub['collected']) ?> <small>تومان</small></strong></div>
+                <div class="aw-card__head"><h2>📦 جزئیات اشتراک</h2>
+                    <div class="aw-filter__actions">
+                        <a class="btn btn-primary" href="<?= $escape($url(['tab' => 'renew'] + $subscriptionHref)) ?>">🔄 تمدید اشتراک</a>
+                        <?php if ($link !== null): ?><a class="btn btn-outline" href="<?= $escape($url(['delivery' => '1'] + $subscriptionHref)) ?>#delivery">🔗 لینک و QR</a><?php endif; ?>
+                        <a class="btn ms-danger" href="<?= $escape($url(['remove' => 'choose'] + $subscriptionHref)) ?>">🗑 حذف اشتراک</a>
+                    </div>
                 </div>
-                <dl class="ms-facts"><div><dt>حجم کل</dt><dd><?= $total ?></dd></div><div><dt>حجم باقیمانده</dt><dd><?= $remaining ?></dd></div><div><dt>اعتبار باقیمانده</dt><dd><?= $days ?></dd></div>
-                    <div><dt>شناسهٔ پنل</dt><dd><bdi><?= $escape($sub['provider_id'] ?? '—') ?></bdi></dd></div>
-                    <div><dt>آخرین خواندن وضعیت</dt><dd><bdi><?= $escape($date($snap['observed_at'] ?? 0)) ?></bdi></dd></div></dl>
-                <?php if ($live === null): ?><p class="aw-note">وضعیت زنده در دسترس نیست.</p><?php endif; ?>
-                <?php if ($link !== null): ?><div><label class="aw-field" for="subscription-url">لینک اشتراک</label>
-                    <div class="ms-link"><input id="subscription-url" dir="ltr" readonly value="<?= $escape($link) ?>">
-                        <button class="btn btn-outline" type="button" data-copy-subscription>📋 <span>کپی</span></button></div>
-                    <p class="aw-note" role="status" data-copy-notice></p></div><?php endif; ?>
+                <dl class="ms-facts">
+                    <div><dt>👤 نام اشتراک</dt><dd><bdi><?= $escape($sub['username']) ?></bdi></dd></div>
+                    <?php if ($sub['provider_id'] !== null): ?><div><dt>🆔 شناسه اشتراک</dt><dd><bdi><?= $escape($sub['provider_id']) ?></bdi></dd></div><?php endif; ?>
+                    <div><dt>📍 موقعیت</dt><dd><?= $escape($sub['panel_name']) ?></dd></div>
+                    <div><dt>📊 حجم کل</dt><dd><?= $total ?></dd></div>
+                    <div><dt>📉 حجم باقی‌مانده</dt><dd><?= $remaining ?></dd></div>
+                    <div><dt>⏳ اعتبار باقی‌مانده</dt><dd><?= $days ?></dd></div>
+                    <div><dt>🧾 جمع سفارش‌ها</dt><dd><?= $number($sub['booked']) ?> تومان</dd></div>
+                    <div><dt>💵 مبلغ وصول‌شده</dt><dd><?= $number($sub['collected']) ?> تومان</dd></div>
+                    <div class="ms-debt"><dt>💳 مانده بدهی</dt><dd><strong><?= $number($sub['debt']) ?> تومان</strong></dd></div>
+                </dl>
+                <?php if ($live === null): ?><p class="aw-note">ℹ️ اطلاعات از آخرین بررسی پنل</p><?php endif; ?>
             </section>
+            <?php if ($showDelivery && $link !== null): ?>
+                <section class="aw-card ms-delivery" id="delivery">
+                    <div><h2>🔗 اطلاعات تحویل اشتراک</h2>
+                        <dl class="ms-facts">
+                            <div><dt>👤 نام اشتراک</dt><dd><bdi><?= $escape($sub['username']) ?></bdi></dd></div>
+                            <?php if ($sub['provider_id'] !== null): ?><div><dt>🆔 شناسه اشتراک</dt><dd><bdi><?= $escape($sub['provider_id']) ?></bdi></dd></div><?php endif; ?>
+                            <div><dt>📊 حجم کل</dt><dd><?= $total ?></dd></div>
+                            <div><dt>📉 حجم باقی‌مانده</dt><dd><?= $remaining ?></dd></div>
+                            <div><dt>⏳ اعتبار باقی‌مانده</dt><dd><?= $days ?></dd></div>
+                        </dl>
+                        <label class="aw-field" for="subscription-url">🔗 لینک اشتراک</label>
+                        <div class="ms-link"><input id="subscription-url" dir="ltr" readonly value="<?= $escape($link) ?>">
+                            <button class="btn btn-outline" type="button" data-copy-subscription>📋 <span>کپی</span></button></div>
+                        <p class="aw-note" role="status" data-copy-notice></p>
+                    </div>
+                    <?php if ($qr !== null): ?><img width="180" height="180" src="<?= $escape($qr) ?>" alt="QR لینک اتصال اشتراک"><?php endif; ?>
+                </section>
+            <?php endif; ?>
         <?php else: ?>
             <form class="aw-card aw-filter" method="post" action="<?= $escape($url(['tab' => $tab, 'sort' => $sort, 'status' => $filter] + ($debtOnly ? ['debt' => '1'] : []))) ?>">
                 <?= $csrf ?><input type="hidden" name="_action" value="lookup">
@@ -489,10 +530,10 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
         <?php endif; ?>
         <section class="aw-card">
             <div class="aw-card__head ms-list-head">
-                <div><h2><?= $sub !== null ? 'سفارش‌های این اشتراک' : ($tab === 'renew' ? 'انتخاب اشتراک برای تمدید' : $tabs[$tab]) ?></h2>
+                <div><h2><?= $sub !== null ? 'سفارش‌های این اشتراک' : (match ($tab) {'renew' => 'انتخاب اشتراک برای تمدید', 'attach' => 'انتخاب اشتراک برای ثبت بدهی', default => $tabs[$tab]}) ?></h2>
                     <?php if ($tab === 'subscriptions' && $sub === null): ?><p>روز و حجم از آخرین بررسی پنل</p><?php endif; ?>
                 </div>
-                <?php if ($sub === null && $tab !== 'renew'): ?>
+                <?php if ($sub === null && !in_array($tab, ['renew', 'attach'], true)): ?>
                     <nav class="aw-tabs ms-filters" aria-label="فیلتر فهرست">
                         <?php if ($tab === 'orders'): foreach ($filterIcons as $key => $emoji): ?>
                             <a href="<?= $escape($url(['status' => $filter === $key ? 'all' : $key] + $args)) ?>"<?= $filter === $key ? ' aria-current="page"' : '' ?>><?= $emoji ?> <?= ManualSales::FILTERS[$key] ?></a>
@@ -500,17 +541,17 @@ $formatKind = static fn (array $row): string => $row['order_kind'] === 'renew' ?
                     </nav>
                 <?php endif; ?>
             </div>
-            <?php if ($rows === []): ?><p class="aw-note"><?= $tab === 'renew' && $term === '' ? 'اشتراک مورد نظر را با فرم بالا پیدا کنید.' : 'در این صفحه موردی پیدا نشد.' ?></p>
+            <?php if ($rows === []): ?><p class="aw-note"><?= in_array($tab, ['renew', 'attach'], true) && $term === '' ? 'اشتراک مورد نظر را با فرم بالا پیدا کنید.' : 'در این صفحه موردی پیدا نشد.' ?></p>
             <?php else: ?>
                 <div class="aw-table-wrap"><table class="aw-table ms-table"><thead><tr>
-                    <?php if ($tab === 'renew'): ?><th>👤 نام اشتراک</th><th>📍 موقعیت</th><th>🔄 عملیات</th>
+                    <?php if (in_array($tab, ['renew', 'attach'], true)): ?><th>👤 نام اشتراک</th><th>📍 موقعیت</th><th>⚙️ عملیات</th>
                     <?php elseif ($tab === 'orders' || $sub !== null): echo $sortHeading('👤 نام اشتراک', 'name', 'name_desc'),
                         $sortHeading('💰 مبلغ (تومان)', 'amount', 'amount_asc'), $sortHeading('📌 وضعیت', 'status', 'status_desc');
                     else: echo $sortHeading('👤 نام اشتراک', 'name', 'name_desc'), $sortHeading('⏳ روز / حجم مانده', 'quota', 'quota_desc'), $sortHeading('💰 بدهی (تومان)', 'debt', 'debt_asc'); endif; ?>
                 </tr></thead><tbody>
                 <?php foreach (array_slice($rows, 0, 8) as $row): ?>
-                    <?php if ($tab === 'renew'): ?><tr><td><bdi><?= $escape($row['username']) ?></bdi></td><td><?= $escape($row['panel']) ?></td>
-                        <td><a class="btn btn-outline" href="<?= $escape($url(['target' => substr(hash('sha256', $row['key']), 0, 20)] + $args)) ?>">🔄 انتخاب</a></td></tr>
+                    <?php if (in_array($tab, ['renew', 'attach'], true)): ?><tr><td><bdi><?= $escape($row['username']) ?></bdi></td><td><?= $escape($row['panel']) ?></td>
+                        <td><a class="btn btn-outline" href="<?= $escape($url(['target' => substr(hash('sha256', $row['key']), 0, 20)] + $args)) ?>"><?= $tab === 'attach' ? '📥 انتخاب' : '🔄 انتخاب' ?></a></td></tr>
                     <?php elseif ($tab === 'orders' || $sub !== null): ?>
                         <tr><td><a href="<?= $escape($url(['order' => $row['id'], 'from' => $sub !== null ? 'sub' : '', 'page' => $page] + $args)) ?>">
                             <span role="img" title="<?= $formatKind($row) ?>" aria-label="<?= $formatKind($row) ?>"><?= ManualSales::kindIcon($row) ?></span> <bdi><?= $escape($row['username']) ?></bdi></a></td>

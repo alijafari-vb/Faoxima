@@ -43,7 +43,7 @@ final class ProviderState
             $msg = $data['msg'] ?? '';
             $msg = is_scalar($msg) ? (string) $msg : (string) json_encode($msg, JSON_UNESCAPED_UNICODE);
             if (\Faoxima\Services\Fulfillment\Delivery::userMissingMessage($msg)) {
-                return ['ok' => true, 'exists' => false, 'error' => $msg];
+                return ['ok' => true, 'exists' => false, 'error' => $msg, 'http_code' => (int) ($data['http_code'] ?? 0)];
             }
             return ['ok' => false, 'error' => $msg !== '' ? $msg : 'panel_unsuccessful'];
         }

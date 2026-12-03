@@ -290,7 +290,8 @@ trait PanelLifecycle
             if ($removeResponse['status'] === false) {
                 $Output = array(
                     'status' => 'Unsuccessful',
-                    'msg' => $removeResponse['msg']
+                    'msg' => $removeResponse['msg'],
+                    'http_code' => $removeResponse['http_code'] ?? null
                 );
             } else {
                 $Output = array(

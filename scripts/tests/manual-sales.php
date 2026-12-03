@@ -64,6 +64,8 @@ final class FixtureManualSalePanel
     public int $resets = 0;
     public int $removals = 0;
     public bool $uncertainRemoval = false;
+    public bool $softRemoval = false;
+    public bool $routeMissing = false;
     public bool $uncertainRenewal = false;
     public bool $uncertain = false;
     public bool $onHold = false;
@@ -72,11 +74,14 @@ final class FixtureManualSalePanel
 
     public function DataUser(string $panel, string $username): array
     {
+        if ($this->routeMissing) {
+            return ['status' => 'Unsuccessful', 'msg' => '404', 'http_code' => 404];
+        }
         if (!empty($this->unavailableReads[$username])) {
             $this->unavailableReads[$username]--;
             return ['status' => 'Unsuccessful', 'msg' => 'User not found'];
         }
-        return $this->users[$username] ?? ['status' => 'Unsuccessful', 'msg' => 'User not found'];
+        return $this->users[$username] ?? ['status' => 'Unsuccessful', 'msg' => 'User not found', 'http_code' => 404];
     }
 
     public function createUser(string $panel, string $code, string $username, array $data, bool $rename): array
@@ -124,7 +129,11 @@ final class FixtureManualSalePanel
     {
         $this->removals++;
         if ($this->uncertainRemoval) {
-            return ['status' => 'Unsuccessful'];
+            return ['status' => 'successful'];
+        }
+        if ($this->softRemoval) {
+            $this->users[$username]['status'] = 'deleted';
+            return ['status' => 'successful'];
         }
         unset($this->users[$username]);
         return ['status' => 'successful'];
@@ -299,7 +308,8 @@ $command('adminsale:finish:' . $id);
 $photo = $manualPhotos[0] ?? [];
 $link = 'https://fixture.invalid/sub/mehdi';
 checkSale(count($manualPhotos) === 1 && ($photo['owner'] ?? null) === '10' && str_contains($photo['caption'] ?? '', $link)
-    && str_contains($photo['caption'] ?? '', '<code>101</code>') && str_contains($photo['caption'] ?? '', '30 گیگ · 20 روز')
+    && str_contains($photo['caption'] ?? '', 'شناسه اشتراک <code>101</code>') && str_contains($photo['caption'] ?? '', '30 گیگابایت')
+    && str_contains($photo['caption'] ?? '', '20 روز') && str_contains($photo['caption'] ?? '', "\n\u{200F}🔗")
     && !str_contains($photo['caption'] ?? '', '200,000') && getimagesizefromstring($photo['image'])[2] === IMAGETYPE_PNG && !is_file($photo['path']),
     'A shareable photo has the right link, subscriber and terms but no financial details, and duplicate clicks do not resend it');
 checkSale(ManualSales::find($pdo, $id)['state'] === 'delivered' && (int) ManualSales::subscription($pdo, $id)['debt'] === 200000
@@ -507,6 +517,30 @@ checkSale($onHoldOrder['state'] === 'delivered' && $onHoldSub['provider_id'] ===
     && str_contains($caption, '10 روز از اولین اتصال') && str_contains($caption, $onHoldSub['link'])
     && str_contains($caption, '<code>' . $onHoldSub['provider_id'] . '</code>')
     && !str_contains($caption, $onHold), 'An on-hold Rebecca service is delivered immediately with its real numeric ID and QR');
+$command('adminsale:view:' . $onHold);
+checkSale(!in_array('🔗 ارسال لینک و QR', array_column(array_merge(...end($manualReplies)[2]['inline_keyboard']), 'text'), true),
+    'Sharing is absent from the order details');
+$command('adminsale:sub:' . $onHold);
+checkSale(in_array('adminsale:subshare:' . $onHold, array_column(array_merge(...end($manualReplies)[2]['inline_keyboard']), 'callback_data'), true),
+    'The subscription screen contains the separate sharing action');
+$manualPhotos = [];
+$command('adminsale:subshare:' . $onHold);
+checkSale(count($manualPhotos) === 1 && str_contains($manualPhotos[0]['caption'], 'لینک اتصال')
+    && !str_contains($manualPhotos[0]['caption'], 'بدهی') && !str_contains($manualPhotos[0]['caption'], $onHold),
+    'The shareable receipt contains the QR without ledger details');
+$ManagePanel->routeMissing = true;
+try {
+    ManualSaleProvisioning::deleteSubscription($pdo, $onHold, $ManagePanel);
+    throw new RuntimeException('An unrelated HTTP 404 confirmed deletion');
+} catch (InvalidArgumentException $expected) {
+    checkSale(ManualSales::subscription($pdo, $onHold) !== null, 'A generic 404 cannot delete the ledger');
+}
+$ManagePanel->routeMissing = false;
+$ManagePanel->softRemoval = true;
+ManualSaleProvisioning::deleteSubscription($pdo, $onHold, $ManagePanel);
+checkSale($ManagePanel->users['first-connection']['status'] === 'deleted' && ManualSales::subscription($pdo, $onHold) === null,
+    'Rebecca soft deletion of the correctly identified account is accepted');
+$ManagePanel->softRemoval = false;
 
 $ManagePanel->uncertain = true;
 $olderSale = str_repeat('e', 16);
@@ -521,7 +555,7 @@ $ManagePanel->users['older-pending']['on_hold_expire_duration'] += 86400;
 $manualPhotos = [];
 $command('adminsale:verify:' . $olderSale);
 $message = end($manualReplies)[1];
-checkSale($manualPhotos === [] && !str_contains($message, 'شناسهٔ پنل') && substr_count($message, $olderSale) === 1
+checkSale($manualPhotos === [] && !str_contains($message, 'شناسه اشتراک') && substr_count($message, $olderSale) === 1
     && str_contains($message, 'مطابقت ندارد'), 'Unverified orders explain the mismatch and display their reference only as an order code');
 $ManagePanel->users['older-pending']['on_hold_expire_duration'] = $duration;
 $calls = $ManagePanel->calls;
@@ -529,4 +563,43 @@ $command('adminsale:verify:' . $olderSale);
 $command('adminsale:verify:' . $olderSale);
 checkSale(ManualSales::find($pdo, $olderSale)['state'] === 'delivered' && count($manualPhotos) === 1 && $ManagePanel->calls === $calls
     && count(ManualSales::history($pdo, $olderSale)) === 1, 'The same legacy pending order is recovered immediately with a single receipt and QR');
+
+$oldInvoice = 'Old-Debt-Order';
+$oldUrl = 'https://provider.fixture.invalid/sub/old-debt';
+$oldData = ['username' => 'old-debt', 'panel_user_id' => '555', 'subscription_url' => $oldUrl];
+$invoiceInsert->execute([$oldInvoice, '20', 'old-debt', 'Rebecca Fixture', $now, 'Previous plan', 10000, 50, 30, 'active', 'user', json_encode($oldData)]);
+$ManagePanel->users['old-debt'] = $oldData + ['status' => 'active', 'data_limit' => 50 * RX_PF_GIB, 'used_traffic' => 15, 'expire' => time() + 86400];
+foreach (['old-debt', '۵۵۵', $oldUrl] as $term) {
+    checkSale((ManualSaleProvisioning::debtCandidates($pdo, $term)[0]['key'] ?? null) === 'invoice:' . $oldInvoice,
+        'An ordinary subscription is selectable by name, numeric ID or link: ' . $term);
+}
+$oldBefore = $findInvoice($oldInvoice);
+$oldRemote = $ManagePanel->users['old-debt'];
+$command('adminsale:lookup:debt_attach');
+$command('۵۵۵', false);
+$debtOrder = $draft()['id'];
+$command('adminsale:pick:' . $debtOrder . ':0');
+$command('۳۰۰٬۰۰۰', false);
+checkSale($draft()['stage'] === 'debt_preview' && ManualSales::find($pdo, $debtOrder) === null, 'Debt requires an explicit confirmation');
+$command('adminsale:debtadd:' . $debtOrder);
+$order = ManualSales::find($pdo, $debtOrder);
+$subscription = ManualSales::subscription($pdo, $order['subscription_id']);
+checkSale($order['order_kind'] === 'debt' && (int) $subscription['debt'] === 300000 && $order['paid_at'] === null
+    && $subscription['source_invoice'] === $oldInvoice && $oldBefore === $findInvoice($oldInvoice)
+    && $oldRemote === $ManagePanel->users['old-debt'] && !ManualSaleProvisioning::mayRemoveService($pdo, $subscription),
+    'Opening debt adopts an ordinary account with no external mutation');
+checkSale(ManualSaleProvisioning::registerDebt($pdo, $ManagePanel, '10', $debtOrder, 'invoice:' . $oldInvoice, 300000)['id'] === $debtOrder,
+    'Retrying the same confirmation cannot post the balance twice');
+try {
+    ManualSaleProvisioning::registerDebt($pdo, $ManagePanel, '10', str_repeat('f', 16), 'invoice:' . $oldInvoice, 300000);
+    throw new RuntimeException('The opening balance was registered twice');
+} catch (InvalidArgumentException $expected) {
+    checkSale((int) ManualSales::subscription($pdo, $subscription['id'])['debt'] === 300000, 'A second opening balance is rejected');
+}
+$ManagePanel->uncertain = false;
+$manualRenewal = 'ab0123456789abcd';
+checkSale(ManualSaleProvisioning::submit($pdo, $ManagePanel, '10', ['id' => $manualRenewal, 'target' => $subscription['id'],
+    'volume' => 10, 'days' => 30, 'price' => 120000, 'paid' => false])['state'] === 'delivered'
+    && (int) ManualSales::subscription($pdo, $subscription['id'])['debt'] === 420000
+    && $findInvoice($oldInvoice) === $oldBefore, 'A later real renewal stacks its debt on the same subscription without touching the old invoice');
 echo "Manual management access, migration, issuance and QR, renewal, independent accounting, tables, navigation, recovery and both removal modes passed.\n";

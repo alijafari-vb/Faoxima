@@ -63,6 +63,11 @@ final class ManualSaleProvisioning
         $scope = ServiceSearch::ADMIN_STATUS . " AND NOT EXISTS (SELECT 1 FROM admin_manual_subscription x WHERE x.source_invoice=BINARY invoice.id_invoice)";
         $exact = ltrim(ServiceSearch::asciiDigits($term), '#');
         [$condition, $params] = ServiceSearch::condition($pdo, $term, $scope, []);
+        $number = ServiceSearch::numericId($term);
+        if ($number !== null) {
+            $condition = "($condition) OR BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(user_info),user_info,NULL),'$.panel_user_id'))=:manual_panel_id";
+            $params[':manual_panel_id'] = $number;
+        }
         $offset = $page === 0 ? 0 : max(0, min(9999, $page) * 8 - ManualSales::subscriptionCount($pdo, $term));
         $limit = 9 - count($candidates);
         $query = $pdo->prepare("SELECT id_invoice, username, Service_location FROM invoice
@@ -73,6 +78,118 @@ final class ManualSaleProvisioning
             $candidates[] = ['key' => 'invoice:' . $row['id_invoice'], 'id' => $row['id_invoice'], 'username' => $row['username'], 'panel' => $row['Service_location']];
         }
         return $candidates;
+    }
+
+    public static function debtCandidates(PDO $pdo, string $term, int $page = 0): array
+    {
+        $candidates = self::renewalCandidates($pdo, $term, $page);
+        if ($candidates !== [] || $page !== 0) {
+            return $candidates;
+        }
+        foreach (ServiceSearch::adminRebeccaMatches($pdo, $term) as $match) {
+            $panel = self::panel($pdo, $match['panel'], true);
+            $name = $match['account']['username'] ?? '';
+            $id = ServiceSearch::numericId($match['account']['id'] ?? null);
+            if ($panel !== null && $id !== null && is_string($name) && $name !== '' && mb_strlen($name) <= 40) {
+                $candidates[] = ['key' => 'rebecca:' . $panel['code_panel'] . ':' . $id . ':' . $name,
+                    'id' => $id, 'username' => $name, 'panel' => $panel['name_panel']];
+                if (count($candidates) === 8) {
+                    break;
+                }
+            }
+        }
+        return $candidates;
+    }
+
+    public static function registerDebt(PDO $pdo, object $provider, string $admin, string $id, string $target, int $amount): array
+    {
+        if (!ManualSales::validId($id) || $amount < 1 || $amount > ManualSales::MAX_PRICE) {
+            throw new InvalidArgumentException('مبلغ بدهی را به‌صورت عدد صحیح و بیشتر از صفر وارد کنید.');
+        }
+        $expectedId = null;
+        if (str_starts_with($target, 'rebecca:')) {
+            [, $code, $expectedId, $name] = array_pad(explode(':', $target, 4), 4, '');
+            $panel = self::panel($pdo, $code);
+            if (($panel['type'] ?? '') !== 'rebecca' || ServiceSearch::numericId($expectedId) === null || $name === '') {
+                throw new InvalidArgumentException('اشتراک ربکا را دوباره از نتایج جست‌وجو انتخاب کنید.');
+            }
+            $invoice = null;
+            $sub = null;
+        } else {
+            [$sub, $invoice, $panel, $name] = self::resolve($pdo, $target, false);
+        }
+        $lock = PanelLimits::panel_limit_lock_acquire($panel['name_panel']);
+        if ($lock === null) {
+            throw new InvalidArgumentException('موقعیت در حال پردازش است. دوباره تأیید کنید.');
+        }
+        $serviceLock = bin2hex(random_bytes(16));
+        $serviceKey = null;
+        $locked = false;
+        try {
+            if ($existing = ManualSales::find($pdo, $id, includeDeleted: true)) {
+                if ($existing['admin_id'] !== $admin || $existing['state'] !== 'delivered' || $existing['order_kind'] !== 'debt') {
+                    throw new InvalidArgumentException('این ثبت بدهی قابل اجرا نیست.');
+                }
+                return $existing;
+            }
+            $source = $pdo->prepare('SELECT * FROM invoice WHERE Service_location=? AND BINARY username=? AND '
+                . ServiceSearch::ADMIN_STATUS . ' LIMIT 2');
+            $source->execute([$panel['name_panel'], $name]);
+            $matches = $source->fetchAll(PDO::FETCH_ASSOC);
+            if (count($matches) > 1 || ($invoice !== null && ($matches[0]['id_invoice'] ?? null) !== $invoice['id_invoice'])) {
+                throw new InvalidArgumentException('حساب اشتراک در ربات یکتا و قابل تطبیق نیست.');
+            }
+            $invoice = $matches[0] ?? null;
+            $attached = $pdo->prepare('SELECT id FROM admin_manual_subscription
+                WHERE (panel_code=? AND BINARY username=?) OR source_invoice=? LIMIT 2');
+            $attached->execute([$panel['code_panel'], $name, $invoice['id_invoice'] ?? null]);
+            $attachedIds = $attached->fetchAll(PDO::FETCH_COLUMN);
+            if (count($attachedIds) > 1 || ($sub !== null && ($attachedIds[0] ?? null) !== $sub['id'])) {
+                throw new InvalidArgumentException('پروندهٔ اشتراک در دفتر دستی یکتا نیست.');
+            }
+            $idInLedger = $attachedIds[0] ?? $id;
+            $serviceKey = ReservationStore::serviceKey($invoice['id_invoice'] ?? $idInLedger, '', '');
+            $locked = ReservationStore::lockAcquire($pdo, $serviceKey, $serviceLock);
+            if (!$locked) {
+                throw new InvalidArgumentException('اشتراک مشغول است. دوباره تأیید کنید.');
+            }
+            $sub = ManualSales::subscription($pdo, $idInLedger);
+            if ($attachedIds !== [] && $sub === null) {
+                throw new InvalidArgumentException('پرونده تغییر کرده است. اشتراک را دوباره جست‌وجو کنید.');
+            }
+            $check = $pdo->prepare("SELECT 1 FROM admin_manual_sale WHERE subscription_id=? AND order_kind='debt' AND state='delivered' LIMIT 1");
+            $check->execute([$idInLedger]);
+            if ($check->fetchColumn() !== false) {
+                throw new InvalidArgumentException('بدهی قبلی این اشتراک ثبت شده است. می‌توانید مبلغ همان سند را از سفارش‌های اشتراک اصلاح کنید.');
+            }
+            $live = self::inspect($provider, $panel, $name, withRebeccaId: true);
+            if (empty($live['exists']) || $live['status'] === 'deleted'
+                || ($expectedId !== null && $expectedId !== ManualSales::providerId($live['raw']))
+                || (($sub !== null || $invoice !== null) && !self::sameAccount($sub, $invoice, $panel, $live))
+                || self::identity($live['raw']) === null) {
+                throw new InvalidArgumentException('هویت فعلی اشتراک از پنل تأیید نشد. اشتراک را دوباره بررسی کنید.');
+            }
+            return Store::tx($pdo, static function () use ($pdo, $admin, $id, $amount, $name, $panel, $live, $invoice, $sub, $idInLedger): array {
+                $now = time();
+                if ($sub === null) {
+                    self::insertSubscription($pdo, $idInLedger, $panel, $name, $invoice['id_invoice'] ?? null, $now);
+                }
+                self::updateSubscription($pdo, $idInLedger, $panel['code_panel'], $panel['name_panel'], $name, $live, []);
+                $evidence = self::snapshot($live);
+                unset($evidence['link']);
+                $pdo->prepare("INSERT INTO admin_manual_sale (id,subscription_id,admin_id,panel_code,panel_name,username,
+                    gigabytes,days,amount,order_kind,paid_requested,ip_limit,state,created_at,delivery_at,evidence)
+                    VALUES (?,?,?,?,?,?,0,0,?,'debt',0,0,'delivered',?,?,?)")
+                    ->execute([$id, $idInLedger, $admin, $panel['code_panel'], $panel['name_panel'], $name, $amount, $now, $now,
+                        Claims::json(['verified' => $evidence])]);
+                return ManualSales::find($pdo, $id);
+            });
+        } finally {
+            if ($locked) {
+                ReservationStore::lockRelease($pdo, $serviceKey, $serviceLock);
+            }
+            PanelLimits::panel_limit_lock_release($lock);
+        }
     }
 
     private static function resolve(PDO $pdo, string $target, bool $renewing = true): array
@@ -247,7 +364,7 @@ final class ManualSaleProvisioning
             $stats = PanelLimits::panel_limit_stats($panel);
             if (isset($stats['limit'])) {
                 $manual = $pdo->prepare("SELECT COUNT(*) FROM admin_manual_subscription x JOIN admin_manual_sale m ON m.id=x.id
-                    WHERE x.panel_code=? AND x.source_invoice IS NULL AND x.created_at>=? AND m.state<>'failed'");
+                    WHERE x.panel_code=? AND x.source_invoice IS NULL AND x.created_at>=? AND m.order_kind='sale' AND m.state<>'failed'");
                 $manual->execute([$panel['code_panel'], $stats['reset_at']]);
                 if ($stats['used'] + (int) $manual->fetchColumn() >= $stats['limit']) {
                     throw new InvalidArgumentException('ظرفیت صدور این موقعیت تکمیل است.');
@@ -418,12 +535,7 @@ final class ManualSaleProvisioning
         $knownId = $evidence['provider_id'] ?? null;
         if ($rebecca && $actualId === null) {
             try {
-                foreach (Rebecca::rebeccaListUsers($panel['name_panel'], usernames: [$order['username']]) as $candidate) {
-                    if (($candidate['username'] ?? null) === $order['username']) {
-                        $actualId = ServiceSearch::numericId($candidate['id'] ?? null);
-                        break;
-                    }
-                }
+                $actualId = self::rebeccaAccountId($panel, $order['username']);
             } catch (Throwable $error) {
                 error_log('[manual management] Sale ID lookup ' . $id . ' ' . $error::class);
                 return self::saleReview($pdo, $order, $evidence, 'read_failed');
@@ -506,7 +618,10 @@ final class ManualSaleProvisioning
     {
         $invoice = $subscription['source_invoice'];
         if ($invoice === null) {
-            return true;
+            $check = $pdo->prepare("SELECT 1 FROM admin_manual_sale WHERE id=? AND subscription_id=?
+                AND order_kind='sale' AND delivery_at IS NOT NULL");
+            $check->execute([$subscription['id'], $subscription['id']]);
+            return $check->fetchColumn() !== false;
         }
         $check = $pdo->prepare('SELECT 1 FROM invoice WHERE id_invoice=? AND bottype=?');
         $check->execute([$invoice, ManualSales::INVOICE_TYPE]);
@@ -544,7 +659,7 @@ final class ManualSaleProvisioning
     private static function removeService(PDO $pdo, object $provider, array $sub): void
     {
         if (!self::mayRemoveService($pdo, $sub)) {
-            throw new InvalidArgumentException('سرویس از فروش عادی ربات آمده و در این بخش فقط از دفتر دستی حذف می‌شود.');
+            throw new InvalidArgumentException('برای اشتراک‌های افزوده‌شده، حذف از دفتر دستی در دسترس است.');
         }
         [, $invoice, $panel, $name] = self::resolve($pdo, $sub['id'], false);
         if ($invoice !== null && SubscriptionInvoice::hasOpenTransfer($pdo, $invoice['id_invoice'])) {
@@ -556,8 +671,8 @@ final class ManualSaleProvisioning
         if ($check->fetchColumn() !== false) {
             throw new InvalidArgumentException('یک اشتراک دیگر ربات به همین سرویس متصل است.');
         }
-        $before = self::inspect($provider, $panel, $name);
-        if (!empty($before['ok']) && empty($before['exists'])) {
+        $before = self::inspect($provider, $panel, $name, withRebeccaId: true);
+        if (self::removalConfirmed($before, $sub, $invoice, $panel)) {
             return;
         }
         if (($sub['identity_hash'] === null && $sub['provider_id'] === null && $sub['link_hash'] === null
@@ -565,15 +680,41 @@ final class ManualSaleProvisioning
             || !self::sameAccount($sub, $invoice, $panel, $before)) {
             throw new InvalidArgumentException('هویت سرویس روی پنل برای حذف تأیید نشد.');
         }
+        $result = null;
         try {
-            $provider->RemoveUser($panel['name_panel'], $name);
+            $result = $provider->RemoveUser($panel['name_panel'], $name);
         } catch (Throwable $error) {
             error_log('[manual management] Service removal outcome pending ' . $sub['id'] . ' ' . $error::class);
         }
         $after = self::inspect($provider, $panel, $name);
-        if (empty($after['ok']) || !empty($after['exists'])) {
-            throw new InvalidArgumentException('حذف سرویس هنوز از پنل تأیید نشده است. پرونده برای بررسی باقی است.');
+        if (self::removalConfirmed($after, $sub, $invoice, $panel)) {
+            return;
         }
+        if (in_array((int) ($result['http_code'] ?? 0), [401, 403], true)) {
+            throw new InvalidArgumentException('پنل به کلید API این موقعیت اجازهٔ حذف اشتراک نمی‌دهد. پرونده در دفتر دستی باقی است.');
+        }
+        if (($result['status'] ?? '') === 'successful') {
+            usleep(250000);
+            if (self::removalConfirmed(self::inspect($provider, $panel, $name), $sub, $invoice, $panel)) {
+                return;
+            }
+        }
+        throw new InvalidArgumentException('حذف اشتراک از پنل تأیید نشد. پرونده در دفتر دستی باقی است.');
+    }
+
+    private static function removalConfirmed(array $live, array $sub, ?array $invoice, array $panel): bool
+    {
+        if (empty($live['ok'])) {
+            return false;
+        }
+        if ($panel['type'] !== 'rebecca') {
+            return empty($live['exists']);
+        }
+        if (!empty($live['exists'])) {
+            return $live['status'] === 'deleted' && self::sameAccount($sub, $invoice, $panel, $live);
+        }
+        return ($live['http_code'] ?? 0) === 404
+            && preg_match('/\Auser (?:not found|does not exist)[.!]?\z/iD', trim((string) ($live['error'] ?? ''))) === 1;
     }
 
     private static function verifyRenewal(PDO $pdo, object $provider, array $order, array $panel, array $evidence): array
@@ -606,13 +747,27 @@ final class ManualSaleProvisioning
         }
     }
 
-    private static function inspect(object $provider, array $panel, string $username): array
+    private static function inspect(object $provider, array $panel, string $username, bool $withRebeccaId = false): array
     {
         $live = ProviderState::panelSnapshot($provider, $panel['name_panel'], $username, $panel['type']);
         if (!empty($live['exists']) && $live['username'] !== $username) {
             return ['ok' => false];
         }
+        if ($withRebeccaId && !empty($live['exists']) && $live['status'] !== 'deleted'
+            && $panel['type'] === 'rebecca' && ManualSales::providerId($live['raw']) === null) {
+            $live['raw']['panel_user_id'] = self::rebeccaAccountId($panel, $username);
+        }
         return $live;
+    }
+
+    private static function rebeccaAccountId(array $panel, string $username): ?string
+    {
+        foreach (Rebecca::rebeccaListUsers($panel['name_panel'], usernames: [$username]) as $candidate) {
+            if (($candidate['username'] ?? null) === $username) {
+                return ServiceSearch::numericId($candidate['id'] ?? null);
+            }
+        }
+        return null;
     }
 
     private static function rebeccaStartsOnConnect(array $panel): bool
@@ -622,7 +777,7 @@ final class ManualSaleProvisioning
 
     private static function createdMatches(array $live, array $order, array $evidence, array $panel): bool
     {
-        if ($live['data_limit'] !== (int) $order['gigabytes'] * RX_PF_GIB) {
+        if ($live['status'] === 'deleted' || $live['data_limit'] !== (int) $order['gigabytes'] * RX_PF_GIB) {
             return false;
         }
         $duration = (int) $order['days'] * 86400;
