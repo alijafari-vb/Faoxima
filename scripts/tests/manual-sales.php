@@ -2,15 +2,19 @@
 
 declare(strict_types=1);
 
+use Faoxima\Admin\Keyboard\AdminBackButton;
 use Faoxima\Admin\Keyboard\AdminDashboardMenu;
+use Faoxima\Admin\Keyboard\SettingsMenus;
 use Faoxima\Admin\Reporting\ManualSaleProvisioning;
 use Faoxima\Admin\Reporting\ManualSales;
 use Faoxima\Admin\Reporting\PanelReport;
 use Faoxima\Admin\Reporting\Statistics;
 use Faoxima\Admin\Security\TelegramAccess;
+use Faoxima\Admin\Telegram\DashboardSummary;
 use Faoxima\Admin\Telegram\Handlers\ManualSaleConversation;
 use Faoxima\Admin\Telegram\Runtime\Dispatcher;
 use Faoxima\Services\Panels\PanelRenewal;
+use Faoxima\Telegram\Navigation\NavParents;
 use Faoxima\Telegram\Runtime\Webhook;
 use Faoxima\Telegram\Support\Transport;
 
@@ -44,6 +48,11 @@ function telegram($method, $args): array
 function Editmessagetext($owner, $messageId, $message, $keyboard, ...$args): array
 {
     return sendmessage($owner, $message, $keyboard);
+}
+
+function deletemessage($chat, $message): array
+{
+    return ['ok' => true];
 }
 
 function sendphoto($owner, CURLFile $photo, string $caption, ?array &$delivery = null): array
@@ -145,13 +154,14 @@ $pdo = new PDO(getenv('FAOXIMA_TEST_DSN') ?: throw new RuntimeException('Use a d
     getenv('FAOXIMA_TEST_DB_USER') ?: 'root', getenv('FAOXIMA_TEST_DB_PASSWORD') ?: '',
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]);
 $pdo->exec("CREATE TABLE user (id VARCHAR(32) PRIMARY KEY, Balance BIGINT, step VARCHAR(50), Processing_value TEXT,
+    nav_state VARCHAR(64) DEFAULT 'home',
     username VARCHAR(32) DEFAULT 'fixture', register BIGINT DEFAULT 1, codeInvitation VARCHAR(16) DEFAULT 'fixture',
     agent VARCHAR(5) DEFAULT 'f', User_Status VARCHAR(16) DEFAULT 'Active', verify INT DEFAULT 1,
     last_message_time BIGINT DEFAULT 0, message_count INT DEFAULT 0)");
 $pdo->exec("INSERT INTO user (id, Balance, step, Processing_value) VALUES ('10',0,'home','0'),('11',0,'home','0'),('20',25000,'home','0')");
 $pdo->exec("CREATE TABLE setting (redis_enabled VARCHAR(10), keyboardmain TEXT, Channel_Report VARCHAR(32),
     inlinebtnmain VARCHAR(16), roll_Status VARCHAR(16), Bot_Status VARCHAR(16))");
-$pdo->exec("INSERT INTO setting VALUES ('off','','','oninline','rolleoff','botstatuson')");
+$pdo->exec("INSERT INTO setting VALUES ('off','','-100123','oninline','rolleoff','botstatuson')");
 $pdo->exec("CREATE TABLE shopSetting (Namevalue VARCHAR(32), value VARCHAR(32))");
 $pdo->exec("CREATE TABLE admin (id_admin VARCHAR(32), rule VARCHAR(20))");
 $pdo->exec("INSERT INTO admin VALUES ('10','administrator'),('11','support')");
@@ -239,10 +249,74 @@ $webhookClick = static function (string $callback, string $sender = '10'): array
     return $manualReplies[0] ?? [];
 };
 $textbotlang = json_decode(file_get_contents(dirname(__DIR__, 2) . '/text.json'), true)['fa'];
-$setting = ['inlinebtnmain' => 'oninline'];
+$setting = ['inlinebtnmain' => 'oninline', 'Channel_Report' => '-100123'];
 $keyboardadmin = AdminDashboardMenu::build('administrator', $textbotlang, ['__rxplain__' => 1], null);
-$buttons = array_merge(...json_decode($keyboardadmin, true)['inline_keyboard']);
-$menuCallback = array_column($buttons, 'callback_data', 'text')['🧾 فروش دستی مدیریت'];
+[$setting_panel, $adminPanelsMenu, $adminChannelMenu, $adminUsersMenu] = SettingsMenus::build($textbotlang, ['__rxplain__' => 1], ['__rxplain__' => 1]);
+$keyboardRows = static fn ($value) => is_array($value) ? $value['inline_keyboard'] : json_decode($value, true)['inline_keyboard'];
+$mainRows = $keyboardRows($keyboardadmin);
+$menuCallback = $mainRows[0][0]['callback_data'];
+checkSale(array_map(static fn ($row) => array_column($row, 'callback_data'), $mainRows) === [
+    ['adminsale:menu'], ['admin_usershub', 'subadmin'], ['admin_panels'], ['admin_status', 'adm_settings_hub'], ['backuser'],
+] && $mainRows[0][0]['style'] === 'success' && $mainRows[4][0]['style'] === 'primary', 'The dashboard matches the requested layout and preserves the fixed colors');
+$settingsReply = $webhookClick('adm_settings_hub');
+$settingsRows = $keyboardRows($settingsReply[2]);
+checkSale(array_column(array_merge(...$settingsRows), 'callback_data') === [
+    'admin_readiness', 'admin_finance', 'admin_shop', 'admin_help', 'admin_support', 'admin_channelhub', 'admin_settings', 'adm_hub_main',
+] && end($settingsRows)[0]['style'] === 'primary', 'All seven settings sections are grouped behind the live settings callback');
+foreach (['finance', 'shop', 'help', 'support', 'channelhub', 'settings'] as $state) {
+    checkSale(NavParents::rxNavParent($state) === 'settings_hub', 'The parent of a settings subpage is the settings hub');
+}
+$rootReply = $webhookClick('adm_hub_main');
+checkSale(str_contains($rootReply[1] ?? '', 'خلاصه عملکرد ربات') && str_contains($rootReply[1], 'این هفته')
+    && !str_contains($rootReply[1], 'مینی‌اپ'), 'Returning to management shows the compact overview through the webhook');
+$entryReply = $webhookClick('admin');
+checkSale(str_contains($entryReply[1] ?? '', 'خلاصه عملکرد ربات') && count($manualReplies) === 1,
+    'Entering admin opens a single dashboard without the promotional and mini-app messages');
+$channelsReply = $webhookClick('admin_channelhub');
+$channelRows = $keyboardRows($channelsReply[2]);
+checkSale(str_contains($channelsReply[1], 'تنظیمات کانال') && end($channelRows)[0]['callback_data'] === 'adm_settings_hub'
+    && end($channelRows)[0]['style'] === 'primary', 'Channel settings return directly to the new settings hub');
+$technicalReply = $webhookClick('admin_settings');
+checkSale(str_contains($technicalReply[1], 'تنظیمات فنی') && str_contains($webhookClick('backmenu')[1] ?? '', 'تنظیمات ربات'),
+    'The existing generic back callback also resolves the immediate settings parent');
+$statsReply = $webhookClick('admin_status');
+$statsRows = $keyboardRows($statsReply[2]);
+checkSale(str_contains($statsReply[1], 'خلاصه عملکرد ربات') && end($statsRows)[0]['callback_data'] === 'adm_hub_main',
+    'Statistics retains the historical report menu and links back to the dashboard');
+$legacyReturn = AdminBackButton::ensure(['inline_keyboard' => [[['text' => '🏠 بازگشت به منوی مدیریت', 'callback_data' => 'adm_hub_main']]]]);
+checkSale(count($legacyReturn['inline_keyboard']) === 2 && $legacyReturn['inline_keyboard'][1][0]['callback_data'] === 'backmenu'
+    && AdminBackButton::isBack(['text' => '↩️ مرحلهٔ قبل']) && !AdminBackButton::isBack(['text' => 'بازگشت وجه']),
+    'Management home shortcuts retain a separate previous-step button and payment actions are preserved');
+
+$fixtureNow = new DateTimeImmutable('2026-12-08 13:15:00 Asia/Tehran');
+$periods = DashboardSummary::periods($fixtureNow);
+checkSale(array_map(static fn ($time) => $time->format('Y-m-d H:i T'), $periods) === [
+    'day' => '2026-12-08 00:00 +0330', 'week' => '2026-12-05 00:00 +0330', 'month' => '2026-11-22 00:00 +0330',
+], 'Calendar boundaries use Tehran time, Saturday and the Jalali month');
+Statistics::rx_stats_ensure_sales_history($pdo);
+$pdo->beginTransaction();
+$pdo->prepare("UPDATE user SET register=? WHERE id='20'")->execute([$periods['week']->getTimestamp()]);
+$pdo->prepare('UPDATE invoice SET time_sell=? WHERE id_invoice=?')->execute([$periods['month']->getTimestamp(), $regular]);
+$pdo->prepare('UPDATE admin_manual_sale_payment SET occurred_at=? WHERE sale_id=?')->execute([$periods['day']->getTimestamp(), $legacy]);
+$paymentFixture = $pdo->prepare('INSERT INTO Payment_report VALUES (?,?,?,?,?,?)');
+$paymentFixture->execute(['20', 'paid', 'fixture gateway', (string) $periods['week']->getTimestamp(), null, '12345']);
+$paymentFixture->execute(['20', 'paid', 'add balance by admin', (string) $periods['week']->getTimestamp(), null, '99999']);
+$paymentFixture->execute(['20', 'waiting', 'fixture gateway', (string) $periods['day']->getTimestamp(), null, '11999']);
+$pdo->prepare("INSERT INTO service_other (id_user,type,price,status,time) VALUES ('20','extend_user','50000','paid',?)")
+    ->execute([(string) $periods['day']->getTimestamp()]);
+$pdo->prepare("INSERT INTO cancel_service (id_invoice,id_user,status,refund_amount,resolved_at) VALUES (?,'20','accept',1000,?)")
+    ->execute([$regular, (string) $fixtureNow->getTimestamp()]);
+$dashboardReport = PanelReport::dashboardSummary($pdo, array_map(static fn ($time) => $time->getTimestamp(), $periods), $fixtureNow->getTimestamp() + 1);
+checkSale((int) $dashboardReport['day']['users'] === 0 && (int) $dashboardReport['week']['users'] === 1
+    && (int) $dashboardReport['month']['purchases'] === 1 && (int) $dashboardReport['week']['purchases'] === 0
+    && (int) $dashboardReport['day']['renewals'] === 1 && (int) $dashboardReport['day']['net_sales'] === 49000
+    && (int) $dashboardReport['month']['net_sales'] === 59000 && (int) $dashboardReport['week']['payments'] === 12345
+    && (int) $dashboardReport['day']['manual_collected'] === 12000 && (int) $dashboardReport['day']['payments'] === 0,
+    'Overview reconciles the distinct reporting periods and keeps receipts separate from sales, adjustments and manual collections');
+$pdo->rollBack();
+checkSale(!str_contains(DashboardSummary::message($pdo, 'support', true, $fixtureNow), 'فروش خالص')
+    && !str_contains(DashboardSummary::message($pdo, 'administrator', false, $fixtureNow), 'فروش خالص'),
+    'Financial dashboard values are restricted to administrators in private chat');
 $pdo->exec("UPDATE user SET step='getprice' WHERE id='10'");
 foreach ([$menuCallback, 'ms:menu'] as $callback) {
     $reply = $webhookClick($callback);

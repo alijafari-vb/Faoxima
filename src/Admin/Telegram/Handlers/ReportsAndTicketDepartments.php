@@ -227,7 +227,8 @@ final class ReportsAndTicketDepartments
             Editmessagetext($from_id, $message_id, $statisticsall, $keyboard_stat, 'HTML');
             break;
         case 7:
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, sprintf($textbotlang['Admin']['getstats'], date('Y/m/d')), $backadmin, 'HTML');
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, sprintf($textbotlang['Admin']['getstats'], date('Y/m/d')),
+                ['inline_keyboard' => [[\Faoxima\Admin\Keyboard\AdminBackButton::button()]]], 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step("get_time_start", $from_id);
             break;
         case 8:
@@ -237,7 +238,8 @@ final class ReportsAndTicketDepartments
                 return;
             }
             \Faoxima\Telegram\Conversation\ConversationData::savedata("clear", "start_time", $text);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "تاریخ پایان را ارسال کنید بطور مثال :  \n<code>2025/09/08</code>", $backadmin, 'HTML');
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "تاریخ پایان را ارسال کنید.\n<code>2025/09/08</code>",
+                ['inline_keyboard' => [[\Faoxima\Admin\Keyboard\AdminBackButton::button()]]], 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step("get_time_end", $from_id);
             break;
         case 9:

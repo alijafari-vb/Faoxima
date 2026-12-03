@@ -163,9 +163,7 @@ final class CoefficientsAndWalletDefaults
         case 9:
             \Faoxima\Telegram\Navigation\Steps::step('admin_nav_finance', $from_id);
             $Bot_Status = \Faoxima\Admin\Keyboard\AdminBuildersHelpers::buildPaymentGatewayKeyboard($textbotlang);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 از لیست زیر میتوانید درگاه ها را مدیریت کنید.
-
-⚠️ تیم فاکسیما هیچ تضمینی برای درگاه ها نخواهد داشت و استفاده  و تمامی مسئولیت ها به عهده شما می باشد", $Bot_Status, 'HTML');
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, '💳 <b>تنظیمات مالی</b>', $Bot_Status, 'HTML');
             break;
         case 10:
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 مقدار درصدی که می خواهید حساب کاربر بعد از تمدید به عنوان هدیه شارژ شود را ارسال کنید.
@@ -344,9 +342,7 @@ final class CoefficientsAndWalletDefaults
                 \Faoxima\Core\Database\Db::update("PaySetting", "ValuePay", $valuenew, "NamePay", "statusatlaspay");
             }
             $Bot_Status = \Faoxima\Admin\Keyboard\AdminBuildersHelpers::buildPaymentGatewayKeyboard($textbotlang);
-            Editmessagetext($from_id, $message_id, "📌 از لیست زیر میتوانید درگاه ها را مدیریت کنید.
-
-⚠️ تیم فاکسیما هیچ تضمینی برای درگاه ها نخواهد داشت و استفاده  و تمامی مسئولیت ها به عهده شما می باشد", $Bot_Status);
+            Editmessagetext($from_id, $message_id, '💳 <b>تنظیمات مالی</b>', $Bot_Status, 'HTML');
             break;
         }
 

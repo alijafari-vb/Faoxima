@@ -308,7 +308,9 @@ final class SettingsAndReports
 $paycount
 ";
         if ($datain == "stat_all_bot") {
-            Editmessagetext($from_id, $message_id, $statisticsall, $keyboard_stat, 'HTML');
+            $backKeyboard = ($GLOBALS['adminrulecheck']['rule'] ?? '') === 'administrator'
+                ? \Faoxima\Admin\Keyboard\GatewayMenus::reports('adm_stats_home') : $keyboard_stat;
+            Editmessagetext($from_id, $message_id, $statisticsall, $backKeyboard, 'HTML');
         } else {
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $statisticsall, $keyboard_stat, 'HTML');
         }

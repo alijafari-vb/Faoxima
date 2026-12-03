@@ -68,7 +68,7 @@ final class GatewayMenus
             : $keyboard, $keyboards);
     }
 
-    public static function reports(): string|false
+    public static function reports(string $parent = 'adm_hub_main'): string|false
     {
         return json_encode([
                     'inline_keyboard' => [
@@ -89,7 +89,7 @@ final class GatewayMenus
                             ['text' => "🗓 مشاهده آمار در تاریخ مشخص", 'callback_data' => 'view_stat_time'],
                         ],
                         [
-                            ['text' => "❌ بستن", 'callback_data' => 'close_stat'],
+                            AdminBackButton::button($parent),
                         ]
                     ]
                 ]);

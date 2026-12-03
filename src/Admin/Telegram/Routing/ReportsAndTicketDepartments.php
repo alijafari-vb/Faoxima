@@ -65,7 +65,8 @@ final class ReportsAndTicketDepartments
             adminExecution: $adminExecution ?? null,
             backadmin: $backadmin ?? null,
             from_id: $from_id ?? null,
-            keyboard_stat: $keyboard_stat ?? null,
+            keyboard_stat: ($GLOBALS['adminrulecheck']['rule'] ?? '') === 'administrator'
+                ? \Faoxima\Admin\Keyboard\GatewayMenus::reports('adm_stats_home') : ($keyboard_stat ?? null),
             keyboardadmin: $keyboardadmin ?? null,
             message_id: $message_id ?? null,
             pdo: $pdo ?? null,

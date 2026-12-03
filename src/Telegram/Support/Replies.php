@@ -81,6 +81,9 @@ final class Replies
     public static function nm_adminInstantReply($chatId, $text, $keyboard = null, $parseMode = 'HTML')
     {
         global $message_id, $callback_query_id;
+        if ($keyboard === null && \Faoxima\Admin\Keyboard\AdminBackButton::inScope($chatId)) {
+            $keyboard = ['inline_keyboard' => [[\Faoxima\Admin\Keyboard\AdminBackButton::button()]]];
+        }
 
         $alreadyHandled = !empty($message_id)
                           && isset($GLOBALS['rx_admin_instant_deleted'])

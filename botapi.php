@@ -1284,6 +1284,10 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
         return $keyboard;
     }
 
+    $fxAdminNavigation = \Faoxima\Admin\Keyboard\AdminBackButton::inScope($rxChatId);
+    if ($fxAdminNavigation) {
+        $kb = \Faoxima\Admin\Keyboard\AdminBackButton::ensure($kb);
+    }
 
 
 
@@ -1749,6 +1753,14 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
                 $rxColorDefaults = false;
                 $rxColorKey = rx_button_color_key($btn, $rxColorDefaults);
                 unset($btn['_rxkeep'], $btn['_rxap'], $btn['_rxck'], $btn['_rxsk'], $btn['_rxcolor'], $btn['_rxcron']);
+                if ($fxAdminNavigation && \Faoxima\Admin\Keyboard\AdminBackButton::isBack($btn)) {
+                    $btn['style'] = 'primary';
+                    continue;
+                }
+                if ($fxAdminNavigation && ($btn['callback_data'] ?? '') === 'adminsale:menu' && ($btn['text'] ?? '') === '🧾 فروش دستی') {
+                    $btn['style'] = 'success';
+                    continue;
+                }
                 if ($rxAp) { unset($btn['style']); continue; }
                 if ($rxPlainAdmin && !$rxKeep && !$rxIsUserKb) { unset($btn['style']); continue; }
                 $rxItemStyle = $rxColorKey !== null ? ($_rx_kb_list_styles['items'][$rxColorKey] ?? null) : null;

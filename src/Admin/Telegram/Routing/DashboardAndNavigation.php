@@ -3,7 +3,7 @@
 namespace Faoxima\Admin\Telegram\Routing;
 
 /**
- * Handler stage. Inherited by value: $CartManage, $NowPaymentsManage, $Startelegram, $abangateway, $adminChannelMenu, $adminExecution, $adminPanelsMenu, $adminUsersMenu, $admin_ids, $adminrulecheck, $atlaspay, $backadmin, $blupal, $change_product, $cubepay, $datain, $domainhostsEscaped, $from_id, $iranpaykeyboard, $keyboard_Category_manage, $keyboard_shop_manage, $keyboard_stat, $keyboardadmin, $keyboardhelpadmin, $keyboardzarinpal, $message_id, $miniAppInstructionText, $nowpayment_setting_keyboard, $resolvedName, $rialit, $rx_back_origin, $rx_pem_entry_step, $setting, $setting_panel, $shopkeyboard, $text, $text_panel_admin_login_template, $textadmin, $textbot, $textbotlang, $tonpay, $trnado, $tronnowpayments, $variza, $version.
+ * Handler stage. Inherited by value: $CartManage, $NowPaymentsManage, $Startelegram, $abangateway, $adminChannelMenu, $adminExecution, $adminPanelsMenu, $adminUsersMenu, $admin_ids, $adminrulecheck, $atlaspay, $backadmin, $blupal, $change_product, $cubepay, $datain, $from_id, $iranpaykeyboard, $keyboard_Category_manage, $keyboard_shop_manage, $keyboard_stat, $keyboardadmin, $keyboardhelpadmin, $keyboardzarinpal, $message_id, $nowpayment_setting_keyboard, $resolvedName, $rialit, $rx_back_origin, $rx_pem_entry_step, $setting, $setting_panel, $shopkeyboard, $text, $textadmin, $textbot, $textbotlang, $tonpay, $trnado, $tronnowpayments, $variza.
  * Inherited or exported by reference: $adminAction, $adminRouteMatched, $channelkeyboard, $rawProcessing, $user.
  * Returns true to continue the request pipeline, anything else stops it.
  */
@@ -29,7 +29,6 @@ final class DashboardAndNavigation
         &$channelkeyboard,
         $cubepay,
         $datain,
-        $domainhostsEscaped,
         $from_id,
         $iranpaykeyboard,
         $keyboard_Category_manage,
@@ -39,7 +38,6 @@ final class DashboardAndNavigation
         $keyboardhelpadmin,
         $keyboardzarinpal,
         $message_id,
-        $miniAppInstructionText,
         $nowpayment_setting_keyboard,
         &$rawProcessing,
         $resolvedName,
@@ -50,7 +48,6 @@ final class DashboardAndNavigation
         $setting_panel,
         $shopkeyboard,
         $text,
-        $text_panel_admin_login_template,
         $textadmin,
         $textbot,
         $textbotlang,
@@ -59,7 +56,6 @@ final class DashboardAndNavigation
         $tronnowpayments,
         &$user,
         $variza,
-        $version
     ) {
         if (!isset($adminExecution) || !$adminExecution instanceof \Faoxima\Admin\Security\TelegramAccess) {
             return;
@@ -78,6 +74,9 @@ final class DashboardAndNavigation
             $adminAction = 4;
         } elseif (($text == $textbotlang['Admin']['backmenu']) || ((isset($datain) ? (string)$datain : '') === 'backmenu')) {
             $adminAction = 5;
+        } elseif (($adminrulecheck['rule'] ?? '') === 'administrator'
+            && \Faoxima\Admin\Keyboard\AdminDashboardMenu::section((string) $datain) !== null) {
+            $adminAction = 6;
         }
 
         if (!isset($adminAction)) {
@@ -104,7 +103,6 @@ final class DashboardAndNavigation
             channelkeyboard: $channelkeyboard,
             cubepay: $cubepay ?? null,
             datain: $datain ?? null,
-            domainhostsEscaped: $domainhostsEscaped ?? null,
             from_id: $from_id ?? null,
             iranpaykeyboard: $iranpaykeyboard ?? null,
             keyboard_Category_manage: $keyboard_Category_manage ?? null,
@@ -114,7 +112,6 @@ final class DashboardAndNavigation
             keyboardhelpadmin: $keyboardhelpadmin ?? null,
             keyboardzarinpal: $keyboardzarinpal ?? null,
             message_id: $message_id ?? null,
-            miniAppInstructionText: $miniAppInstructionText ?? null,
             nowpayment_setting_keyboard: $nowpayment_setting_keyboard ?? null,
             rawProcessing: $rawProcessing,
             resolvedName: $resolvedName ?? null,
@@ -124,7 +121,6 @@ final class DashboardAndNavigation
             setting: $setting ?? null,
             setting_panel: $setting_panel ?? null,
             shopkeyboard: $shopkeyboard ?? null,
-            text_panel_admin_login_template: $text_panel_admin_login_template ?? null,
             textbot: $textbot ?? null,
             textbotlang: $textbotlang ?? null,
             tonpay: $tonpay ?? null,
@@ -132,7 +128,6 @@ final class DashboardAndNavigation
             tronnowpayments: $tronnowpayments ?? null,
             user: $user,
             variza: $variza ?? null,
-            version: $version ?? null
         );
     }
 }

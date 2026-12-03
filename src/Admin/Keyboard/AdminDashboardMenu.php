@@ -3,32 +3,27 @@
 namespace Faoxima\Admin\Keyboard;
 
 use Faoxima\Admin\Telegram\Handlers\ManualSaleConversation;
+use Faoxima\Telegram\Keyboard\LayoutFunctions;
 
 final class AdminDashboardMenu
 {
     public static function build($role, array $textbotlang, ?array $_rx_adm_styles, ?array $_rx_rol_styles): ?string
     {
         if ($role === "administrator") {
-            return \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_encode([
-                [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "🚦 آمادگی فروش", 'callback_data' => 'admin_readiness'], 'admin_readiness', $_rx_adm_styles)],
-                [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => $textbotlang['Admin']['Status']['btn'], 'callback_data' => 'admin_status'], 'admin_status', $_rx_adm_styles)],
-                [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "📁 مدیریت پنل‌ها و سرورها", 'callback_data' => 'admin_panels'], 'admin_panels', $_rx_adm_styles)],
+            return LayoutFunctions::rx_kb_encode([
+                [['text' => '🧾 فروش دستی', 'callback_data' => ManualSaleConversation::CALLBACK_PREFIX . 'menu',
+                    'style' => 'success', '_rxkeep' => true]],
                 [
-                    \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "🏬 تنظیمات فروشگاه", 'callback_data' => 'admin_shop'], 'admin_shop', $_rx_adm_styles),
-                    \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "💎 مالی و گزارشات", 'callback_data' => 'admin_finance'], 'admin_finance', $_rx_adm_styles)
+                    self::button('👥 مدیریت کاربران', 'admin_usershub', $_rx_adm_styles),
+                    self::button('📦 مدیریت اشتراک‌ها', 'subadmin', $_rx_adm_styles),
                 ],
-                [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => '🛍 مدیریت اشتراک‌ها', 'callback_data' => 'subadmin'], 'subadmin', $_rx_adm_styles)],
-                [['text' => '🧾 فروش دستی مدیریت', 'callback_data' => ManualSaleConversation::CALLBACK_PREFIX . 'menu',
-                    'style' => 'primary', '_rxkeep' => true]],
-                [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "👥 مدیریت کاربران", 'callback_data' => 'admin_usershub'], 'admin_usershub', $_rx_adm_styles)],
+                [self::button('🖥 مدیریت پنل‌ها و سرورها', 'admin_panels', $_rx_adm_styles)],
                 [
-                    \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "🤙 بخش پشتیبانی", 'callback_data' => 'admin_support'], 'admin_support', $_rx_adm_styles),
-                    \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "📚 بخش آموزش", 'callback_data' => 'admin_help'], 'admin_help', $_rx_adm_styles)
+                    self::button('📊 آمار ربات', 'admin_status', $_rx_adm_styles),
+                    self::button('⚙️ تنظیمات ربات', 'adm_settings_hub', $_rx_adm_styles),
                 ],
-                [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "📢 کانال و اطلاع‌رسانی", 'callback_data' => 'admin_channelhub'], 'admin_channelhub', $_rx_adm_styles)],
-                [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "⚙️ تنظیمات فنی و ربات", 'callback_data' => 'admin_settings'], 'admin_settings', $_rx_adm_styles)],
-                [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => $textbotlang['users']['backbtn'], 'callback_data' => 'admin_back'], 'admin_back', $_rx_adm_styles)]
-            ]);
+                [AdminBackButton::button('backuser')],
+            ], true);
         }
         if ($role === "Seller") {
             return \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_encode([
@@ -47,5 +42,40 @@ final class AdminDashboardMenu
             ]);
         }
         return null;
+    }
+
+    public static function settings(): string
+    {
+        return LayoutFunctions::rx_kb_encode([
+            [self::button('🚦 آمادگی فروش', 'admin_readiness')],
+            [self::button('💳 تنظیمات مالی', 'admin_finance'), self::button('🛒 تنظیمات فروشگاه', 'admin_shop')],
+            [self::button('📚 تنظیمات آموزش', 'admin_help'), self::button('🎧 تنظیمات پشتیبانی', 'admin_support')],
+            [self::button('📢 تنظیمات کانال', 'admin_channelhub')],
+            [self::button('🛠 تنظیمات فنی و ربات', 'admin_settings')],
+            [AdminBackButton::button('adm_hub_main')],
+        ], true);
+    }
+
+    public static function section(string $callback): ?string
+    {
+        return match ($callback) {
+            'adm_settings_hub' => 'settings_hub',
+            'admin_status', 'adm_stats_home' => 'statistics',
+            'admin_usershub' => 'usershub',
+            'subadmin' => 'subscriptions',
+            'admin_panels' => 'panels',
+            'admin_finance' => 'finance',
+            'admin_shop' => 'shop',
+            'admin_help' => 'help',
+            'admin_support' => 'support',
+            'admin_channelhub' => 'channelhub',
+            'admin_settings' => 'settings',
+            default => null,
+        };
+    }
+
+    private static function button(string $label, string $callback, ?array $styles = null): array
+    {
+        return LayoutFunctions::rx_kb_style(['text' => $label, 'callback_data' => $callback], $callback, $styles);
     }
 }

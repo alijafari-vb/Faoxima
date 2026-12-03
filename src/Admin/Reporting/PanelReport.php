@@ -10,6 +10,7 @@ use Faoxima\Admin\Activity\ActivityHistory;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 use InvalidArgumentException;
 use PDO;
+use Throwable;
 
 final class PanelReport
 {
@@ -119,6 +120,47 @@ final class PanelReport
             COALESCE(SUM(ABS(amount)),0) AS amount FROM ($source) report_events WHERE $where GROUP BY bucket ORDER BY bucket", $params);
 
         return compact('all', 'groups', 'details', 'options', 'trend', 'amountLabel', 'dimensionLabel', 'kindLabel', 'kindOptions');
+    }
+
+    public static function dashboardSummary(PDO $pdo, array $starts, int $until): array
+    {
+        $summary = array_fill_keys(array_keys($starts), [
+            'users' => null, 'purchases' => null, 'renewals' => null, 'net_sales' => null, 'payments' => null, 'manual_collected' => null,
+        ]);
+        if ($starts === []) {
+            return $summary;
+        }
+        $fields = [
+            'users' => 'COUNT(e.event_at) AS users',
+            'sales' => "SUM(CASE WHEN e.kind='purchase' THEN 1 ELSE 0 END) AS purchases,
+                SUM(CASE WHEN e.kind='extend_user' THEN 1 ELSE 0 END) AS renewals, COALESCE(SUM(e.amount),0) AS net_sales",
+            'payments' => "SUM(CASE WHEN e.kind='paid' THEN e.amount ELSE 0 END) AS payments",
+            'manual_sales' => 'COALESCE(SUM(e.amount),0) AS manual_collected',
+        ];
+        $spans = implode(' UNION ALL ', array_fill(0, count($starts), 'SELECT ? AS period_key, CAST(? AS UNSIGNED) AS starts_at'));
+        $bindings = [];
+        foreach ($starts as $label => $timestamp) {
+            $bindings[] = (string) $label;
+            $bindings[] = (int) $timestamp;
+        }
+        foreach ($fields as $tab => $select) {
+            try {
+                if ($tab === 'manual_sales' && !ManualSales::available($pdo)) {
+                    continue;
+                }
+                [$source] = self::source($pdo, $tab, 'collected');
+                $rows = self::rows($pdo, "SELECT p.period_key, $select FROM ($spans) p
+                    LEFT JOIN ($source) e ON e.event_at >= p.starts_at AND e.event_at < ? GROUP BY p.period_key", [...$bindings, $until]);
+                foreach ($rows as $row) {
+                    $key = $row['period_key'];
+                    unset($row['period_key']);
+                    $summary[$key] = array_replace($summary[$key], $row);
+                }
+            } catch (Throwable $error) {
+                error_log('[admin dashboard] ' . $tab . ' ' . $error::class . ' ' . $error->getCode());
+            }
+        }
+        return $summary;
     }
 
     public static function downloadCsv(array $filter, array $report): never

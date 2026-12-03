@@ -143,7 +143,7 @@ final class AdminBuildersHelpers
     if (method_exists(\Faoxima\Telegram\Navigation\NavParents::class, 'rxNavSetState')) {
         \Faoxima\Telegram\Navigation\NavParents::rxNavSetState($chatId, 'finance');
     }
-    $text = $message ?: "📌 از لیست زیر میتوانید درگاه ها را مدیریت کنید.\n\n⚠️ تیم فاکسیما هیچ تضمینی برای درگاه ها نخواهد داشت و استفاده  و تمامی مسئولیت ها به عهده شما می باشد";
+    $text = $message ?: '💳 <b>تنظیمات مالی</b>';
     sendmessage($chatId, $text, $keyboard, 'HTML');
 }
 

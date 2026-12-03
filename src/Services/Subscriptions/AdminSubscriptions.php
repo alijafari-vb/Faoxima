@@ -2,22 +2,31 @@
 
 namespace Faoxima\Services\Subscriptions;
 
+use Faoxima\Admin\Keyboard\AdminBackButton;
+use Faoxima\Telegram\Navigation\NavParents;
 use Faoxima\Telegram\Navigation\Steps;
+use Faoxima\Telegram\Support\Replies;
 use PDO;
 
 final class AdminSubscriptions
 {
+    public static function showMenu($chat): void
+    {
+        Steps::step('home', $chat);
+        NavParents::rxNavSetState($chat, 'subscriptions');
+        Replies::nm_adminInstantReply($chat, '📦 <b>مدیریت اشتراک‌ها</b>', ['inline_keyboard' => [
+            [SubscriptionTable::button('همهٔ اشتراک‌ها', 'sadm:all:recent:d:1')],
+            [SubscriptionTable::button('اشتراک‌های آنلاین', 'sadm:online:recent:d:1')],
+            [SubscriptionTable::button('جستجوی اشتراک', 'subadmin_search')],
+            [AdminBackButton::button('adm_hub_main')],
+        ]], 'HTML');
+    }
+
     public static function handle(PDO $pdo, $chat, $message, string $callback): bool
     {
-        $back = [SubscriptionTable::button('بازگشت', 'subadmin', 'danger')];
+        $back = [AdminBackButton::button('subadmin')];
         if ($callback === 'subadmin') {
-            Steps::step('home', $chat);
-            Editmessagetext($chat, $message, '🛍 <b>مدیریت اشتراک‌ها</b>', json_encode(['inline_keyboard' => [
-                [SubscriptionTable::button('همهٔ اشتراک‌ها', 'sadm:all:recent:d:1')],
-                [SubscriptionTable::button('اشتراک‌های آنلاین', 'sadm:online:recent:d:1')],
-                [SubscriptionTable::button('جستجوی اشتراک', 'subadmin_search')],
-                [SubscriptionTable::button('بازگشت به مدیریت', 'adm_hub_main', 'danger')],
-            ]]), 'HTML');
+            self::showMenu($chat);
             return true;
         }
         if ($callback === 'subadmin_search') {

@@ -2,8 +2,15 @@
 
 namespace Faoxima\Admin\Telegram\Handlers;
 
+use Faoxima\Admin\Keyboard\AdminBackButton;
+use Faoxima\Admin\Keyboard\AdminDashboardMenu;
+use Faoxima\Admin\Telegram\DashboardSummary;
+use Faoxima\Telegram\Navigation\NavParents;
+use Faoxima\Telegram\Support\Replies;
+use PDO;
+
 /**
- * Handler stage. Inherited by value: $CartManage, $NowPaymentsManage, $Startelegram, $abangateway, $adminAction, $adminChannelMenu, $adminExecution, $adminPanelsMenu, $adminUsersMenu, $admin_ids, $adminrulecheck, $atlaspay, $backadmin, $blupal, $change_product, $cubepay, $datain, $domainhostsEscaped, $from_id, $iranpaykeyboard, $keyboard_Category_manage, $keyboard_shop_manage, $keyboard_stat, $keyboardadmin, $keyboardhelpadmin, $keyboardzarinpal, $message_id, $miniAppInstructionText, $nowpayment_setting_keyboard, $resolvedName, $rialit, $rx_back_origin, $rx_pem_entry_step, $setting, $setting_panel, $shopkeyboard, $text_panel_admin_login_template, $textbot, $textbotlang, $tonpay, $trnado, $tronnowpayments, $variza, $version.
+ * Handler stage. Inherited by value: $CartManage, $NowPaymentsManage, $Startelegram, $abangateway, $adminAction, $adminChannelMenu, $adminExecution, $adminPanelsMenu, $adminUsersMenu, $admin_ids, $adminrulecheck, $atlaspay, $backadmin, $blupal, $change_product, $cubepay, $datain, $from_id, $iranpaykeyboard, $keyboard_Category_manage, $keyboard_shop_manage, $keyboard_stat, $keyboardadmin, $keyboardhelpadmin, $keyboardzarinpal, $message_id, $nowpayment_setting_keyboard, $resolvedName, $rialit, $rx_back_origin, $rx_pem_entry_step, $setting, $setting_panel, $shopkeyboard, $textbot, $textbotlang, $tonpay, $trnado, $tronnowpayments, $variza.
  * Inherited or exported by reference: $channelkeyboard, $rawProcessing, $user.
  * Returns true to continue the request pipeline, anything else stops it.
  */
@@ -28,7 +35,6 @@ final class DashboardAndNavigation
         &$channelkeyboard,
         $cubepay,
         $datain,
-        $domainhostsEscaped,
         $from_id,
         $iranpaykeyboard,
         $keyboard_Category_manage,
@@ -38,7 +44,6 @@ final class DashboardAndNavigation
         $keyboardhelpadmin,
         $keyboardzarinpal,
         $message_id,
-        $miniAppInstructionText,
         $nowpayment_setting_keyboard,
         &$rawProcessing,
         $resolvedName,
@@ -48,7 +53,6 @@ final class DashboardAndNavigation
         $setting,
         $setting_panel,
         $shopkeyboard,
-        $text_panel_admin_login_template,
         $textbot,
         $textbotlang,
         $tonpay,
@@ -56,7 +60,6 @@ final class DashboardAndNavigation
         $tronnowpayments,
         &$user,
         $variza,
-        $version
     ) {
         if (!isset($adminExecution) || !$adminExecution instanceof \Faoxima\Admin\Security\TelegramAccess) {
             return;
@@ -77,24 +80,7 @@ final class DashboardAndNavigation
             if (function_exists('removeReplyKeyboardOnStartIfNeeded')) {
                 removeReplyKeyboardOnStartIfNeeded($from_id, true);
             }
-            $version_mini_app = file_get_contents('app/version');
-            $rxCronAutoStatus = method_exists(\Faoxima\Core\Cron\Crontab::class, 'activecronStatus') ? \Faoxima\Core\Cron\Crontab::activecronStatus() : ['status' => 'error', 'user' => null];
-            if (method_exists(\Faoxima\Admin\Telegram\Bootstrap\RuntimeHelpers::class, 'rxBuildMiniAppInstructionText')) {
-                $miniAppInstructionText = \Faoxima\Admin\Telegram\Bootstrap\RuntimeHelpers::rxBuildMiniAppInstructionText($domainhostsEscaped, $rxCronAutoStatus);
-            }
-            $text_admin = sprintf($text_panel_admin_login_template, $version, $version_mini_app);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $text_admin, $keyboardadmin, 'HTML');
-            $miniAppInstructionHidden = isset($user['hide_mini_app_instruction']) ? (string) $user['hide_mini_app_instruction'] : '0';
-            if ($miniAppInstructionHidden !== '1') {
-                $miniAppInstructionKeyboard = json_encode([
-                    'inline_keyboard' => [
-                        [
-                            ['text' => 'دیگر نمایش نده ⛓️‍💥', 'callback_data' => 'hide_mini_app_instruction'],
-                        ],
-                    ],
-                ]);
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $miniAppInstructionText, $miniAppInstructionKeyboard, 'HTML');
-            }
+            self::showOverview($from_id, $keyboardadmin, $adminrulecheck['rule'] ?? '');
             return;
             break;
         case 2:
@@ -114,10 +100,8 @@ final class DashboardAndNavigation
                 }
                 unset($rawProcessing, $resolvedName);
             }
-            $version_mini_app = file_get_contents('app/version');
-            $text_admin = sprintf($text_panel_admin_login_template, $version, $version_mini_app);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $text_admin, $keyboardadmin, 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+            self::showOverview($from_id, $keyboardadmin, $adminrulecheck['rule'] ?? '');
             return;
             break;
         case 3:
@@ -127,13 +111,11 @@ final class DashboardAndNavigation
                 \Faoxima\Core\Database\Db::update("user", "hide_mini_app_instruction", "1", "id", $from_id);
                 $user['hide_mini_app_instruction'] = '1';
             }
-            $confirmationKeyboard = json_encode(['inline_keyboard' => []]);
-            if (method_exists(\Faoxima\Admin\Telegram\Bootstrap\RuntimeHelpers::class, 'rxBuildMiniAppInstructionText')) {
-                $rxHideCronStatus = method_exists(\Faoxima\Core\Cron\Crontab::class, 'activecronStatus') ? \Faoxima\Core\Cron\Crontab::activecronStatus() : ['status' => 'error', 'user' => null];
-                $miniAppInstructionText = \Faoxima\Admin\Telegram\Bootstrap\RuntimeHelpers::rxBuildMiniAppInstructionText($domainhostsEscaped, $rxHideCronStatus);
-            }
-            $confirmationText = $miniAppInstructionText . "\n\n✅ این پیام دیگر برای شما نمایش داده نخواهد شد.";
-            Editmessagetext($from_id, $message_id, $confirmationText, $confirmationKeyboard, 'HTML');
+            Editmessagetext($from_id, $message_id, '✅ پیام راهنما پنهان شد.',
+                ['inline_keyboard' => [[AdminBackButton::button('adm_hub_main')]]], 'HTML');
+            return;
+        case 6:
+            NavParents::rxRenderMenuState(AdminDashboardMenu::section((string) $datain), $from_id);
             return;
             break;
         case 4:
@@ -176,9 +158,14 @@ final class DashboardAndNavigation
                 }
             }
 
-            if (($currentStep === 'get_time_start' || $currentStep === 'get_time_end') && isset($keyboard_stat)) {
-                \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📊 منوی آمار ربات", $keyboard_stat, 'HTML');
+            if ($currentStep === 'get_time_end') {
+                \Faoxima\Telegram\Navigation\Steps::step('get_time_start', $from_id);
+                Replies::nm_adminInstantReply($from_id, sprintf($textbotlang['Admin']['getstats'], date('Y/m/d')),
+                    ['inline_keyboard' => [[AdminBackButton::button()]]], 'HTML');
+                return;
+            }
+            if ($currentStep === 'get_time_start' && isset($keyboard_stat)) {
+                NavParents::rxRenderMenuState('statistics', $from_id);
                 return;
             }
             if ($currentStep === 'gettextday' || $currentStep === 'gettextSystemMessage') {
@@ -393,7 +380,7 @@ final class DashboardAndNavigation
                     if (method_exists(\Faoxima\Admin\Keyboard\AdminBuildersHelpers::class, 'sendAdminFinanceMenu')) {
                         \Faoxima\Admin\Keyboard\AdminBuildersHelpers::sendAdminFinanceMenu($from_id, $textbotlang['Admin']['Back-menu'] ?? 'بازگشت به منوی مالی');
                     } else {
-                        \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['Back-menu'], $keyboardadmin, 'HTML');
+                        self::showOverview($from_id, $keyboardadmin, $adminrulecheck['rule'] ?? '');
                     }
                     return;
                 }
@@ -429,7 +416,7 @@ final class DashboardAndNavigation
                     } elseif (method_exists(\Faoxima\Admin\Keyboard\AdminBuildersHelpers::class, 'sendAdminFinanceMenu')) {
                         \Faoxima\Admin\Keyboard\AdminBuildersHelpers::sendAdminFinanceMenu($from_id, $textbotlang['Admin']['Back-menu'] ?? 'بازگشت به منوی مالی');
                     } else {
-                        \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['Back-menu'], $keyboardadmin, 'HTML');
+                        self::showOverview($from_id, $keyboardadmin, $adminrulecheck['rule'] ?? '');
                     }
                     return;
                 }
@@ -456,7 +443,7 @@ final class DashboardAndNavigation
                     if (method_exists(\Faoxima\Admin\Keyboard\AdminBuildersHelpers::class, 'sendAdminFinanceMenu')) {
                         \Faoxima\Admin\Keyboard\AdminBuildersHelpers::sendAdminFinanceMenu($from_id, $textbotlang['Admin']['Back-menu'] ?? 'بازگشت به منوی مالی');
                     } else {
-                        \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['Back-menu'], $keyboardadmin, 'HTML');
+                        self::showOverview($from_id, $keyboardadmin, $adminrulecheck['rule'] ?? '');
                     }
                     return;
                 }
@@ -548,7 +535,7 @@ final class DashboardAndNavigation
                     'GetmaineExtra', 'Getmaintime', 'GetmaxeExtra', 'Getmaxtime',
                 ];
                 if (in_array($currentStep, $userSteps, true)) {
-                    \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['Back-menu'], $keyboardadmin, 'HTML');
+                    self::showOverview($from_id, $keyboardadmin, $adminrulecheck['rule'] ?? '');
                     return;
                 }
 
@@ -621,7 +608,7 @@ final class DashboardAndNavigation
                     if (method_exists(\Faoxima\Telegram\Navigation\NavParents::class, 'rxNavSetState')) {
                         \Faoxima\Telegram\Navigation\NavParents::rxNavSetState($from_id, 'home');
                     }
-                    \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['Back-Admin'], $keyboardadmin, 'HTML');
+                    self::showOverview($from_id, $keyboardadmin, $adminrulecheck['rule'] ?? '');
                     return;
                 } elseif ($currentStep === "addchannelid") {
                     if (method_exists(\Faoxima\Telegram\Navigation\NavParents::class, 'rxRenderMenuState')) {
@@ -646,7 +633,7 @@ final class DashboardAndNavigation
                     \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['Back-menu'], $channelkeyboard, 'HTML');
                     return;
                 } else {
-                    \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['Back-Admin'], $keyboardadmin, 'HTML');
+                    self::showOverview($from_id, $keyboardadmin, $adminrulecheck['rule'] ?? '');
                 }
             }
             return;
@@ -654,5 +641,19 @@ final class DashboardAndNavigation
         }
 
         return true;
+    }
+
+    public static function showOverview($chatId, $keyboard, string $role): void
+    {
+        NavParents::rxNavSetState($chatId, 'home');
+        self::sendSummary($chatId, $keyboard, $role);
+    }
+
+    public static function sendSummary($chatId, $keyboard, string $role): void
+    {
+        $pdo = $GLOBALS['pdo'] ?? null;
+        $text = DashboardSummary::message($pdo instanceof PDO ? $pdo : null, $role,
+            AdminBackButton::isPrivateChat($chatId, $GLOBALS['update'] ?? []));
+        Replies::nm_adminInstantReply($chatId, $text, $keyboard, 'HTML');
     }
 }

@@ -708,9 +708,7 @@ final class AdminRenewalFlow
         }
         if ($code === 'am') {
             self::rxArDraftClear($fromId);
-            global $text_panel_admin_login_template, $version, $keyboardadmin;
-            $versionMiniApp = @file_get_contents('app/version');
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($fromId, sprintf($text_panel_admin_login_template, $version, $versionMiniApp), $keyboardadmin, 'HTML');
+            \Faoxima\Telegram\Navigation\NavParents::rxRenderMenuState('home', $fromId);
             return;
         }
         if ($phase === 'run') {

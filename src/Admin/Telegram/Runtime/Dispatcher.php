@@ -142,7 +142,6 @@ final class Dispatcher
         $marzban_list = &$GLOBALS['marzban_list'];
         $marzban_list_get = &$GLOBALS['marzban_list_get'];
         $message_id = &$GLOBALS['message_id'];
-        $miniAppInstructionText = &$GLOBALS['miniAppInstructionText'];
         $name_product = &$GLOBALS['name_product'];
         $nameloc = &$GLOBALS['nameloc'];
         $namestatus = &$GLOBALS['namestatus'];
@@ -230,7 +229,6 @@ final class Dispatcher
         $text = &$GLOBALS['text'];
         $text_expie_agent = &$GLOBALS['text_expie_agent'];
         $text_inline = &$GLOBALS['text_inline'];
-        $text_panel_admin_login_template = &$GLOBALS['text_panel_admin_login_template'];
         $textadmin = &$GLOBALS['textadmin'];
         $textbot = &$GLOBALS['textbot'];
         $textbotlang = &$GLOBALS['textbotlang'];
@@ -269,6 +267,10 @@ final class Dispatcher
         }
 
         $adminModuleRoot = REFACTORED_LEGACY_ROOT . '/src/Admin';
+        if (($adminrulecheck['rule'] ?? '') === 'administrator'
+            && \Faoxima\Admin\Keyboard\AdminBackButton::isPrivateChat($from_id, $update ?? [])) {
+            $GLOBALS['fx_admin_navigation_chat'] = (string) $from_id;
+        }
         try {
             \Faoxima\Admin\Telegram\Conversation\Navigation::handle(
                 CartManage: $CartManage ?? null,
@@ -374,7 +376,6 @@ final class Dispatcher
                 channelkeyboard: $channelkeyboard,
                 cubepay: $cubepay ?? null,
                 datain: $datain ?? null,
-                domainhostsEscaped: $domainhostsEscaped ?? null,
                 from_id: $from_id ?? null,
                 iranpaykeyboard: $iranpaykeyboard ?? null,
                 keyboard_Category_manage: $keyboard_Category_manage ?? null,
@@ -384,7 +385,6 @@ final class Dispatcher
                 keyboardhelpadmin: $keyboardhelpadmin ?? null,
                 keyboardzarinpal: $keyboardzarinpal ?? null,
                 message_id: $message_id ?? null,
-                miniAppInstructionText: $miniAppInstructionText ?? null,
                 nowpayment_setting_keyboard: $nowpayment_setting_keyboard ?? null,
                 rawProcessing: $rawProcessing,
                 resolvedName: $resolvedName ?? null,
@@ -395,7 +395,6 @@ final class Dispatcher
                 setting_panel: $setting_panel ?? null,
                 shopkeyboard: $shopkeyboard ?? null,
                 text: $text ?? null,
-                text_panel_admin_login_template: $text_panel_admin_login_template ?? null,
                 textadmin: $textadmin ?? null,
                 textbot: $textbot ?? null,
                 textbotlang: $textbotlang ?? null,
@@ -404,7 +403,6 @@ final class Dispatcher
                 tronnowpayments: $tronnowpayments ?? null,
                 user: $user,
                 variza: $variza ?? null,
-                version: $version ?? null
             ) !== true) {
                 return;
             }
@@ -2247,6 +2245,7 @@ final class Dispatcher
             \Faoxima\Core\Logging\RuntimeLog::throwable('admin', $adminError);
             throw $adminError;
         } finally {
+            unset($GLOBALS['fx_admin_navigation_chat']);
             unset($adminStage, $adminModuleRoot, $adminRouteMatched, $adminAction, $adminExecution, $GLOBALS['adminStage'], $GLOBALS['adminModuleRoot'], $GLOBALS['adminRouteMatched'], $GLOBALS['adminAction'], $GLOBALS['adminExecution']);
         }
     }

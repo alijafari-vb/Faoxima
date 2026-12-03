@@ -11,12 +11,16 @@ final class NavParents
             $map = [
                 'usershub'                  => 'home',
                 'panels'                    => 'home',
-                'finance'                   => 'home',
-                'shop'                      => 'home',
-                'settings'                  => 'home',
-                'support'                   => 'home',
-                'help'                      => 'home',
-                'channelhub'                => 'home',
+                'finance'                   => 'settings_hub',
+                'shop'                      => 'settings_hub',
+                'settings'                  => 'settings_hub',
+                'support'                   => 'settings_hub',
+                'help'                      => 'settings_hub',
+                'channelhub'                => 'settings_hub',
+                'settings_hub'              => 'home',
+                'statistics'                => 'home',
+                'subscription_search'       => 'subscriptions',
+                'subscriptions'             => 'home',
                 'products'                  => 'shop',
                 'categories'                => 'shop',
                 'product_editor'            => 'products',
@@ -35,7 +39,7 @@ final class NavParents
                 'cronjobs'                  => 'featcat_crons',
                 'admin_nav_cron_jobs'       => 'featcat_crons',
                 'admin_nav_cron_settings'   => 'settings',
-                'admin_nav_finance'         => 'home',
+                'admin_nav_finance'         => 'settings_hub',
                 'admin_nav_cart_settings'   => 'finance',
                 'gw_cart'                   => 'finance',
                 'gw_cart_auto'              => 'gw_cart',
@@ -500,7 +504,7 @@ final class NavParents
         if ($set === null) {
             $set = array_flip([
                 'home', 'usershub', 'shop', 'products', 'product_editor', 'categories',
-                'panels', 'PanelMenu', 'finance', 'settings', 'cronjobs',
+                'panels', 'PanelMenu', 'finance', 'settings', 'settings_hub', 'statistics', 'subscriptions', 'cronjobs',
                 'help', 'help_edit', 'channel', 'channel_manage', 'channelhub', 'support', 'premium_emoji',
                 'featcat_main', 'featcat_bot', 'featcat_users', 'featcat_crons', 'featcat_shop',
                 'featcat_lottery', 'featcat_antispam', 'featcat_redis',
@@ -537,6 +541,8 @@ final class NavParents
             $sig = [
                 'callbacks' => [
                     'admin_status'           => 'home',
+                    'admin_readiness'        => 'settings_hub',
+                    'stat_all_bot'           => 'statistics',
                     'seller_status'          => 'home',
                     'support_users'          => 'home',
                     'admin_managepanel'      => 'panels',
@@ -781,19 +787,35 @@ final class NavParents
         switch ($state) {
             case 'home':
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                $send($fallback, $msg);
-                self::rxNavSetState($from_id, 'home');
+                \Faoxima\Admin\Telegram\Handlers\DashboardAndNavigation::showOverview($from_id, $fallback, $GLOBALS['adminrulecheck']['rule'] ?? '');
+                return true;
+
+            case 'settings_hub':
+                \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+                self::rxNavSetState($from_id, 'settings_hub');
+                $send(\Faoxima\Admin\Keyboard\AdminDashboardMenu::settings(), '⚙️ <b>تنظیمات ربات</b>');
+                return true;
+
+            case 'statistics':
+                \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+                self::rxNavSetState($from_id, 'statistics');
+                \Faoxima\Admin\Telegram\Handlers\DashboardAndNavigation::sendSummary($from_id,
+                    \Faoxima\Admin\Keyboard\GatewayMenus::reports(), $GLOBALS['adminrulecheck']['rule'] ?? '');
+                return true;
+
+            case 'subscriptions':
+                \Faoxima\Services\Subscriptions\AdminSubscriptions::showMenu($from_id);
                 return true;
 
             case 'usershub':
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                $send(isset($adminUsersMenu) ? $adminUsersMenu : $fallback, $sel);
+                $send($adminUsersMenu ?? $fallback, '👥 <b>مدیریت کاربران</b>');
                 return true;
 
             case 'finance':
                 \Faoxima\Telegram\Navigation\Steps::step('admin_nav_finance', $from_id);
                 if (method_exists(\Faoxima\Admin\Keyboard\AdminBuildersHelpers::class, 'sendAdminFinanceMenu')) {
-                    \Faoxima\Admin\Keyboard\AdminBuildersHelpers::sendAdminFinanceMenu($from_id, $msg);
+                    \Faoxima\Admin\Keyboard\AdminBuildersHelpers::sendAdminFinanceMenu($from_id);
                 } else {
                     $send($fallback, $msg);
                 }
@@ -802,7 +824,7 @@ final class NavParents
 
             case 'shop':
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                $send(isset($shopkeyboard) ? $shopkeyboard : $fallback, $msg);
+                $send($shopkeyboard ?? $fallback, '🛒 <b>تنظیمات فروشگاه</b>');
                 return true;
 
             case 'products':
@@ -825,7 +847,7 @@ final class NavParents
                 if (\Faoxima\Core\Database\Db::runtimeReady()) {
                     \Faoxima\Core\Database\Db::update('user', 'Processing_value', '0', 'id', $from_id);
                 }
-                $send(isset($adminPanelsMenu) ? $adminPanelsMenu : $fallback, $sel);
+                $send($adminPanelsMenu ?? $fallback, '🖥 <b>مدیریت پنل‌ها و سرورها</b>');
                 return true;
 
             case 'PanelMenu':
@@ -849,7 +871,7 @@ final class NavParents
 
             case 'settings':
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                $send(isset($setting_panel) ? $setting_panel : $fallback, $msg);
+                $send($setting_panel ?? $fallback, '🛠 <b>تنظیمات فنی و ربات</b>');
                 return true;
 
             case 'cronjobs':
@@ -863,7 +885,7 @@ final class NavParents
 
             case 'help':
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                $send(isset($keyboardhelpadmin) ? $keyboardhelpadmin : $fallback, $msg);
+                $send($keyboardhelpadmin ?? $fallback, '📚 <b>تنظیمات آموزش</b>');
                 return true;
 
             case 'help_edit':
@@ -895,13 +917,13 @@ final class NavParents
 
             case 'channelhub':
                 \Faoxima\Telegram\Navigation\Steps::step('channelhub', $from_id);
-                $send(isset($adminChannelMenu) ? $adminChannelMenu : $fallback, $sel);
+                $send($adminChannelMenu ?? $fallback, '📢 <b>تنظیمات کانال</b>');
                 self::rxNavSetState($from_id, 'channelhub');
                 return true;
 
             case 'support':
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                $send(isset($supportcenter) ? $supportcenter : $fallback, $sel);
+                $send($supportcenter ?? $fallback, '🎧 <b>تنظیمات پشتیبانی</b>');
                 return true;
 
             case 'premium_emoji':

@@ -107,7 +107,7 @@ final class SalesReadinessView
         foreach ($result['checks'] as $i => $check) {
             $rows[] = [self::rx_sr_button(self::rx_sr_icon($check['s']) . ' ' . $check['label'], 'srd_i' . $i, $check['s'])];
         }
-        $rows[] = [self::rx_sr_button('🔄 بررسی مجدد', 'srd_refresh'), self::rx_sr_button('↩️ بازگشت', 'adm_hub_main')];
+        $rows[] = [self::rx_sr_button('🔄 بررسی مجدد', 'srd_refresh'), \Faoxima\Admin\Keyboard\AdminBackButton::button('adm_settings_hub')];
         return [implode("\n", $lines), json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE)];
     }
 
