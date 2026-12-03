@@ -15,8 +15,10 @@ final class ManualSales
 {
     public const INVOICE_TYPE = 'admin_manual_sale'; // Legacy sales only.
     public const MAX_PRICE = 999999999999;
-    public const SORTS = ['recent' => 'آخرین سفارش', 'debt' => 'بیشترین بدهی', 'name' => 'نام اشتراک', 'id' => 'شناسه'];
-    public const FILTERS = ['all' => 'همهٔ سفارش‌ها', 'unpaid' => 'پرداخت‌نشده', 'paid' => 'پرداخت‌شده', 'review' => 'در انتظار بررسی'];
+    public const SORTS = ['recent', 'name', 'name_desc', 'debt', 'debt_asc', 'quota', 'quota_desc'];
+    public const ORDER_SORTS = ['recent', 'name', 'name_desc', 'amount', 'amount_asc'];
+    public const FILTERS = ['all' => 'همهٔ سفارش‌ها', 'unpaid' => 'پرداخت‌نشده‌ها', 'paid' => 'پرداخت‌شده‌ها',
+        'renew' => 'تمدیدها', 'sale' => 'فروش‌ها', 'review' => 'نیازمند بررسی'];
     public const ORDER_STATES = ['provisioning' => 'در حال اجرا', 'review' => 'نیازمند بررسی', 'failed' => 'انجام نشد'];
 
     public static function install(PDO $pdo): void
@@ -91,9 +93,10 @@ final class ManualSales
         return preg_match('/\A[a-f0-9]{16}\z/', $id) === 1;
     }
 
-    public static function find(PDO $pdo, string $id, bool $lock = false): ?array
+    public static function find(PDO $pdo, string $id, bool $lock = false, bool $includeDeleted = false): ?array
     {
-        $query = $pdo->prepare('SELECT * FROM admin_manual_sale WHERE id=?' . ($lock ? ' FOR UPDATE' : ''));
+        $query = $pdo->prepare('SELECT * FROM admin_manual_sale WHERE id=?'
+            . ($includeDeleted ? '' : " AND state<>'deleted'") . ($lock ? ' FOR UPDATE' : ''));
         $query->execute([$id]);
         return $query->fetch(PDO::FETCH_ASSOC) ?: null;
     }
@@ -113,19 +116,28 @@ final class ManualSales
     public static function subscriptions(PDO $pdo, string $term, string $sort, int $page, bool $debtOnly = false): array
     {
         [$where, $parameters] = self::search($term, false);
+        $json = "IF(JSON_VALID(x.snapshot),x.snapshot,NULL)";
+        $expiry = "CAST(JSON_UNQUOTE(JSON_EXTRACT($json,'$.expire')) AS SIGNED)";
+        $limit = "CAST(JSON_UNQUOTE(JSON_EXTRACT($json,'$.data_limit')) AS SIGNED)";
+        $used = "CAST(JSON_UNQUOTE(JSON_EXTRACT($json,'$.used_traffic')) AS SIGNED)";
+        $expires = "CASE WHEN $expiry>0 THEN $expiry WHEN $expiry=0 THEN 429496729600 END";
+        $traffic = "CASE WHEN $limit>0 THEN GREATEST($limit-$used,0) WHEN $limit=0 THEN 9223372036854775807 END";
         $order = match ($sort) {
             'name' => 'x.username ASC, x.id ASC',
+            'name_desc' => 'x.username DESC, x.id DESC',
             'debt' => 'debt DESC, latest DESC, x.id DESC',
-            'id' => "CASE WHEN x.provider_id REGEXP '^[0-9]{1,19}$' THEN 0 WHEN x.provider_id IS NOT NULL THEN 1 ELSE 2 END,
-                CASE WHEN x.provider_id REGEXP '^[0-9]{1,19}$' THEN CAST(x.provider_id AS UNSIGNED) END, x.provider_id, x.id",
+            'debt_asc' => 'debt ASC, latest DESC, x.id DESC',
+            'quota' => 'quota_expires IS NULL, quota_expires ASC, quota_traffic IS NULL, quota_traffic ASC, x.id DESC',
+            'quota_desc' => 'quota_expires IS NULL, quota_expires DESC, quota_traffic IS NULL, quota_traffic DESC, x.id DESC',
             default => 'latest DESC, x.id DESC',
         };
         $offset = self::offset($page);
-        $having = $debtOnly ? ' AND debt > 0' : '';
-        $stmt = $pdo->prepare("SELECT x.id, x.username, x.panel_name, x.provider_id, COUNT(m.id) AS orders,
-            SUM(CASE WHEN m.paid_at IS NULL THEN m.amount ELSE 0 END) AS debt, MAX(m.created_at) AS latest
-            FROM admin_manual_subscription x JOIN admin_manual_sale m ON m.subscription_id=x.id AND m.state='delivered'
-            WHERE $where GROUP BY x.id, x.username, x.panel_name, x.provider_id HAVING orders > 0 $having
+        $having = $debtOnly ? ' HAVING debt > 0' : '';
+        $stmt = $pdo->prepare("SELECT x.id, x.username, x.panel_name, x.provider_id, x.snapshot, COUNT(m.id) AS orders,
+            COALESCE(SUM(CASE WHEN m.paid_at IS NULL THEN m.amount ELSE 0 END),0) AS debt,
+            COALESCE(MAX(m.created_at), x.created_at) AS latest, $expires AS quota_expires, $traffic AS quota_traffic
+            FROM admin_manual_subscription x LEFT JOIN admin_manual_sale m ON m.subscription_id=x.id AND m.state='delivered'
+            WHERE ($where) AND " . self::visibleSubscription() . " GROUP BY x.id, x.username, x.panel_name, x.provider_id, x.snapshot, x.created_at $having
             ORDER BY $order LIMIT 9 OFFSET $offset");
         $stmt->execute($parameters);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -134,18 +146,25 @@ final class ManualSales
     public static function subscriptionCount(PDO $pdo, string $term): int
     {
         [$where, $parameters] = self::search($term, false);
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM admin_manual_subscription x WHERE $where
-            AND EXISTS (SELECT 1 FROM admin_manual_sale m WHERE m.subscription_id=x.id AND m.state='delivered')");
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM admin_manual_subscription x WHERE ($where) AND " . self::visibleSubscription());
         $stmt->execute($parameters);
         return (int) $stmt->fetchColumn();
     }
 
-    public static function listing(PDO $pdo, string $filter, int $page, string $term = '', string $subscription = ''): array
+    private static function visibleSubscription(): string
+    {
+        return "EXISTS (SELECT 1 FROM admin_manual_sale issued WHERE issued.subscription_id=x.id
+            AND (issued.state='delivered' OR (issued.state='deleted' AND issued.delivery_at IS NOT NULL)))";
+    }
+
+    public static function listing(PDO $pdo, string $filter, int $page, string $term = '', string $subscription = '', string $sort = 'recent'): array
     {
         [$where, $parameters] = self::search($term, true);
-        $where .= match ($filter) {
+        $where .= " AND m.state<>'deleted'" . match ($filter) {
             'unpaid' => " AND m.state='delivered' AND m.paid_at IS NULL",
             'paid' => " AND m.state='delivered' AND m.paid_at IS NOT NULL",
+            'sale' => " AND m.order_kind='sale'",
+            'renew' => " AND m.order_kind='renew'",
             'review' => " AND m.state IN ('provisioning','review')",
             default => '',
         };
@@ -153,11 +172,45 @@ final class ManualSales
             $where .= ' AND m.subscription_id=?';
             $parameters[] = $subscription;
         }
+        $order = match ($sort) {
+            'name' => 'm.username ASC, m.created_at DESC, m.id DESC',
+            'name_desc' => 'm.username DESC, m.created_at DESC, m.id DESC',
+            'amount' => 'm.amount DESC, m.created_at DESC, m.id DESC',
+            'amount_asc' => 'm.amount ASC, m.created_at DESC, m.id DESC',
+            default => 'm.created_at DESC, m.id DESC',
+        };
         $offset = self::offset($page);
         $query = $pdo->prepare("SELECT m.* FROM admin_manual_sale m JOIN admin_manual_subscription x ON x.id=m.subscription_id
-            WHERE $where ORDER BY m.created_at DESC, m.id DESC LIMIT 9 OFFSET $offset");
+            WHERE $where ORDER BY $order LIMIT 9 OFFSET $offset");
         $query->execute($parameters);
         return $query->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public static function remaining(array $subscription, ?int $now = null): array
+    {
+        $snapshot = json_decode((string) ($subscription['snapshot'] ?? ''), true);
+        $snapshot = is_array($snapshot) ? $snapshot : [];
+        $now ??= time();
+        $expiry = (int) ($snapshot['expire'] ?? 0);
+        $limit = (int) ($snapshot['data_limit'] ?? 0);
+        $status = $snapshot['status'] ?? '';
+        $seconds = $expiry > 0 ? max(0, $expiry - $now) : null;
+        $bytes = $limit > 0 && isset($snapshot['used_traffic']) ? max(0, $limit - (int) $snapshot['used_traffic']) : null;
+        $days = $seconds === null ? (isset($snapshot['pending_duration']) ? 'آماده‌به‌کار' : (isset($snapshot['expire']) ? '∞' : '—'))
+            : ($seconds > 0 && $seconds < 86400 ? '<۱ روز' : intdiv($seconds, 86400) . ' روز');
+        $traffic = $bytes === null ? (isset($snapshot['data_limit']) && $limit === 0 ? '∞' : '—')
+            : ($bytes > 0 && $bytes < 1024 ** 2 ? '<۱ مگ' : ($bytes >= RX_PF_GIB ? round($bytes / RX_PF_GIB, 1) . ' گیگ' : round($bytes / 1024 ** 2) . ' مگ'));
+        $state = match (true) {
+            in_array($status, ['expired', 'limited', 'disabled', 'missing', 'end_of_time', 'end_of_volume'], true), $seconds === 0, $bytes === 0 => 'expired',
+            $status === 'active' => 'active',
+            default => 'unknown',
+        };
+        return ['days' => $days, 'traffic' => $traffic, 'state' => $state,
+            'badge' => match ($state) {'active' => '🟢', 'expired' => '🔴', default => '⚪'},
+            'description' => match ($state) {'active' => 'فعال', 'expired' => 'منقضی یا غیرفعال', default => 'وضعیت نامشخص یا آمادهٔ فعال‌سازی'},
+            'low_days' => $seconds !== null && $seconds < 5 * 86400,
+            'low_traffic' => $bytes !== null && $bytes < RX_PF_GIB,
+            'high_debt' => (int) ($subscription['debt'] ?? 0) > 1000000];
     }
 
     private static function offset(int $page): int
@@ -287,6 +340,50 @@ final class ManualSales
             throw new InvalidArgumentException('دلیل یا شمارهٔ پیگیری را حداکثر در ۲۵۰ نویسه و بدون لینک وارد کنید.');
         }
         return $reason;
+    }
+
+    public static function deleteOrder(PDO $pdo, string $id, int $revision): void
+    {
+        Store::tx($pdo, static function () use ($pdo, $id, $revision): void {
+            $order = self::find($pdo, $id, true);
+            if ($order === null || (int) $order['payment_revision'] !== $revision) {
+                throw new InvalidArgumentException('سفارش تغییر کرده است. جزئیات را دوباره باز کنید.');
+            }
+            if (in_array($order['state'], ['provisioning', 'review'], true)) {
+                throw new InvalidArgumentException('ابتدا نتیجهٔ سفارش را از پنل بررسی کنید.');
+            }
+            self::retireOrders($pdo, 'id', $id);
+        });
+    }
+
+    public static function ensureRemovable(PDO $pdo, string $id): void
+    {
+        $check = $pdo->prepare("SELECT 1 FROM admin_manual_sale WHERE subscription_id=? AND state IN ('provisioning','review') LIMIT 1");
+        $check->execute([$id]);
+        if ($check->fetchColumn() !== false) {
+            throw new InvalidArgumentException('ابتدا سفارش‌های نیازمند بررسی این اشتراک را تعیین تکلیف کنید.');
+        }
+    }
+
+    public static function removeSubscription(PDO $pdo, string $id, ?string $legacyInvoice): void
+    {
+        Store::tx($pdo, static function () use ($pdo, $id, $legacyInvoice): void {
+            self::ensureRemovable($pdo, $id);
+            if ($legacyInvoice !== null) {
+                $pdo->prepare("UPDATE invoice SET Status='removebyadmin' WHERE id_invoice=? AND bottype=?")
+                    ->execute([$legacyInvoice, self::INVOICE_TYPE]);
+            }
+            self::retireOrders($pdo, 'subscription_id', $id);
+            $pdo->prepare('DELETE FROM admin_manual_subscription WHERE id=?')->execute([$id]);
+        });
+    }
+
+    private static function retireOrders(PDO $pdo, string $column, string $id): void
+    {
+        // Keep the original operation IDs so stale bot callbacks cannot recreate a deleted order.
+        // The legacy statistics adapter also uses these IDs to exclude the old manual invoice.
+        $pdo->prepare("UPDATE admin_manual_sale SET delivery_at=COALESCE(delivery_at, IF(state='delivered', created_at, NULL)),
+            state='deleted' WHERE $column=? AND state<>'deleted'")->execute([$id]);
     }
 
     public static function writePayment(PDO $pdo, string $id, string $admin, int $revision, int $amount, int $now, bool $paid, string $reason): void

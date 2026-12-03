@@ -62,6 +62,8 @@ final class FixtureManualSalePanel
     public int $calls = 0;
     public int $renewals = 0;
     public int $resets = 0;
+    public int $removals = 0;
+    public bool $uncertainRemoval = false;
     public bool $uncertainRenewal = false;
     public bool $uncertain = false;
     public array $users = [];
@@ -104,6 +106,16 @@ final class FixtureManualSalePanel
     public function isPasarGuardDialect(array $panel): bool
     {
         return false;
+    }
+
+    public function RemoveUser(string $panel, string $username): array
+    {
+        $this->removals++;
+        if ($this->uncertainRemoval) {
+            return ['status' => 'Unsuccessful'];
+        }
+        unset($this->users[$username]);
+        return ['status' => 'successful'];
     }
 
 }
@@ -253,7 +265,7 @@ $command('adminsale:finish:' . $id);
 $photo = $manualPhotos[0] ?? [];
 $link = 'https://fixture.invalid/sub/mehdi';
 checkSale(count($manualPhotos) === 1 && ($photo['owner'] ?? null) === '10' && str_contains($photo['caption'] ?? '', $link)
-    && str_contains($photo['caption'] ?? '', $id) && str_contains($photo['caption'] ?? '', '30 گیگ · 20 روز')
+    && str_contains($photo['caption'] ?? '', '<code>101</code>') && str_contains($photo['caption'] ?? '', '30 گیگ · 20 روز')
     && !str_contains($photo['caption'] ?? '', '200,000') && getimagesizefromstring($photo['image'])[2] === IMAGETYPE_PNG && !is_file($photo['path']),
     'A shareable photo has the right link, subscriber and terms but no financial details, and duplicate clicks do not resend it');
 checkSale(ManualSales::find($pdo, $id)['state'] === 'delivered' && (int) ManualSales::subscription($pdo, $id)['debt'] === 200000
@@ -287,7 +299,8 @@ checkSale($renewed['subscription_id'] === $id && $renewed['order_kind'] === 'ren
     'Full renewal replaces volume and expiry on the same account, retains the link and creates one debt entry');
 checkSale(count(ManualSales::listing($pdo, 'unpaid', 0, 'mehdi')) === 2 && count(ManualSales::listing($pdo, 'all', 0, $id)) === 2
     && ManualSales::subscriptions($pdo, '101', 'debt', 0, true)[0]['id'] === $id
-    && ManualSales::subscriptions($pdo, '', 'id', 0)[0]['id'] === $id,
+    && ManualSales::subscriptions($pdo, '', 'debt', 0)[0]['id'] === $id
+    && ManualSales::listing($pdo, 'renew', 0, 'mehdi', sort: 'amount')[0]['id'] === $renewal,
     'Order lookup accepts a subscription ID/name, and the subscription list supports the provider ID and debt filter');
 
 $command('adminsale:pay:' . $id);
@@ -358,4 +371,75 @@ checkSale((int) $payments['all']['net'] === 10000 && !isset($grouped['فروش �
     'Ordinary sales and real payment reports exclude standalone accounting and previously integrated manual invoices');
 checkSale($manual('unpaid') === 772500 && $manual('collected') === 112000 && $manual('booked') === 884500,
     'Dedicated reports include creation, renewals, correction, and older manual receipts');
-echo "Manual management access, migration, issuance and QR, full renewal, isolated accounting, audit, recovery, and reports passed.\n";
+
+$command('adminsale:orders:renew:0');
+$buttons = end($manualReplies)[2]['inline_keyboard'];
+$visibleButtons = implode(' ', array_column(array_merge(...$buttons), 'text'));
+checkSale(str_contains($buttons[0][0]['text'], 'نام') && str_contains($buttons[0][1]['text'], 'مبلغ')
+    && $buttons[0][0]['style'] === 'primary' && $buttons[1][0]['style'] === 'none'
+    && !str_contains($visibleButtons, $renewal) && !str_contains($visibleButtons, $id), 'Order headings are first and colored, and list rows omit IDs');
+$command('adminsale:view:' . $renewal);
+$viewButtons = array_column(array_merge(...end($manualReplies)[2]['inline_keyboard']), 'callback_data');
+checkSale(in_array('adminsale:orders:renew:0.recent', $viewButtons, true), 'Order detail links back to the filtered result');
+$command('adminsale:subs:debt:0');
+$buttons = end($manualReplies)[2]['inline_keyboard'];
+checkSale(str_contains($buttons[0][1]['text'], 'روز/حجم') && str_contains($buttons[1][0]['text'], '🟢')
+    && !str_contains($buttons[1][0]['text'], '101'), 'Subscription list displays status and usage without identifiers');
+$limits = ManualSales::remaining(['debt' => 1000001, 'snapshot' => json_encode(['status' => 'active', 'expire' => $now + 4 * 86400,
+    'data_limit' => 2 * RX_PF_GIB, 'used_traffic' => 2 * RX_PF_GIB - 500])], $now);
+checkSale($limits['low_days'] && $limits['low_traffic'] && $limits['high_debt'] && $limits['state'] === 'active', 'Colour thresholds select low traffic, low validity and debts above a million');
+$edge = ManualSales::remaining(['debt' => 1000000, 'snapshot' => json_encode(['status' => 'active', 'expire' => $now + 5 * 86400,
+    'data_limit' => RX_PF_GIB, 'used_traffic' => 0])], $now);
+checkSale(!$edge['low_days'] && !$edge['low_traffic'] && !$edge['high_debt'], 'Equal thresholds are not highlighted');
+checkSale(ManualSales::remaining(['snapshot' => '{"status":"active","expire":1,"data_limit":0,"used_traffic":0}'], $now)['state'] === 'expired',
+    'Expiry time overrides a previously active cached status');
+
+$command('adminsale:new');
+$backDraft = $draft()['id'];
+$command('backtest', false);
+$command('30', false);
+$command('adminsale:stepback:' . $backDraft);
+checkSale($draft()['stage'] === 'volume', 'Returning one wizard step reopens the prior input');
+$command('adminsale:menu');
+
+$before = $ManagePanel->users['mehdi'];
+$command('adminsale:delorder:' . $renewal);
+$confirmed = end($manualReplies)[2]['inline_keyboard'][0][0]['callback_data'];
+checkSale(ManualSales::find($pdo, $renewal) !== null, 'Opening confirmation cannot remove an order');
+$command($confirmed);
+checkSale(ManualSales::find($pdo, $renewal) === null && $ManagePanel->users['mehdi'] === $before
+    && (int) ManualSales::subscription($pdo, $id)['debt'] === 270000 && $manual('unpaid') === 272500, 'Order removal clears financial impact without changing the service');
+try {
+    ManualSaleProvisioning::submit($pdo, $ManagePanel, '10', ['id' => $renewal]);
+    throw new RuntimeException('An old button resurrected a deleted order');
+} catch (InvalidArgumentException $expected) {
+    checkSale(ManualSales::find($pdo, $renewal) === null, 'Archived IDs prevent a duplicate or stale creation');
+}
+
+$command('adminsale:delsub:' . $legacy);
+$choices = array_column(array_merge(...end($manualReplies)[2]['inline_keyboard']), 'callback_data');
+checkSale(in_array('adminsale:delsub:' . $legacy . ':full', $choices, true) && in_array('adminsale:delsub:' . $legacy . ':ledger', $choices, true), 'Manual services offer both removal modes');
+$command('adminsale:delsub:' . $legacy . ':ledger');
+$command(end($manualReplies)[2]['inline_keyboard'][0][0]['callback_data']);
+checkSale(ManualSales::subscription($pdo, $legacy) === null && $findInvoice($legacy)['Status'] === 'active'
+    && $manual('collected') === 100000 && (int) PanelReport::load($pdo, PanelReport::filters(['tab' => 'sales']))['all']['net'] === 10000,
+    'Ledger-only removal drops receipts from manual totals without touching the old invoice or reintroducing it into ordinary reports');
+
+try {
+    ManualSaleProvisioning::deleteSubscription($pdo, $invoiceRenewal, $ManagePanel);
+    throw new RuntimeException('The manual desk removed a service from ordinary sales');
+} catch (InvalidArgumentException $expected) {
+    checkSale($findInvoice($regular) === $normalBefore && $ManagePanel->removals === 0, 'Full deletion cannot remove an ordinary service');
+}
+$ManagePanel->uncertainRemoval = true;
+try {
+    ManualSaleProvisioning::deleteSubscription($pdo, $id, $ManagePanel);
+    throw new RuntimeException('Unconfirmed service removal removed the ledger');
+} catch (InvalidArgumentException $expected) {
+    checkSale((int) ManualSales::subscription($pdo, $id)['debt'] === 270000, 'A failed provider removal keeps the account and its ledger');
+}
+$ManagePanel->uncertainRemoval = false;
+ManualSaleProvisioning::deleteSubscription($pdo, $id, $ManagePanel);
+checkSale(ManualSales::subscription($pdo, $id) === null && !isset($ManagePanel->users['mehdi'])
+    && ManualSales::listing($pdo, 'all', 0, 'mehdi') === [] && $manual('unpaid') === 2500, 'Verified full deletion removes both the provider account and its manual financial effect');
+echo "Manual management access, migration, issuance and QR, renewal, independent accounting, tables, navigation, recovery and both removal modes passed.\n";
