@@ -9,6 +9,7 @@ use Faoxima\Admin\Reporting\ManualSaleProvisioning;
 use Faoxima\Admin\Reporting\ManualSales;
 use Faoxima\Admin\Security\TelegramAccess;
 use Faoxima\Core\Database\SelectCache;
+use Faoxima\Orders\Pricing\PlanPrices;
 use Faoxima\Services\Panels\PanelSetup;
 use Faoxima\Telegram\Support\InfoCardRenderer;
 use Faoxima\Telegram\Support\QrAndKeys;
@@ -67,7 +68,7 @@ final class ManualSaleConversation
             $buttons = isset($draft['order']) ? [[['↩️ جزئیات سفارش', 'view:' . $draft['order']]], self::home()]
                 : (isset($draft['sub']) ? [[['↩️ جزئیات اشتراک', 'sub:' . $draft['sub']]], self::home()] : [self::home()]);
             if (in_array($draft['stage'] ?? '', ['name', 'volume', 'days', 'price', 'payment', 'preview'], true)) {
-                self::prompt($admin, $draft, self::escape($error->getMessage()) . "\n\n");
+                self::prompt($pdo, $admin, $draft, self::escape($error->getMessage()) . "\n\n");
             } else {
                 self::reply($admin, self::escape($error->getMessage()), $buttons);
             }
@@ -86,7 +87,7 @@ final class ManualSaleConversation
             case 'menu':
                 self::store($pdo, $admin);
                 self::reply($admin, "🧾 <b>فروش دستی مدیریت</b>", [
-                    [['➕ فروش دستی', 'new'], ['🔄 تمدید دستی', 'lookup:renew']],
+                    [['🆕 فروش دستی', 'new'], ['🔄 تمدید دستی', 'lookup:renew']],
                     [['📋 سفارش‌های دستی', 'orders:all:0'], ['📦 اشتراک‌های دستی', 'subs:recent:0']],
                     [['↩️ بازگشت به مدیریت', 'adm_hub_main']],
                 ]);
@@ -100,7 +101,7 @@ final class ManualSaleConversation
                 $draft = ['id' => bin2hex(random_bytes(8)), 'stage' => $only === null ? 'panel' : 'name',
                     'panel' => $only['code_panel'] ?? null, 'panel_name' => $only['name_panel'] ?? null];
                 self::store($pdo, $admin, $draft);
-                $only === null ? self::panelPicker($admin, $draft['id'], $panels, 0) : self::prompt($admin, $draft);
+                $only === null ? self::panelPicker($admin, $draft['id'], $panels, 0) : self::prompt($pdo, $admin, $draft);
                 return;
             case 'lookup':
                 if (!in_array($key, ['orders', 'unpaid', 'paid', 'review', 'sale', 'renew_orders', 'subs', 'renew'], true)) {
@@ -201,7 +202,7 @@ final class ManualSaleConversation
                 }
                 $draft = array_replace($draft, ['stage' => 'name', 'panel' => $panel['code_panel'], 'panel_name' => $panel['name_panel']]);
                 self::store($pdo, $admin, $draft);
-                self::prompt($admin, $draft);
+                self::prompt($pdo, $admin, $draft);
                 return;
             case 'stepback':
                 if (($draft['id'] ?? '') === $key) {
@@ -246,7 +247,7 @@ final class ManualSaleConversation
                     $draft['paid'] = $arg === 'paid' || $draft['price'] === 0;
                     $draft['stage'] = 'preview';
                     self::store($pdo, $admin, $draft);
-                    self::prompt($admin, $draft);
+                    self::prompt($pdo, $admin, $draft);
                     return;
                 }
                 break;
@@ -357,7 +358,7 @@ final class ManualSaleConversation
             return;
         }
         self::store($pdo, $admin, $draft);
-        self::prompt($admin, $draft);
+        self::prompt($pdo, $admin, $draft);
     }
 
     private static function store(PDO $pdo, string $admin, ?array $state = null): void
@@ -382,7 +383,7 @@ final class ManualSaleConversation
             $draft['subBack'] = $source['subBack'];
         }
         self::store($pdo, $admin, $draft);
-        self::prompt($admin, $draft);
+        self::prompt($pdo, $admin, $draft);
     }
 
     private static function previousStep(PDO $pdo, string $admin, array $draft): void
@@ -394,7 +395,7 @@ final class ManualSaleConversation
         if ($previous !== null) {
             $draft['stage'] = $previous;
             self::store($pdo, $admin, $draft);
-            self::prompt($admin, $draft);
+            self::prompt($pdo, $admin, $draft);
             return;
         }
         if (($draft['stage'] ?? '') === 'name' && count($panels = ManualSaleProvisioning::panels($pdo)) > 1) {
@@ -411,22 +412,22 @@ final class ManualSaleConversation
         self::callback($pdo, $admin, self::CALLBACK_PREFIX . $parent, ['subBack' => $draft['subBack'] ?? 'subs:recent:0']);
     }
 
-    private static function prompt(string $admin, array $draft, string $prefix = ''): void
+    private static function prompt(PDO $pdo, string $admin, array $draft, string $prefix = ''): void
     {
         $id = $draft['id'];
         $renew = !empty($draft['target']);
         $name = self::escape($draft['username'] ?? '');
         $panel = self::escape($draft['panel_name'] ?? '');
-        $title = $renew ? '🔄 تمدید کامل' : '➕ فروش دستی';
+        $title = $renew ? '🔄 تمدید اشتراک' : '🆕 فروش دستی';
         $text = match ($draft['stage']) {
             'name' => "موقعیت <b>$panel</b>\nنام اشتراک را به انگلیسی بفرستید.",
             'volume' => "<b>$title</b> <code>$name</code>\nحجم را به گیگابایت بفرستید.",
             'days' => 'مدت اعتبار را به روز بفرستید.',
-            'price' => 'قیمت نهایی را به تومان بفرستید. برای سفارش رایگان، صفر وارد کنید.',
+            'price' => self::pricePrompt($pdo, $draft),
             'payment' => 'آیا وجه این سفارش دریافت شده است؟',
             'preview' => "<b>$title</b> <code>$name</code>\nموقعیت $panel\n"
                 . $draft['volume'] . ' گیگ · ' . $draft['days'] . ' روز · ' . self::money($draft['price']) . " تومان\n"
-                . ($draft['paid'] ? 'پرداخت‌شده' : 'پرداخت‌نشده')
+                . ($draft['paid'] ? '✅ پرداخت‌شده' : '❌ پرداخت‌نشده')
                 . ($renew ? "\nدوره و حجم تازه جایگزین ماندهٔ قبلی می‌شوند. لینک اشتراک حفظ می‌شود." : ''),
             default => 'موقعیت صدور را انتخاب کنید.',
         };
@@ -436,10 +437,26 @@ final class ManualSaleConversation
         }
         if (in_array($draft['stage'], ['payment', 'preview'], true)) {
             $rows[] = $draft['price'] === 0 ? [['🎁 رایگان', 'status:' . $id . ':paid']]
-                : [['✅ پرداخت‌شده', 'status:' . $id . ':paid'], ['🕓 پرداخت‌نشده', 'status:' . $id . ':unpaid']];
+                : [['✅ پرداخت‌شده', 'status:' . $id . ':paid'], ['❌ پرداخت‌نشده', 'status:' . $id . ':unpaid']];
         }
         $rows[] = [['↩️ مرحلهٔ قبل', 'stepback:' . $id]];
         self::reply($admin, $prefix . $text, $rows);
+    }
+
+    private static function pricePrompt(PDO $pdo, array $draft): string
+    {
+        try {
+            $prices = ManualSaleProvisioning::suggestedPrices($pdo, $draft);
+        } catch (Throwable $error) {
+            error_log('[manual management] Suggested prices ' . $error::class . ' ' . $error->getCode());
+            $prices = [];
+        }
+        $lines = ["💡 <b>قیمت پیشنهادی برای {$draft['volume']} گیگ · {$draft['days']} روز</b>"];
+        foreach (PlanPrices::GROUPS as $role => $label) {
+            $price = $prices[$role] ?? null;
+            $lines[] = $label . ' · ' . ($price === null ? 'تعرفه در دسترس نیست' : '<b>' . self::money($price) . '</b> تومان');
+        }
+        return implode("\n", $lines) . "\n\nمبلغ نهایی دلخواه را به تومان بفرستید. برای سفارش رایگان، صفر وارد کنید.";
     }
 
     private static function panelPicker(string $admin, string $id, array $panels, int $page): void
@@ -465,7 +482,7 @@ final class ManualSaleConversation
             $label = '📦 ' . $match['username'] . ' · ' . $match['panel'];
             $rows[] = [[mb_substr($label, 0, 72), 'pick:' . $draft['id'] . ':' . $index]];
         }
-        self::reply($admin, $rows === [] ? 'اشتراک قابل انتخاب پیدا نشد.' : 'اشتراک مورد نظر برای تمدید کامل را انتخاب کنید.',
+        self::reply($admin, $rows === [] ? 'اشتراک قابل انتخاب پیدا نشد.' : 'اشتراک مورد نظر برای تمدید را انتخاب کنید.',
             array_merge($rows, self::pagination('matches:' . $draft['id'], $page, count($matches)), [[['↩️ بازگشت به جست‌وجو', 'lookup:renew']], self::home()]));
     }
 
@@ -481,20 +498,17 @@ final class ManualSaleConversation
         $orders = ManualSales::listing($pdo, $filter, $page, $search ? $draft['term'] : '', $subId, $sort);
         $base = 'orders:' . $key . ':';
         $rows = [[self::sortButton('👤 نام', $sort, 'name', 'name_desc', $base . '0.'),
-            self::sortButton('💰 مبلغ', $sort, 'amount', 'amount_asc', $base . '0.')]];
+            self::sortButton('💰 مبلغ', $sort, 'amount', 'amount_asc', $base . '0.'),
+            self::sortButton('📌 وضعیت', $sort, 'status', 'status_desc', $base . '0.')]];
         foreach (array_slice($orders, 0, 8) as $order) {
-            $state = match ($order['state']) {
-                'delivered' => $order['paid_at'] === null ? '🕓' : '✅', 'failed' => '❌', default => '⏳',
-            };
-            $kind = $order['order_kind'] === 'renew' ? '🔄' : '➕';
             $open = 'view:' . $order['id'];
-            $rows[] = [[$kind . ' ' . mb_substr($order['username'], 0, 24), $open, 'none'],
-                [$state . ' ' . self::money($order['amount']), $open, 'none']];
+            $rows[] = [[ManualSales::kindIcon($order) . ' ' . mb_substr($order['username'], 0, 24), $open, 'none'],
+                [self::money($order['amount']), $open, 'none'], [ManualSales::statusIcon($order), $open, 'none']];
         }
         array_push($rows, ...self::pagination('orders:' . $key, $page, count($orders), '.' . $sort));
         if ($subId === '') {
-            $rows[] = [self::orderFilter('✅ پرداخت‌شده‌ها', 'paid', $filter, $search), self::orderFilter('🕓 پرداخت‌نشده‌ها', 'unpaid', $filter, $search)];
-            $rows[] = [self::orderFilter('🔄 تمدیدها', 'renew', $filter, $search), self::orderFilter('➕ فروش‌ها', 'sale', $filter, $search)];
+            $rows[] = [self::orderFilter('✅ پرداخت‌شده‌ها', 'paid', $filter, $search), self::orderFilter('❌ پرداخت‌نشده‌ها', 'unpaid', $filter, $search)];
+            $rows[] = [self::orderFilter('🔄 تمدیدها', 'renew', $filter, $search), self::orderFilter('🆕 فروش‌ها', 'sale', $filter, $search)];
             $rows[] = [['🔎 جست‌وجو', 'lookup:' . (match ($filter) {'all' => 'orders', 'renew' => 'renew_orders', default => $filter})],
                 self::orderFilter('🧰 نیازمند بررسی', 'review', $filter, $search)];
         }
@@ -535,7 +549,7 @@ final class ManualSaleConversation
     {
         $selected = in_array($sort, [$first, $second], true);
         $direction = $sort === $first ? $second : $first;
-        $descending = in_array($sort, ['name_desc', 'quota_desc', 'debt', 'amount'], true);
+        $descending = in_array($sort, ['name_desc', 'quota_desc', 'debt', 'amount', 'status_desc'], true);
         return [$label . ($selected ? ($descending ? ' ↓' : ' ↑') : ''),
             $prefix . $direction . ($prefix === 'subs:' ? ':0' : ''), $selected ? 'success' : 'primary'];
     }
@@ -566,7 +580,7 @@ final class ManualSaleConversation
         if ($link !== null) {
             $text .= "\n\n<code>" . self::escape($link) . '</code>';
         }
-        self::reply($admin, $text, [[['🔄 تمدید کامل', 'renew:' . $sub['id']], ['📋 سفارش‌های این اشتراک', 'orders:' . $sub['id'] . ':0']],
+        self::reply($admin, $text, [[['🔄 تمدید اشتراک', 'renew:' . $sub['id']], ['📋 سفارش‌های این اشتراک', 'orders:' . $sub['id'] . ':0']],
             [['🗑 حذف اشتراک', 'delsub:' . $sub['id'], 'danger']], [['↩️ بازگشت', $back]]]);
     }
 
@@ -576,13 +590,14 @@ final class ManualSaleConversation
         $sub = self::subscription($pdo, $order['subscription_id']);
         $delivered = $order['state'] === 'delivered';
         $paid = $order['paid_at'] !== null;
-        $kind = $order['order_kind'] === 'renew' ? '🔄 تمدید دستی' : '➕ فروش دستی';
+        $kind = ManualSales::kindIcon($order) . ($order['order_kind'] === 'renew' ? ' تمدید دستی' : ' فروش دستی');
         $terms = $order['gigabytes'] . ' گیگ · ' . $order['days'] . ' روز';
         $name = self::escape($order['username']);
         $serviceId = self::escape($sub['provider_id'] ?? $sub['id']);
         $caption = "📦 <b>اشتراک $name</b>\nشناسهٔ اشتراک <code>$serviceId</code>\n$terms";
         $text = "<b>$kind</b> · <code>$name</code>\nکد سفارش <code>$id</code> · " . self::escape($order['panel_name'])
-            . "\nشناسهٔ اشتراک <code>$serviceId</code>\n$terms · " . self::money($order['amount']) . ' تومان · <b>' . ManualSales::status($order) . '</b>'
+            . "\nشناسهٔ اشتراک <code>$serviceId</code>\n$terms · " . self::money($order['amount']) . ' تومان · '
+            . ManualSales::statusIcon($order) . ' <b>' . ManualSales::status($order) . '</b>'
             . "\nمدیر <code>" . self::escape($order['admin_id']) . '</code> · ' . date('Y/m/d H:i', (int) $order['created_at']);
         $link = $delivered ? $sub['link'] : null;
         if ($link !== null && (!$deliver || !self::sendSubscriptionQr($admin, $link, $caption))) {

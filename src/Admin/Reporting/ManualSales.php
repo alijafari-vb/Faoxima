@@ -16,7 +16,7 @@ final class ManualSales
     public const INVOICE_TYPE = 'admin_manual_sale'; // Legacy sales only.
     public const MAX_PRICE = 999999999999;
     public const SORTS = ['recent', 'name', 'name_desc', 'debt', 'debt_asc', 'quota', 'quota_desc'];
-    public const ORDER_SORTS = ['recent', 'name', 'name_desc', 'amount', 'amount_asc'];
+    public const ORDER_SORTS = ['recent', 'name', 'name_desc', 'amount', 'amount_asc', 'status', 'status_desc'];
     public const FILTERS = ['all' => 'همهٔ سفارش‌ها', 'unpaid' => 'پرداخت‌نشده‌ها', 'paid' => 'پرداخت‌شده‌ها',
         'renew' => 'تمدیدها', 'sale' => 'فروش‌ها', 'review' => 'نیازمند بررسی'];
     public const ORDER_STATES = ['provisioning' => 'در حال اجرا', 'review' => 'نیازمند بررسی', 'failed' => 'انجام نشد'];
@@ -172,16 +172,20 @@ final class ManualSales
             $where .= ' AND m.subscription_id=?';
             $parameters[] = $subscription;
         }
+        $statusOrder = "CASE WHEN m.state='delivered' AND m.paid_at IS NULL THEN 0
+            WHEN m.state='delivered' THEN 1 WHEN m.state='failed' THEN 3 ELSE 2 END";
         $order = match ($sort) {
-            'name' => 'm.username ASC, m.created_at DESC, m.id DESC',
-            'name_desc' => 'm.username DESC, m.created_at DESC, m.id DESC',
-            'amount' => 'm.amount DESC, m.created_at DESC, m.id DESC',
-            'amount_asc' => 'm.amount ASC, m.created_at DESC, m.id DESC',
-            default => 'm.created_at DESC, m.id DESC',
+            'name' => 'm.username ASC, ',
+            'name_desc' => 'm.username DESC, ',
+            'amount' => 'm.amount DESC, ',
+            'amount_asc' => 'm.amount ASC, ',
+            'status' => "$statusOrder ASC, ",
+            'status_desc' => "$statusOrder DESC, ",
+            default => '',
         };
         $offset = self::offset($page);
         $query = $pdo->prepare("SELECT m.* FROM admin_manual_sale m JOIN admin_manual_subscription x ON x.id=m.subscription_id
-            WHERE $where ORDER BY $order LIMIT 9 OFFSET $offset");
+            WHERE $where ORDER BY {$order}m.created_at DESC, m.id DESC LIMIT 9 OFFSET $offset");
         $query->execute($parameters);
         return $query->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -241,6 +245,20 @@ final class ManualSales
         return $order['state'] === 'delivered'
             ? ($order['paid_at'] === null ? 'پرداخت‌نشده' : ((int) $order['amount'] === 0 ? 'رایگان' : 'پرداخت‌شده'))
             : (self::ORDER_STATES[$order['state']] ?? 'نامشخص');
+    }
+
+    public static function statusIcon(array $order): string
+    {
+        return match ($order['state']) {
+            'delivered' => $order['paid_at'] === null ? '❌' : '✅',
+            'failed' => '⚠️',
+            default => '⏳',
+        };
+    }
+
+    public static function kindIcon(array $order): string
+    {
+        return $order['order_kind'] === 'renew' ? '🔄' : '🆕';
     }
 
     public static function remoteLink(array $data): ?string

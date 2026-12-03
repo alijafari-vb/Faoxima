@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Faoxima\Admin\Reporting;
 
+use Faoxima\Orders\Pricing\CustomDuration;
+use Faoxima\Orders\Pricing\ExchangePricing;
+use Faoxima\Orders\Pricing\PlanPrices;
 use Faoxima\Payments\Fulfillment\Claims;
 use Faoxima\Payments\Fulfillment\Store;
 use Faoxima\Services\Fulfillment\Delivery;
@@ -94,6 +97,45 @@ final class ManualSaleProvisioning
         }
         $username = $invoice['username'] ?? $sub['username'];
         return [$sub, $invoice, $panel, $username];
+    }
+
+    /** @return array<string, int|null> */
+    public static function suggestedPrices(PDO $pdo, array $draft): array
+    {
+        $prices = array_fill_keys(array_keys(PlanPrices::GROUPS), null);
+        try {
+            $panel = isset($draft['target']) ? self::resolve($pdo, $draft['target'], false)[2]
+                : self::panel($pdo, (string) ($draft['panel'] ?? ''));
+        } catch (InvalidArgumentException $error) {
+            return $prices;
+        }
+        if ($panel === null) {
+            return $prices;
+        }
+
+        foreach (array_keys($prices) as $role) {
+            $volumeRate = ExchangePricing::fxPanelRawUnitPrice($panel, 'pricecustomvolume', $role);
+            $duration = CustomDuration::fx_duration_config($panel, $role);
+            if ($duration['enabled']) {
+                $tariff = $duration['tariffs'][$draft['days']] ?? null;
+                if ($tariff === null || ($volumeRate === null
+                    && ($tariff == 0 || in_array($draft['days'], $duration['surcharge_days'], true)))) {
+                    continue;
+                }
+            } elseif ($volumeRate === null || ExchangePricing::fxPanelRawUnitPrice($panel, 'pricecustomtime', $role) === null) {
+                continue;
+            }
+            try {
+                $base = CustomDuration::fx_custom_price($panel, $role, $draft['volume'], $draft['days']);
+            } catch (InvalidArgumentException $error) {
+                continue;
+            }
+            $amount = round((float) ExchangePricing::fxFinalizeAmount($base, $panel, ['custom_volume', 'custom_time']));
+            if (is_finite($amount) && $amount >= 0 && $amount <= ManualSales::MAX_PRICE) {
+                $prices[$role] = (int) $amount;
+            }
+        }
+        return $prices;
     }
 
     public static function live(PDO $pdo, object $provider, array $subscription): ?array

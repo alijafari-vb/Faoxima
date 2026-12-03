@@ -139,9 +139,15 @@ $pdo->exec("INSERT INTO topicid VALUES ('otherreport',0)");
 $pdo->exec("CREATE TABLE textbot (id_text VARCHAR(32), text TEXT)");
 $pdo->exec("CREATE TABLE channels (link VARCHAR(32))");
 $pdo->exec("CREATE TABLE marzban_panel (id INT PRIMARY KEY, code_panel VARCHAR(20), name_panel VARCHAR(70), type VARCHAR(20),
-    limit_panel VARCHAR(20), position INT, status VARCHAR(16), shop_features TEXT)");
-$pdo->exec("INSERT INTO marzban_panel VALUES (1,'r1','Rebecca Fixture','rebecca','unlimited',1,'active','{\"custom_ip_limit\":2}'),
+    limit_panel VARCHAR(20), position INT, status VARCHAR(16), shop_features TEXT,
+    pricecustomvolume TEXT, pricecustomtime TEXT, custom_duration_pricing TEXT,
+    mainvolume TEXT, maxvolume TEXT, maintime TEXT, maxtime TEXT, fx_pricing_config TEXT)");
+$pdo->exec("INSERT INTO marzban_panel (id,code_panel,name_panel,type,limit_panel,position,status,shop_features)
+    VALUES (1,'r1','Rebecca Fixture','rebecca','unlimited',1,'active','{\"custom_ip_limit\":2}'),
     (2,'r2','Receipt Only','Manualsale','unlimited',2,'active',NULL)");
+$volumePrices = '{"f":2000,"n":1500,"n2":1000}';
+$timePrices = '{"f":1000,"n":500,"n2":0}';
+$pdo->prepare("UPDATE marzban_panel SET pricecustomvolume=?, pricecustomtime=? WHERE id=1")->execute([$volumePrices, $timePrices]);
 $pdo->exec("CREATE TABLE invoice (id_invoice VARCHAR(200) PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(70), Service_location VARCHAR(70),
     time_sell VARCHAR(30), name_product VARCHAR(70), price_product VARCHAR(20), Volume VARCHAR(16), Service_time VARCHAR(16),
     Status VARCHAR(20), uuid VARCHAR(40), bottype VARCHAR(20), notifctions TEXT, ip_limit VARCHAR(20), user_info TEXT, discount_amount VARCHAR(20), discount_code VARCHAR(20))
@@ -247,6 +253,18 @@ $command = static function (string $input, bool $callback = true, string $role =
 $draft = static fn (): array => json_decode($pdo->query("SELECT Processing_value FROM user WHERE id='10'")->fetchColumn(), true) ?: [];
 $findInvoice = static fn (string $id): array|false => $pdo->query("SELECT * FROM invoice WHERE id_invoice=" . $pdo->quote($id))->fetch(PDO::FETCH_ASSOC);
 
+$pdo->prepare("UPDATE marzban_panel SET pricecustomvolume=?,pricecustomtime=?,custom_duration_pricing=?,
+    mainvolume=?,maxvolume=?,maintime=?,maxtime=?,fx_pricing_config=? WHERE id=1")->execute([
+    '{"n":0,"n2":1000}', '{"n":0}', '{"f":{"enabled":true,"tariffs":{"20":2100}}}',
+    '{"f":1}', '{"f":100}', '{"f":1}', '{"f":30}', '{"enabled":true,"base_rate":50000,"manual_rate":60000,"round_step":1000}',
+]);
+checkSale(ManualSaleProvisioning::suggestedPrices($pdo, ['panel' => 'r1', 'volume' => 30, 'days' => 20])
+    === ['f' => 76000, 'n' => 0, 'n2' => null], 'Suggested prices respect duration tariffs, FX rounding, configured zero and missing rates');
+checkSale(ManualSaleProvisioning::suggestedPrices($pdo, ['panel' => 'r1', 'volume' => 30, 'days' => 21])['f'] === null,
+    'An undefined duration does not invent a recommendation');
+$pdo->prepare("UPDATE marzban_panel SET pricecustomvolume=?, pricecustomtime=?, custom_duration_pricing=NULL, fx_pricing_config=NULL WHERE id=1")
+    ->execute([$volumePrices, $timePrices]);
+
 $command('adminsale:new', true, 'support');
 $command('adminsale:new', true, 'administrator', 'group');
 checkSale($draft() === [], 'Staff and groups cannot create manual orders');
@@ -257,6 +275,10 @@ checkSale($draft()['stage'] === 'name', 'Invalid text does not advance the wizar
 $command('Mehdi', false);
 $command('۳۰', false);
 $command('۲۰', false);
+$quote = end($manualReplies)[1];
+checkSale($draft()['stage'] === 'price' && !isset($draft()['price']) && ManualSales::find($pdo, $id) === null
+    && str_contains($quote, 'مشتری · <b>80,000</b> تومان') && str_contains($quote, 'نماینده · <b>55,000</b> تومان')
+    && str_contains($quote, 'نمایندهٔ پیشرفته · <b>30,000</b> تومان'), 'Telegram quotes all three configured rates and waits for the manual amount');
 $command('۲۰۰٬۰۰۰', false);
 $command('adminsale:status:' . $id . ':unpaid');
 $manualPhotos = [];
@@ -284,6 +306,10 @@ $ManagePanel->users['mehdi']['status'] = 'expired';
 $ManagePanel->users['mehdi']['expire'] = time() - 10;
 $command('50', false);
 $command('30', false);
+$quote = end($manualReplies)[1];
+checkSale($draft()['stage'] === 'price' && !isset($draft()['price']) && str_contains($quote, '50 گیگ · 30 روز')
+    && str_contains($quote, '130,000') && str_contains($quote, '90,000') && str_contains($quote, '50,000'),
+    'Manual renewal displays recommendations based on the panel of the selected subscription');
 $command('500000', false);
 $command('adminsale:status:' . $renewal . ':unpaid');
 $rejectManualPhoto = true;
@@ -307,6 +333,9 @@ $command('adminsale:pay:' . $id);
 $command('bank-1122', false);
 checkSale((int) ManualSales::subscription($pdo, $id)['debt'] === 500000 && ManualSales::history($pdo, $id)[0]['reason'] === 'bank-1122',
     'Receipts are recorded against individual orders');
+checkSale(array_column(ManualSales::listing($pdo, 'all', 0, '', $id, 'status'), 'id') === [$renewal, $id]
+    && array_column(ManualSales::listing($pdo, 'all', 0, '', $id, 'status_desc'), 'id') === [$id, $renewal],
+    'Both status sort directions keep the paid and unpaid rows separate');
 $command('adminsale:amount:' . $id);
 $command('180000', false);
 $command('اصلاح قیمت توافقی', false);
@@ -375,12 +404,18 @@ checkSale($manual('unpaid') === 772500 && $manual('collected') === 112000 && $ma
 $command('adminsale:orders:renew:0');
 $buttons = end($manualReplies)[2]['inline_keyboard'];
 $visibleButtons = implode(' ', array_column(array_merge(...$buttons), 'text'));
-checkSale(str_contains($buttons[0][0]['text'], 'نام') && str_contains($buttons[0][1]['text'], 'مبلغ')
+checkSale(count($buttons[0]) === 3 && str_contains($buttons[0][0]['text'], 'نام') && str_contains($buttons[0][1]['text'], 'مبلغ')
+    && str_contains($buttons[0][2]['text'], 'وضعیت') && $buttons[0][2]['callback_data'] === 'adminsale:orders:renew:0.status'
+    && $buttons[1][2]['text'] === '❌' && preg_match('/^\d[\d,]*$/D', $buttons[1][1]['text']) === 1
     && $buttons[0][0]['style'] === 'primary' && $buttons[1][0]['style'] === 'none'
     && !str_contains($visibleButtons, $renewal) && !str_contains($visibleButtons, $id), 'Order headings are first and colored, and list rows omit IDs');
 $command('adminsale:view:' . $renewal);
 $viewButtons = array_column(array_merge(...end($manualReplies)[2]['inline_keyboard']), 'callback_data');
 checkSale(in_array('adminsale:orders:renew:0.recent', $viewButtons, true), 'Order detail links back to the filtered result');
+$command('adminsale:orders:sale:0');
+checkSale(str_starts_with(end($manualReplies)[2]['inline_keyboard'][1][0]['text'], '🆕 '), 'Manual issues display the new-sale icon');
+$command('adminsale:sub:' . $id);
+checkSale(end($manualReplies)[2]['inline_keyboard'][0][0]['text'] === '🔄 تمدید اشتراک', 'Manual subscription detail has the renewal action');
 $command('adminsale:subs:debt:0');
 $buttons = end($manualReplies)[2]['inline_keyboard'];
 checkSale(str_contains($buttons[0][1]['text'], 'روز/حجم') && str_contains($buttons[1][0]['text'], '🟢')
