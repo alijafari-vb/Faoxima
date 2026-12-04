@@ -50,14 +50,20 @@ final class Help
                 }
             }
             break;
+        case 'help_category_id':
         case 'help_category':
-            $helplist = \Faoxima\Core\Database\Db::select("help", "*", "category", $dataget[1], "fetchAll");
+            $category = $dataget[1];
+            if ($telegramRoute === 'help_category_id') {
+                $row = \Faoxima\Core\Database\Db::select('help', 'category', 'id', $category, 'select');
+                $category = $row['category'] ?? null;
+            }
+            $helplist = $category === null ? [] : \Faoxima\Core\Database\Db::select('help', '*', 'category', $category, 'fetchAll');
             $helpidos = ['inline_keyboard' => \Faoxima\Telegram\Support\FeatureFunctionsHelpers::rxHelpTopicButtons($helplist)];
             $helpidos['inline_keyboard'][] = [
                 ['text' => $textbotlang['users']['backmenu'], 'callback_data' => "helpbtns", '_rxcolor' => 'navigation:help_back'],
             ];
             $json_list_help = json_encode($helpidos);
-            Editmessagetext($from_id, $message_id, $textbotlang['users']['selectoption'], $json_list_help, 'HTML');
+            Editmessagetext($from_id, $message_id, $helplist ? $textbotlang['users']['selectoption'] : 'راهنمایی در این دسته پیدا نشد.', $json_list_help, 'HTML');
             break;
         case 'help_topic':
             deletemessage($from_id, $message_id);

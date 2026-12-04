@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Faoxima\Admin\Reporting\PanelReport;
 use Faoxima\Admin\Security\WebAccess;
+use Faoxima\Admin\Web\Pages\ConnectionGuides;
 use Faoxima\Admin\Web\Pages\DirectCryptoSettings;
 use Faoxima\Admin\Web\Pages\FinancePage;
 use Faoxima\Admin\Web\Pages\PanelEngagement;
@@ -14,6 +15,8 @@ use Faoxima\Admin\Web\Support\PanelNavigation;
 use Faoxima\Payments\Crypto\ManualCrypto;
 use Faoxima\Payments\Gateways\Credentials;
 use Faoxima\Payments\Gateways\Nowpayments\Client as NowPayments;
+use Faoxima\Telegram\Keyboard\CatalogMenus;
+use Faoxima\Telegram\Routing\ConversationRoutes;
 
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 require_once dirname(__DIR__, 2) . '/jdf.php';
@@ -56,6 +59,18 @@ check(PanelAccess::allows($admin, 'reports.php') && !PanelAccess::allows($staff,
     'Report access and staff write access are checked independently');
 check(PanelNavigation::search($staff, '101', 'گزارش') === [] && PanelNavigation::search($admin, '101', 'گزارش') !== [],
     'Navigation search follows the same permissions');
+$adminAreas = PanelNavigation::areas($admin, '101');
+$staffAreas = PanelNavigation::areas($staff, '101');
+$routes = array_merge(...array_map(static fn (array $group): array => array_column($group[2], 0), PanelNavigation::groups($admin, '101')));
+check(count($routes) === count(array_unique($routes)) && array_diff($routes, array_map('basename', glob(dirname(__DIR__, 2) . '/panel/*.php'))) === [],
+    'Each directory page appears once and resolves to an actual panel route');
+check(PanelAccess::allows($staff, 'workspace.php') && !PanelAccess::allows($staff, 'workspace.php', 'POST')
+    && !isset($staffAreas['monitoring'], $staffAreas['settings']) && isset($adminAreas['monitoring'], $adminAreas['settings']),
+    'The directory exposes only usable areas and remains read-only for staff');
+check(PanelNavigation::area('productedit.php') === 'sales'
+    && PanelNavigation::search($admin, '101', 'آموزش دانلود')[0]['url'] === 'guides.php'
+    && PanelNavigation::search($admin, '101', 'آمادگی فروش')[0]['url'] === 'readiness.php'
+    && PanelNavigation::search($staff, '101', 'آمادگی فروش') === [], 'Search ranks titles and matches contextual terms without leaking admin pages');
 check(PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'https://panel.test', 'HTTP_HOST' => 'panel.test', 'HTTPS' => 'on'])
     && !PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'http://panel.test', 'HTTP_HOST' => 'panel.test', 'HTTPS' => 'on'])
     && !PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'https://sibling.test', 'HTTP_HOST' => 'panel.test', 'HTTP_SEC_FETCH_SITE' => 'same-site']),
@@ -239,4 +254,38 @@ $all = PanelReport::load($pdo, PanelReport::filters($paymentDay));
 check((int) $all['all']['net'] === 65000, 'Administrative wallet credit is excluded from external receipts');
 rejects(static fn () => PanelReport::filters(['period' => 'custom', 'from' => '۱۴۰۴/۱۲/۳۱', 'to' => '۱۴۰۴/۱۲/۳۱']), 'Invalid Jalali dates are rejected');
 
-echo "Admin workspace access, credential revocation, guarded settings, support departments, payment cards, dense logs and report totals passed.\n";
+$pdo->exec('CREATE TABLE help (id INT AUTO_INCREMENT PRIMARY KEY, name_os VARCHAR(149), category VARCHAR(149),
+    Description_os TEXT, Media_os VARCHAR(1000), type_Media_os VARCHAR(20), app_title VARCHAR(200), app_link TEXT) ENGINE=InnoDB');
+$newGuide = ['id' => '', 'action' => 'save', 'revision' => PanelSettings::revision([], $key), 'name_os' => 'راهنمای آزمون',
+    'category' => 'اندروید', 'Description_os' => 'تنظیمات اتصال', 'type_Media_os' => 'photo',
+    'Media_os' => 'TEST_PRIVATE_FILE_ID', 'app_link' => 'https://downloads.example.test/setup'];
+rejects(static fn () => ConnectionGuides::save($pdo, array_replace($newGuide, ['app_link' => 'file:///etc/hosts']), $key, '101'),
+    'Guide links cannot use file URLs');
+ConnectionGuides::save($pdo, $newGuide, $key, '101');
+$guide = ConnectionGuides::listing($pdo, 'اندروید', 1)['rows'][0];
+check($guide['name_os'] === 'راهنمای آزمون' && $guide['Media_os'] === 'TEST_PRIVATE_FILE_ID'
+    && ConnectionGuides::listing($pdo, '%', 1)['count'] === 0, 'Guide rows use the bot schema and literal search terms');
+$longCategory = str_repeat('آموزش', 9);
+$pdo->prepare('UPDATE help SET category = ? WHERE id = ?')->execute([$longCategory, $guide['id']]);
+$keyboard = json_decode(CatalogMenus::help($pdo, 'بازگشت'), true, flags: JSON_THROW_ON_ERROR);
+$button = $keyboard['inline_keyboard'][0][0];
+$matched = [];
+check($button['text'] === $longCategory && strlen($button['callback_data']) <= 64
+    && ConversationRoutes::help($button['callback_data'], '', [], $matched) === 'help_category_id'
+    && $matched[1] === (string) $guide['id']
+    && ConversationRoutes::help('helpctgoryـاندروید', '', [], $matched) === 'help_category',
+    'Long guide categories fit Telegram callback limits while existing buttons remain routable');
+$pdo->prepare('UPDATE help SET category = ? WHERE id = ?')->execute([$guide['category'], $guide['id']]);
+rejects(static fn () => ConnectionGuides::save($pdo, $newGuide, $key, '101'), 'A duplicate guide title is rejected');
+$edit = array_replace($newGuide, ['id' => (string) $guide['id'], 'revision' => PanelSettings::revision($guide, $key),
+    'name_os' => 'راهنمای جدید']);
+ConnectionGuides::save($pdo, $edit, $key, '101');
+rejects(static fn () => ConnectionGuides::save($pdo, $edit, $key, '101'), 'A stale version cannot overwrite a guide');
+$currentGuide = ConnectionGuides::find($pdo, (string) $guide['id']);
+$remove = ['id' => (string) $guide['id'], 'action' => 'remove', 'revision' => PanelSettings::revision($currentGuide, $key)];
+rejects(static fn () => ConnectionGuides::save($pdo, $remove, $key, '101'), 'Deleting a guide requires confirmation');
+ConnectionGuides::save($pdo, $remove + ['confirm_remove' => '1'], $key, '101');
+check(ConnectionGuides::listing($pdo, '', 1)['count'] === 0
+    && !$pdo->query("SELECT 1 FROM fx_activity WHERE details LIKE '%TEST_PRIVATE_FILE_ID%'")->fetchColumn(), 'Guide audit records omit media values');
+
+echo "Admin directory access and search, guide editing, credential revocation, guarded settings, payment cards, logs and reports passed.\n";

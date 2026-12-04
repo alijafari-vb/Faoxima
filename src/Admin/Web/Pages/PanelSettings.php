@@ -54,6 +54,7 @@ final class PanelSettings
         $miniapp = [
             'forced_miniapp_mode' => $switch('هدایت کاربر به مینی‌اپ'),
             'miniapp_ticket_mode' => $switch('ارجاع تیکت به مینی‌اپ'),
+            'categoryhelp' => $switch('دسته‌بندی راهنماهای بات'),
             'auto_remove_reply_keyboard' => $switch('حذف کیبورد قبلی هنگام شروع مجدد', 'on', 'off'),
             'statusnamecustom' => $switch('اجازهٔ تغییر نام نمایشی', 'onnamecustom', 'offnamecustom'),
             'subscription_link_button' => $switch('دکمهٔ دریافت لینک اشتراک'),

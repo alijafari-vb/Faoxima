@@ -11,15 +11,15 @@ final class CatalogMenus
     {
         $rows = [];
         $seen = [];
-        $stmt = $pdo->prepare('SELECT * FROM help');
+        $stmt = $pdo->prepare('SELECT id, category FROM help ORDER BY id');
         $stmt->execute();
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
             $name = $row['category'];
-            if ($name == null || in_array($name, $seen)) {
+            if ($name === null || $name === '' || isset($seen[$name])) {
                 continue;
             }
-            $seen[] = $name;
-            $rows[] = [['text' => $name, 'callback_data' => 'helpctgoryـ' . $name]];
+            $seen[$name] = true;
+            $rows[] = [['text' => $name, 'callback_data' => 'helpcat_' . $row['id']]];
         }
         return self::encode($rows, $back, 'backuser');
     }

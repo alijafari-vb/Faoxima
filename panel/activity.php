@@ -38,12 +38,7 @@ $activityScope = [];
     <?php require __DIR__ . '/header.php'; ?>
     <main id="main-content">
         <div class="wrapper">
-            <header class="fx-ops-heading">
-                <div class="fx-activity__heading">
-                    <span class="fx-activity__symbol"><?= Icons::icon('list') ?></span>
-                    <div><h1>سوابق فعالیت‌ها</h1><p>رویدادهای حساب، اشتراک و کیف پول را از یک جا بررسی کنید.</p></div>
-                </div>
-            </header>
+            <nav class="panel-directory__head" aria-label="مسیر صفحه"><a class="text-link" href="workspace.php?area=monitoring"><?= Icons::icon('arrow-right') ?> گزارش و نظارت</a></nav>
             <nav class="fx-ops-tabs" aria-label="نمایش سریع سوابق">
                 <a href="activity.php"<?= $_GET === [] ? ' aria-current="page"' : '' ?>>همهٔ رویدادها</a>
                 <?php foreach (ActivityHistory::GROUPS as $key => [$label]): ?>

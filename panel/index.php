@@ -144,7 +144,7 @@ unset($adminWebPage);
                     <div class="page-head__sub"><?php echo function_exists('jdate') ? jdate('l، j F Y') : date('Y/m/d'); ?></div>
                 </div>
                 <div class="chip-row">
-                    <a href="invoice.php" class="chip"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('receipt', 'svg-icon svg-sm'); ?><span>سفارش‌های خرید</span></a>
+                    <a href="workspace.php" class="chip"><?= \Faoxima\Admin\Web\Support\Icons::icon('grid', 'svg-icon svg-sm') ?><span>ابزارهای مدیریت</span></a>
                     <a href="reports.php" class="chip"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('chart-bar', 'svg-icon svg-sm'); ?><span>گزارش‌ها</span></a>
                 </div>
             </div>

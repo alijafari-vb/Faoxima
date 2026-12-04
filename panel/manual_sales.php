@@ -20,7 +20,7 @@ header('Referrer-Policy: no-referrer');
 require_once dirname(__DIR__) . '/jdf.php';
 
 $tabs = ['subscriptions' => 'اشتراک‌های دستی', 'orders' => 'سفارش‌های دستی', 'sale' => 'فروش دستی', 'renew' => 'تمدید دستی', 'attach' => 'افزودن به فروش دستی'];
-$tabIcons = ['subscriptions' => '📦', 'orders' => '📋', 'sale' => '🆕', 'renew' => '🔄', 'attach' => '📥'];
+$tabIcons = ['subscriptions' => 'package', 'orders' => 'receipt', 'sale' => 'plus', 'renew' => 'refresh', 'attach' => 'link'];
 $filterIcons = ['paid' => '✅', 'unpaid' => '❌', 'renew' => '🔄', 'sale' => '🆕', 'debt' => '🧾', 'review' => '🧰'];
 $input = static fn (array $source, string $key): string => is_string($source[$key] ?? null) ? trim($source[$key]) : '';
 $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -309,24 +309,23 @@ $formatKind = ManualSales::kindLabel(...);
     <title>فروش دستی مدیریت | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=1">
-    <link rel="stylesheet" href="css/manual-sales.css?v=2">
+    <link rel="stylesheet" href="css/manual-sales.css?v=3">
     <script src="js/theme.js?v=workspace1" defer></script>
     <script src="js/subscriptions.js?v=1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <main id="main-content"><div class="wrapper aw ms-workspace">
-    <header class="aw-hero">
-        <div class="aw-hero__identity"><span class="aw-hero__mark"><?= Icons::icon('cart-check') ?></span>
-            <div><h1>فروش دستی مدیریت</h1><p>صدور، تمدید و پیگیری ماندهٔ پرداخت هر اشتراک</p></div></div>
+    <header class="aw-page-title">
+        <h1>فروش دستی مدیریت</h1>
         <div class="aw-filter__actions">
-            <a class="btn btn-outline" href="<?= $escape($previous) ?>">↩️ بازگشت</a>
-            <a class="btn btn-outline" href="reports.php?tab=manual_sales">📊 گزارش فروش دستی</a>
+            <a class="btn btn-outline" href="<?= $escape($previous) ?>"><?= Icons::icon('arrow-right') ?> بازگشت</a>
+            <a class="btn btn-outline" href="reports.php?tab=manual_sales"><?= Icons::icon('chart-bar') ?> گزارش فروش دستی</a>
         </div>
     </header>
     <nav class="aw-tabs" aria-label="بخش‌های فروش دستی مدیریت">
         <?php foreach ($tabs as $key => $label): ?>
-        <a href="<?= $escape($url(['tab' => $key])) ?>"<?= $key === $tab ? ' aria-current="page"' : '' ?>><?= $tabIcons[$key] ?> <?= $label ?></a>
+        <a href="<?= $escape($url(['tab' => $key])) ?>"<?= $key === $tab ? ' aria-current="page"' : '' ?>><?= Icons::icon($tabIcons[$key]) ?> <?= $label ?></a>
         <?php endforeach; ?>
     </nav>
     <?php if ($error !== ''): ?><div class="aw-notice aw-notice--error" role="alert"><?= $escape($error) ?></div><?php endif; ?>

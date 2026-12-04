@@ -44,13 +44,13 @@ final class Pagination
         }, (string)$n);
     }
 
-    public static function fx_pager_html(int $page, int $pages, int $total, int $shown, string $baseUrl, array $keepParams = [], string $pageParam = 'p'): string
+    public static function fx_pager_html(int $page, int $pages, int $total, int $shown, string $baseUrl, array $keepParams = [], string $pageParam = 'p', ?int $pageSize = null): string
     {
         if ($total === 0) {
             return '<div class="mdt-foot"><div class="mdt-info">هیچ ردیفی برای نمایش نیست</div></div>';
         }
 
-        $perPage = $shown > 0 ? $shown : 1;
+        $perPage = $pageSize ?? max(1, $shown);
         $start = (($page - 1) * $perPage) + 1;
         $end = min($start + $shown - 1, $total);
 

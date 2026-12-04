@@ -20,16 +20,21 @@ $__owner = $adminnumber ?? null;
 $__hdr_can_manage_subscriptions = \Faoxima\Admin\Web\Support\PanelAccess::allows($__header_admin, 'subscriptions.php', 'GET', $__owner);
 $__user = htmlspecialchars((string) ($_SESSION['user'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $__title = \Faoxima\Admin\Web\Support\PanelNavigation::title($__current);
+$__areas = \Faoxima\Admin\Web\Support\PanelNavigation::areas($__header_admin, $__owner);
+$__shortcuts = \Faoxima\Admin\Web\Support\PanelNavigation::shortcuts($__header_admin, $__owner);
+$__area = $__current === 'workspace.php' && is_string($_GET['area'] ?? null)
+    ? $_GET['area'] : \Faoxima\Admin\Web\Support\PanelNavigation::area($__current);
+if ($__current === 'workspace.php' && isset($__areas[$__area])) {
+    $__title = $__areas[$__area][0];
+}
 if (method_exists(\Faoxima\Admin\Web\Support\Schema::class, 'faoxima_schema_ready') && isset($pdo) && $pdo instanceof PDO) {
     try { \Faoxima\Admin\Web\Support\Schema::faoxima_schema_ready($pdo); } catch (\Throwable $e) { error_log('[header] schema_ready failed: ' . $e->getMessage()); }
 }
 
-$__hdr_users_total = null;
 $__hdr_new_orders  = 0;
 $__hdr_notif_latest = 0;
 if (isset($pdo) && $pdo instanceof PDO) {
     try {
-        $__hdr_users_total = (int)$pdo->query("SELECT COUNT(*) FROM user")->fetchColumn();
         $__hdr_since = time() - 86400;
         $__hdr_q = $pdo->prepare("SELECT COUNT(*), COALESCE(MAX(time_sell + 0),0) FROM invoice WHERE time_sell >= :since AND (status = 'active' OR status = 'end_of_time' OR status = 'end_of_volume' OR status = 'sendedwarn' OR status = 'send_on_hold') AND name_product != 'سرویس تست'");
         $__hdr_q->bindValue(':since', (int)$__hdr_since, PDO::PARAM_INT);
@@ -41,7 +46,6 @@ if (isset($pdo) && $pdo instanceof PDO) {
         error_log('[header] counts failed: ' . $e->getMessage());
     }
 }
-$__hdr_users_label = $__hdr_users_total !== null ? number_format($__hdr_users_total) : '';
 $__hdr_open_tickets = 0;
 $__hdr_ticket_latest = 0;
 $__hdr_ticket_seen = 0;
@@ -56,19 +60,6 @@ if (isset($pdo) && $pdo instanceof PDO) {
 }
 $__hdr_tickets_unseen = ($__hdr_ticket_latest > $__hdr_ticket_seen) ? 1 : 0;
 $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
-$__hdr_pending_receipts = 0;
-$__hdr_forapp_pending = 0;
-if ($__hdr_can_manage_subscriptions && isset($pdo) && $pdo instanceof PDO) {
-    try {
-        $__hdr_receipt_scope = method_exists(\Faoxima\Payments\Receipts\ReceiptActions::class, 'rxReceiptListScopeSql') ? \Faoxima\Payments\Receipts\ReceiptActions::rxReceiptListScopeSql() : "Payment_Method = 'cart to cart'";
-        $__hdr_pending_receipts = (int)$pdo->query("SELECT COUNT(*) FROM Payment_report WHERE " . $__hdr_receipt_scope . " AND payment_Status = 'waiting'")->fetchColumn();
-    } catch (\Throwable $e) {}
-    try {
-        if (method_exists(\Faoxima\Payments\Receipts\ReceiptRuntime::class, 'rx_sbv_has_schema') && \Faoxima\Payments\Receipts\ReceiptRuntime::rx_sbv_has_schema()) {
-            $__hdr_forapp_pending = (int)$pdo->query("SELECT COUNT(*) FROM card_sms_payment csp JOIN Payment_report pr ON pr.id_order = csp.id_order WHERE pr.payment_Status = 'waiting'")->fetchColumn();
-        }
-    } catch (\Throwable $e) {}
-}
 ?>
 
 <script>
@@ -360,13 +351,10 @@ if ($__hdr_can_manage_subscriptions && isset($pdo) && $pdo instanceof PDO) {
                 data-search-csrf="<?= htmlspecialchars(\Faoxima\Admin\Web\Support\Csrf::fx_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
             <div class="hdr-search__dd">
                 <div class="hdr-search__quick">
-                    <a href="users.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('users', 'svg-icon'); ?><span>کاربران</span></a>
-                    <?php if ($__hdr_can_manage_subscriptions): ?>
-                        <a href="subscriptions.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('list', 'svg-icon'); ?><span>اشتراک‌ها</span></a>
-                    <?php endif; ?>
-                    <a href="invoice.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('receipt', 'svg-icon'); ?><span>سفارش‌های خرید</span></a>
-                    <a href="product.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('package', 'svg-icon'); ?><span>محصولات</span></a>
-                    <?php if ($__hdr_can_manage_subscriptions): ?><a href="reports.php"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('chart-bar', 'svg-icon'); ?><span>گزارش‌ها</span></a><?php endif; ?>
+                    <?php foreach ($__shortcuts as [$__link, $__label, $__icon]): ?>
+                        <a href="<?= $__link ?>"><?= \Faoxima\Admin\Web\Support\Icons::icon($__icon, 'svg-icon') ?><span><?= $__label ?></span></a>
+                    <?php endforeach; ?>
+                    <a href="workspace.php"><?= \Faoxima\Admin\Web\Support\Icons::icon('grid', 'svg-icon') ?><span>همهٔ ابزارها</span></a>
                 </div>
                 <div class="hdr-search__results" id="hdrSearchResults"></div>
             </div>
@@ -422,7 +410,7 @@ if ($__hdr_can_manage_subscriptions && isset($pdo) && $pdo instanceof PDO) {
                 <?php if ($__hdr_can_manage_subscriptions): ?>
                 <a href="settings.php" class="menu-item">
                     <?= \Faoxima\Admin\Web\Support\Icons::icon('gear', 'svg-icon svg-sm') ?>
-                    <span>مرکز تنظیمات</span>
+                    <span>تنظیمات ربات</span>
                 </a>
                 <hr>
                 <?php endif; ?>
@@ -445,35 +433,24 @@ if ($__hdr_can_manage_subscriptions && isset($pdo) && $pdo instanceof PDO) {
                 <span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon('house') ?></span><span>نمای کلی</span>
             </a></li>
         </ul>
-        <?php
-        $__badges = ['users.php' => $__hdr_users_label, 'tickets.php' => $__hdr_open_tickets,
-            'receipts.php' => $__hdr_pending_receipts, 'forapp.php' => $__hdr_forapp_pending];
-        foreach (\Faoxima\Admin\Web\Support\PanelNavigation::groups($__header_admin, $__owner) as $__groupIndex => [$__label, $__icon, $__items]):
-            $__open = false;
-            foreach ($__items as [$__link]) {
-                $__open = $__open || \Faoxima\Admin\Web\Support\PanelNavigation::selected($__current, $__link);
-            }
-        ?>
-            <div class="nav-group<?= $__open ? ' open' : '' ?>">
-                <button type="button" class="nav-group__btn" aria-expanded="<?= $__open ? 'true' : 'false' ?>" aria-controls="panel-nav-<?= $__groupIndex ?>">
-                    <span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon($__icon) ?></span>
-                    <span class="nav-group__label"><?= $__label ?></span>
-                    <span class="nav-group__chevron"><?= \Faoxima\Admin\Web\Support\Icons::icon('chevron-down') ?></span>
-                </button>
-                <div class="nav-group__panel" id="panel-nav-<?= $__groupIndex ?>">
-                    <ul class="sidebar-menu">
-                    <?php foreach ($__items as [$__link, $__itemLabel, $__itemIcon]): ?>
-                        <li><a href="<?= $__link ?>"<?= \Faoxima\Admin\Web\Support\PanelNavigation::selected($__current, $__link) ? ' class="active" aria-current="page"' : '' ?>>
-                            <span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon($__itemIcon) ?></span><span><?= $__itemLabel ?></span>
-                            <?php if (!empty($__badges[$__link])): ?>
-                                <span class="menu-badge"><?= htmlspecialchars((string) $__badges[$__link], ENT_QUOTES, 'UTF-8') ?></span>
-                            <?php endif; ?>
-                        </a></li>
-                    <?php endforeach; ?>
-                    </ul>
-                </div>
-            </div>
-        <?php endforeach; ?>
+        <ul class="sidebar-menu" aria-label="دسترسی سریع">
+            <?php foreach ($__shortcuts as [$__link, $__itemLabel, $__itemIcon]): ?>
+                <li><a href="<?= $__link ?>"<?= \Faoxima\Admin\Web\Support\PanelNavigation::selected($__current, $__link) ? ' class="active" aria-current="page"' : '' ?>>
+                    <span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon($__itemIcon) ?></span><span><?= $__itemLabel ?></span>
+                    <?php if ($__link === 'tickets.php' && $__hdr_open_tickets > 0): ?><span class="menu-badge"><?= (int) $__hdr_open_tickets ?></span><?php endif; ?>
+                </a></li>
+            <?php endforeach; ?>
+        </ul>
+        <div class="sidebar-tools">
+            <a class="sidebar-tools__label" href="workspace.php"<?= $__current === 'workspace.php' && !isset($__areas[$__area]) ? ' aria-current="page"' : '' ?>>ابزارهای مدیریت</a>
+            <ul class="sidebar-menu">
+                <?php foreach ($__areas as $__key => [$__label, $__icon]): ?>
+                    <li><a href="workspace.php?area=<?= $__key ?>"<?= $__area === $__key && $__current === 'workspace.php' ? ' class="active" aria-current="page"' : '' ?><?= $__area === $__key && $__current !== 'workspace.php' ? ' data-current-area' : '' ?>>
+                        <span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon($__icon) ?></span><span><?= $__label ?></span>
+                    </a></li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
     </nav>
 
     <div class="sidebar-version" style="padding:14px 16px; border-top:1px solid var(--border-soft); display:flex; align-items:center;">
@@ -490,6 +467,7 @@ if ($__hdr_can_manage_subscriptions && isset($pdo) && $pdo instanceof PDO) {
 <div class="sidebar-overlay"></div>
 
 <?php if (isset($_SESSION['user']) && $_SESSION['user'] !== ''): ?>
+<link rel="stylesheet" href="css/panel-directory.css?v=1">
 <link rel="stylesheet" href="css/ads.css?v=adtheme112">
 <div id="fxAdModalHost" data-endpoint="ad_api.php" hidden></div>
 <script src="js/ads.js?v=ad1" defer></script>

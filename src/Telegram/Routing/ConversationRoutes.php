@@ -33,6 +33,7 @@ final class ConversationRoutes
     {
         return match (true) {
             (bool) (($text !== '' && $text == $datatextbot['text_help']) || $datain == "helpbtn" || $datain == "helpbtns" || $datain == "helpmenubtn" || $text == "/help" || $text == "help") => 'help_menu',
+            (bool) (preg_match('/^helpcat_([0-9]+)$/D', $datain, $dataget)) => 'help_category_id',
             (bool) (preg_match('/^helpctgoryـ(.*)/', $datain, $dataget)) => 'help_category',
             (bool) (preg_match('/^helpos_(.*)/', $datain, $dataget)) => 'help_topic',
             default => null,

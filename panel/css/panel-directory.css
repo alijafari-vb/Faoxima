@@ -1,0 +1,70 @@
+.sidebar-tools {
+    margin-block-start: 12px;
+    padding-block-start: 8px;
+    border-block-start: 1px solid var(--border-soft);
+}
+.sidebar-tools__label {
+    display: block;
+    padding: 8px 13px;
+    color: var(--text-muted);
+    font-size: .79rem;
+    font-weight: 650;
+}
+.sidebar-tools__label:is(:hover, :focus-visible, [aria-current]),
+.sidebar-tools a[data-current-area] { color: var(--accent-ink); }
+.sidebar-tools a[data-current-area] .menu-symbol { color: inherit; }
+
+.panel-directory { display: grid; gap: 18px; max-width: 1260px; }
+.panel-directory :is(h1, h2, p, ul) { margin: 0; }
+.panel-directory__head { display: grid; gap: 8px; }
+.panel-directory__head > a { justify-self: start; font-size: .86rem; }
+.panel-directory__head h1 { display: flex; align-items: center; gap: 10px; font-size: clamp(1.35rem, 3vw, 1.9rem); }
+.panel-directory__head h1 svg { color: var(--accent-ink); flex: 0 0 22px; }
+.panel-directory__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+.panel-directory__area, .panel-directory__section li > a {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-main);
+    text-decoration: none;
+}
+.panel-directory__area { min-height: 100px; padding: 16px; }
+.panel-directory .card + .card { margin-block-start: 0; }
+.panel-directory__area h2, .panel-directory__section h2 { font-size: 1rem; }
+.panel-directory__area p, .panel-directory__section small { display: block; color: var(--text-muted); font-size: .82rem; margin-block-start: 4px; }
+.panel-directory__icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent-ink); }
+.panel-directory__icon svg { width: 19px; height: 19px; }
+.panel-directory__arrow { color: var(--text-muted); width: 16px; height: 16px; }
+.panel-directory__section { padding: clamp(12px, 2.3vw, 20px); }
+.panel-directory__section ul { list-style: none; padding: 0; margin-block-start: 10px; }
+.panel-directory__section li + li { border-block-start: 1px solid var(--border-soft); }
+.panel-directory__section li > a { min-height: 62px; padding: 10px 6px; border-radius: var(--radius-md); }
+.panel-directory__section li > a:hover { background: var(--surface-2); }
+.panel-directory__section .aw-status { margin-inline-start: 5px; }
+.panel-directory__area:hover { border-color: var(--accent-mid); }
+.panel-directory a:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+.fx-activity__page-title { margin: 0; font-size: clamp(1.25rem, 3vw, 1.65rem); }
+
+.aw-status { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 3px 8px; font-size: .77rem; background: var(--surface-2); color: var(--text-muted); }
+.aw-status[data-state="ok"] { color: var(--success); background: var(--success-soft); }
+.aw-status[data-state="fail"] { color: var(--danger); background: var(--danger-soft); }
+.aw-status[data-state="pending"] { color: var(--warning); }
+.aw-status::before { content: ''; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.aw-checkline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 5px 12px; padding: 12px 0; border-top: 1px solid var(--border-soft); }
+.aw-checkline p { font-size: .83rem; color: var(--text-muted); }
+.aw-checkline > details { grid-column: 1 / -1; }
+.aw-checkline ul { padding-inline-start: 18px; }
+.aw-readiness .aw-card + .aw-card { margin-block-start: 0; }
+.aw-guide-card { display: grid; gap: 10px; align-content: start; }
+.aw-guide-card h2, .aw-guide-card p { overflow-wrap: anywhere; }
+.aw-guide-card .btn { justify-self: start; }
+.aw-guide-editor { display: grid; gap: 16px; }
+.aw-guide-editor input[type="checkbox"] { width: auto; }
+.aw-agent-card__heading { display: flex; gap: 8px; align-items: start; justify-content: space-between; flex-wrap: wrap; }
+.aw-agent-card details p { margin-block-start: 8px; }
+@media (max-width: 560px) {
+    .panel-directory { gap: 12px; }
+    .panel-directory__area { min-height: 78px; padding: 12px; }
+    .panel-directory__icon { width: 34px; height: 34px; }
+}

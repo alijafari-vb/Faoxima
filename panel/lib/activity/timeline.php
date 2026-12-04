@@ -100,7 +100,11 @@ foreach (ActivityHistory::GROUPS as $key => [, $kinds]) {
         <div class="fx-activity__heading">
             <span class="fx-activity__symbol"><?= Icons::icon('clock') ?></span>
             <div>
-                <h2 id="activity-heading"><?= $activityTitle ?></h2>
+                <?php if ($activityDirectory): ?>
+                    <h1 id="activity-heading" class="fx-activity__page-title"><?= $activityTitle ?></h1>
+                <?php else: ?>
+                    <h2 id="activity-heading"><?= $activityTitle ?></h2>
+                <?php endif; ?>
                 <?php if ($activity['available'] && !$activity['invalid_search'] && $activity['invalid_filters'] === []): ?>
                     <p>نمایش <?= Pagination::fx_persian_num(count($activity['items'])) ?> از <?= Pagination::fx_persian_num(number_format($activity['total'])) ?> رویداد</p>
                 <?php endif; ?>

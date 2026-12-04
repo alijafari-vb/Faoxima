@@ -13,7 +13,7 @@ final class PanelAccess
     private const IDLE_SECONDS = 1800;
     private const SESSION_SECONDS = 28800;
     private const STAFF_PAGES = [
-        'index.php', 'ad_api.php', 'logout.php', 'users.php', 'user.php', 'invoice.php',
+        'index.php', 'workspace.php', 'ad_api.php', 'logout.php', 'users.php', 'user.php', 'invoice.php',
         'product.php', 'service.php', 'tickets.php', 'operators.php',
     ];
     private const STAFF_POST = ['index.php', 'ad_api.php', 'logout.php', 'operators.php'];

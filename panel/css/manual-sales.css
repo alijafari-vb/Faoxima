@@ -18,11 +18,9 @@
 .ms-delivery img { width: min(180px, 100%); height: auto; border-radius: 10px; }
 .ms-link { display: flex; gap: 8px; margin-block: 4px; }
 .ms-link .btn { flex: none; }
-.ms-workspace .aw-tabs > a { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-mid); text-decoration: none; }
-.ms-workspace .aw-tabs > a:is(:hover, [aria-current]) { background: color-mix(in srgb, var(--accent) 26%, var(--surface-1)); }
-.ms-table thead th { background: var(--accent-soft); color: var(--accent-ink); }
+.ms-workspace .aw-tabs > a { gap: 7px; text-decoration: none; }
 .ms-table thead a { display: block; min-height: 28px; padding-block: 4px; white-space: normal; }
-.ms-table thead th[aria-sort]:not([aria-sort="none"]) { background: color-mix(in srgb, var(--accent) 25%, var(--surface-1)); }
+.ms-table thead th[aria-sort]:not([aria-sort="none"]) { color: var(--accent-ink); background: var(--accent-soft); }
 .ms-table tbody tr, .ms-table tbody td { background: transparent; }
 .ms-table td :is(a, bdi) { overflow-wrap: anywhere; }
 .ms-metric { display: inline-block; padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
