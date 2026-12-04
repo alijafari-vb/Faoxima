@@ -59,8 +59,8 @@ if (in_array($action, $workspaceActions, true)) {
                             if (SubscriptionWorkspace::verifiedIdentity($current, $fresh) && $fresh['link'] !== '') {
                                 if ($action === 'workspace_qr') {
                                     require_once dirname(__DIR__, 3) . '/vendor/autoload.php';
-                                    $qr = (new \\Endroid\\QrCode\\Builder\\Builder(
-                                        writer: new \\Endroid\\QrCode\\Writer\\PngWriter(),
+                                    $qr = (new \Endroid\QrCode\Builder\Builder(
+                                        writer: new \Endroid\QrCode\Writer\PngWriter(),
                                         data: $fresh['link'], size: 400, margin: 20
                                     ))->build();
                                     header('Content-Type: image/png');
@@ -75,7 +75,7 @@ if (in_array($action, $workspaceActions, true)) {
                                     require_once dirname(__DIR__, 3) . '/botapi.php';
                                     require_once dirname(__DIR__, 3) . '/function.php';
                                     SubscriptionWorkspace::addNote($pdo, $current, $adminId, 'درخواست ارسال لینک به مالک فعلی');
-                                    $delivery = sendmessage($ownerId, 'لینک اتصال اشتراک شما:' . "\\n" . htmlspecialchars($fresh['link'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), null, 'HTML');
+                                    $delivery = sendmessage($ownerId, 'لینک اتصال اشتراک شما:' . "\n" . htmlspecialchars($fresh['link'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), null, 'HTML');
                                     $state = DeliveryState::deliveryResultState($delivery);
                                     $feedback = $state === 'completed' ? ['success'=>'ارسال لینک تأیید شد.'] : ['notice'=>'نتیجه ارسال قطعی نیست؛ پیش از ارسال مجدد بررسی کنید.'];
                                 }
