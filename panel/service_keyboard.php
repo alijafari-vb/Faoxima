@@ -368,7 +368,7 @@ echo json_encode([
 
 <div class="skb-top">
     <div class="skb-brand">
-        <span class="lm"><img src="logo/faoxima.jpg" alt="faoxima" loading="lazy" width="30" height="30"></span>
+        <span class="lm" aria-hidden="true">◆</span>
         <span>دکمه‌های بخش‌های ربات</span>
     </div>
     <div class="skb-top-actions">

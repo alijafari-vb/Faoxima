@@ -9,13 +9,12 @@ elif locale -a 2>/dev/null | grep -qi '^C\.UTF-8$'; then
 fi
 
 readonly FAOXIMA_VERSION="1.3.5"
-readonly FAOXIMA_REPO="${FAOXIMA_REPOSITORY:-Mmd-Amir/Faoxima}"
+readonly FAOXIMA_REPO="${FAOXIMA_REPOSITORY:-alijafari-vb/yet-another-salesbot}"
 if [[ ! "$FAOXIMA_REPO" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
     printf '%s\n' 'FAOXIMA_REPOSITORY must use owner/repository format.' >&2
     exit 2
 fi
 readonly FAOXIMA_GITHUB="https://github.com/${FAOXIMA_REPO}"
-readonly FAOXIMA_TELEGRAM="https://t.me/faoxima"
 
 readonly DEFAULT_PROJECT_DIR="/opt/faoxima"
 _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -394,7 +393,7 @@ log_warn()   { log_message "WARN"   "$@"; }
 log_error()  { log_message "ERROR"  "$@"; }
 
 init_logging
-log_info "Faoxima installer ${FAOXIMA_VERSION} initialized (PID $$)"
+log_info "Sales Bot installer ${FAOXIMA_VERSION} initialized (PID $$)"
 
 get_installed_version() {
     local installed_version
@@ -482,7 +481,6 @@ show_animated_logo() {
     ui_box_line "$C_ORANGE" "$width" "${C_CYAN}Installed${C_RESET} : ${C_GREEN}${installed_version}${C_RESET}"
     [ -n "$latest_line" ] && ui_box_line "$C_ORANGE" "$width" "$latest_line"
     ui_box_line "$C_ORANGE" "$width" "${C_CYAN}GitHub${C_RESET}    : ${C_WHITE}${FAOXIMA_GITHUB}${C_RESET}"
-    ui_box_line "$C_ORANGE" "$width" "${C_CYAN}Telegram${C_RESET}  : ${C_WHITE}${FAOXIMA_TELEGRAM}${C_RESET}"
     ui_box_bottom "$C_ORANGE" "$width"
     printf '\n'
 }
@@ -1093,10 +1091,10 @@ check_ssl_status() {
 
 check_bot_status() {
     if [ -f "$ENV_FILE" ] && [ -f "$COMPOSE_FILE" ]; then
-        ui_ok "Faoxima Bot is installed at ${PROJECT_DIR}"
+        ui_ok "Sales Bot is installed at ${PROJECT_DIR}"
         check_ssl_status
     else
-        ui_err "Faoxima Bot is not installed"
+        ui_err "Sales Bot is not installed"
     fi
 }
 
@@ -1811,13 +1809,13 @@ install_bot() {
     [ -z "$install_source" ] && install_source="manual"
 
     if [ "$STAGING_SOURCE_DIR" != "$PROJECT_DIR" ] && [ -f "${STAGING_SOURCE_DIR}/docker-compose.yml" ] && [ ! -f "$COMPOSE_FILE" ]; then
-        ui_action "Relocating Faoxima source from ${STAGING_SOURCE_DIR} to ${PROJECT_DIR}..."
+        ui_action "Relocating Sales Bot source from ${STAGING_SOURCE_DIR} to ${PROJECT_DIR}..."
         mkdir -p "$PROJECT_DIR" || { ui_err "Failed to create project directory ${PROJECT_DIR}."; exit 1; }
-        cp -a "${STAGING_SOURCE_DIR}/." "${PROJECT_DIR}/" || { ui_err "Failed to copy Faoxima source into ${PROJECT_DIR}."; exit 1; }
+        cp -a "${STAGING_SOURCE_DIR}/." "${PROJECT_DIR}/" || { ui_err "Failed to copy Sales Bot source into ${PROJECT_DIR}."; exit 1; }
         normalize_source_permissions "$PROJECT_DIR" || { ui_err "Runtime permission normalization failed on ${PROJECT_DIR}."; exit 1; }
         cd "$PROJECT_DIR" || { ui_err "Failed to switch into ${PROJECT_DIR}."; exit 1; }
         rm -rf "$STAGING_SOURCE_DIR" || ui_warn "Failed to remove the staging directory ${STAGING_SOURCE_DIR} — you can delete it manually."
-        ui_ok "Faoxima source relocated to ${PROJECT_DIR}."
+        ui_ok "Sales Bot source relocated to ${PROJECT_DIR}."
     fi
 
     if [ ! -f "$COMPOSE_FILE" ]; then
@@ -1835,7 +1833,7 @@ install_bot() {
             fi
         fi
 
-        ui_action "Downloading Faoxima source..."
+        ui_action "Downloading Sales Bot source..."
         local zip_url
         zip_url=$(resolve_zip_url "$version_arg1" "$version_arg2")
 
@@ -1848,10 +1846,10 @@ install_bot() {
         [ -n "$extracted_dir" ] || { ui_err "Could not locate the extracted Faoxima directory."; exit 1; }
 
         mkdir -p "$PROJECT_DIR" || { ui_err "Failed to create project directory ${PROJECT_DIR}."; exit 1; }
-        cp -a "${extracted_dir}/." "${PROJECT_DIR}/" || { ui_err "Failed to copy Faoxima source into ${PROJECT_DIR}."; exit 1; }
+        cp -a "${extracted_dir}/." "${PROJECT_DIR}/" || { ui_err "Failed to copy Sales Bot source into ${PROJECT_DIR}."; exit 1; }
         normalize_source_permissions "$PROJECT_DIR" || { ui_err "Runtime permission normalization failed on ${PROJECT_DIR}."; exit 1; }
         rm -rf "$TMP_DOWNLOAD"
-        ui_ok "Faoxima source downloaded to ${PROJECT_DIR}."
+        ui_ok "Sales Bot source downloaded to ${PROJECT_DIR}."
     fi
 
     if [ ! -f "$COMPOSE_FILE" ]; then
@@ -2046,7 +2044,7 @@ install_bot() {
     fi
 
     ui_action "Initialising database tables via table.php..."
-    if ! run_table_migrations_until_ready app "" "" "" "$PROJECT_DIR" "Faoxima Bot"; then
+    if ! run_table_migrations_until_ready app "" "" "" "$PROJECT_DIR" "Sales Bot"; then
         ui_err "Fix the issue above, then re-run install."
         exit 1
     fi
@@ -2110,7 +2108,7 @@ install_additional_bot() {
     ensure_host_prerequisites || { ui_err "Host prerequisites could not be installed."; return 1; }
 
     if [ ! -f "$ENV_FILE" ] || [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Install the main Faoxima Bot first (option 1) before adding additional bots."
+        ui_err "Install the main Sales Bot first (option 1) before adding additional bots."
         return 1
     fi
     if ! dc ps -q db >/dev/null 2>&1 || [ -z "$(dc ps -q db 2>/dev/null)" ]; then
@@ -2174,7 +2172,7 @@ install_additional_bot() {
             fi
         fi
 
-        ui_action "Downloading Faoxima source for '${botname}'..."
+        ui_action "Downloading Sales Bot source for '${botname}'..."
         local zip_url
         zip_url=$(resolve_zip_url "$version_arg1" "$version_arg2")
         mkdir -p "$TMP_DOWNLOAD" || { ui_err "Failed to create temporary directory ${TMP_DOWNLOAD}."; return 1; }
@@ -2183,11 +2181,11 @@ install_additional_bot() {
         local extracted_dir
         extracted_dir=$(find "$TMP_DOWNLOAD" -mindepth 1 -maxdepth 1 -type d | head -1)
         [ -n "$extracted_dir" ] || { ui_err "Could not locate the extracted Faoxima directory."; return 1; }
-        cp -a "${extracted_dir}/." "${bot_dir}/" || { ui_err "Failed to copy Faoxima source into ${bot_dir}."; return 1; }
+        cp -a "${extracted_dir}/." "${bot_dir}/" || { ui_err "Failed to copy Sales Bot source into ${bot_dir}."; return 1; }
         rm -rf "$TMP_DOWNLOAD"
     else
-        ui_action "Copying Faoxima source from the existing local checkout at ${PROJECT_DIR}..."
-        cp -a "${PROJECT_DIR}/." "${bot_dir}/" || { ui_err "Failed to copy Faoxima source into ${bot_dir}."; return 1; }
+        ui_action "Copying Sales Bot source from the existing local checkout at ${PROJECT_DIR}..."
+        cp -a "${PROJECT_DIR}/." "${bot_dir}/" || { ui_err "Failed to copy Sales Bot source into ${bot_dir}."; return 1; }
         rm -rf "${bot_dir}/.env" "${bot_dir}/bots" "${bot_dir}/nginx/conf.d" "${bot_dir}"/docker-compose.bot-*.yml
     fi
     normalize_source_permissions "$bot_dir" || { ui_err "Runtime permission normalization failed on ${bot_dir}."; return 1; }
@@ -2777,7 +2775,7 @@ install_beta_additional_bot() {
         "${C_DIM}This is not an official release — use it for testing only.${C_RESET}"
 
     if [ ! -f "$ENV_FILE" ] || [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Install the main Faoxima Bot first (option 1) before adding additional bots."
+        ui_err "Install the main Sales Bot first (option 1) before adding additional bots."
         return 1
     fi
 
@@ -3147,7 +3145,7 @@ update_bot() {
     ensure_host_prerequisites || { ui_err "Host prerequisites could not be installed."; exit 1; }
 
     if [ ! -f "$ENV_FILE" ] || [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Faoxima Bot is not installed (no .env/docker-compose.yml at ${PROJECT_DIR})."
+        ui_err "Sales Bot is not installed (no .env/docker-compose.yml at ${PROJECT_DIR})."
         exit 1
     fi
 
@@ -3178,7 +3176,7 @@ update_bot() {
     db_user="$DB_USER"
     db_pass="$DB_PASS"
 
-    if ! update_bot_source "$PROJECT_DIR" "app" "Faoxima Bot" "$mode" "$version_arg1" "$version_arg2" "$zip_path" "$db_name" "$db_user" "$db_pass"; then
+    if ! update_bot_source "$PROJECT_DIR" "app" "Sales Bot" "$mode" "$version_arg1" "$version_arg2" "$zip_path" "$db_name" "$db_user" "$db_pass"; then
         exit 1
     fi
 
@@ -3225,10 +3223,10 @@ install_beta_bot() {
     db_user="$DB_USER"
     db_pass="$DB_PASS"
 
-    if ! update_bot_source "$PROJECT_DIR" "app" "Faoxima Bot" "github" "-beta" "" "" "$db_name" "$db_user" "$db_pass"; then
+    if ! update_bot_source "$PROJECT_DIR" "app" "Sales Bot" "github" "-beta" "" "" "$db_name" "$db_user" "$db_pass"; then
         return 1
     fi
-    ui_ok "Faoxima Bot switched to the latest Beta build."
+    ui_ok "Sales Bot switched to the latest Beta build."
 }
 
 remove_bot() {
@@ -3934,7 +3932,7 @@ set_max_connections() {
         "${C_DIM}Use 'Optimize Database & Server' for an automatic, server-aware value instead.${C_RESET}"
 
     if [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Faoxima Bot is not installed."
+        ui_err "Sales Bot is not installed."
         return 1
     fi
 
@@ -4018,7 +4016,7 @@ install_redis() {
         "${C_DIM}no persistence, safe to lose on restart.${C_RESET}"
 
     if [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Faoxima Bot is not installed."
+        ui_err "Sales Bot is not installed."
         return 1
     fi
 
@@ -4082,7 +4080,7 @@ optimize_database() {
         "${C_DIM}bot container. Aims to prevent 'Too many connections' and out-of-memory.${C_RESET}"
 
     if [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Faoxima Bot is not installed."
+        ui_err "Sales Bot is not installed."
         return 1
     fi
 
@@ -4466,7 +4464,7 @@ renew_ssl() {
         "${C_DIM}All bots (main + additional) share one certificate for this domain, so this covers all of them.${C_RESET}"
 
     if [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Faoxima Bot is not installed."
+        ui_err "Sales Bot is not installed."
         return 1
     fi
 
@@ -4522,7 +4520,7 @@ enable_ssl_auto_renew() {
         "${C_DIM}If less than 1 day of validity remains, renewal runs automatically.${C_RESET}"
 
     if [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Faoxima Bot is not installed."
+        ui_err "Sales Bot is not installed."
         return 1
     fi
 
@@ -4552,7 +4550,7 @@ change_domain() {
         "${C_DIM}Issues a new shared SSL cert and updates the webhook for every bot.${C_RESET}"
 
     if [ ! -f "$ENV_FILE" ]; then
-        ui_err "Faoxima Bot is not installed (${ENV_FILE} not found)."
+        ui_err "Sales Bot is not installed (${ENV_FILE} not found)."
         return 1
     fi
 
@@ -5309,7 +5307,7 @@ manage_phpmyadmin() {
         "${C_DIM}Disabling only stops its container — database data, volumes, and credentials are kept.${C_RESET}"
 
     if [ ! -f "$COMPOSE_FILE" ] || [ ! -f "$ENV_FILE" ]; then
-        ui_err "Faoxima Bot is not installed."
+        ui_err "Sales Bot is not installed."
         return 1
     fi
     if ! pma_compose_has_profile; then
@@ -5656,7 +5654,7 @@ menu_db_credentials() {
         "${C_DIM}Changes are applied to MySQL and config.php together, in real time.${C_RESET}"
 
     if [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Faoxima Bot is not installed."
+        ui_err "Sales Bot is not installed."
         return 1
     fi
 
@@ -5813,7 +5811,7 @@ menu_service_management() {
         "${C_DIM}PHP-FPM runs inside the app container — there is no separate PHP-FPM service.${C_RESET}"
 
     if [ ! -f "$COMPOSE_FILE" ]; then
-        ui_err "Faoxima Bot is not installed."
+        ui_err "Sales Bot is not installed."
         return 1
     fi
 
@@ -6054,10 +6052,10 @@ show_menu() {
 menu_bot() {
     show_logo
     ui_menu_list "Bot" \
-        "${C_WHITE}[1]${C_RESET} Install Faoxima Bot" \
+        "${C_WHITE}[1]${C_RESET} Install Sales Bot" \
         "${C_YELLOW}[2]${C_RESET} Install Beta" \
-        "${C_WHITE}[3]${C_RESET} Update Faoxima Bot" \
-        "${C_WHITE}[4]${C_RESET} Remove Faoxima Bot" \
+        "${C_WHITE}[3]${C_RESET} Update Sales Bot" \
+        "${C_WHITE}[4]${C_RESET} Remove Sales Bot" \
         "${C_RED}[5]${C_RESET} Back to main menu"
 
     local option

@@ -3,12 +3,6 @@
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\PanelNavigation;
 
-if (!method_exists(\Faoxima\Admin\Web\Support\AdBoot::class, 'fx_ad_gate')) {
-    http_response_code(503);
-    header('Retry-After: 3600');
-    exit;
-}
-\Faoxima\Admin\Web\Support\AdBoot::fx_ad_gate();
 
 // Panel version (read from the project root `version` file). Displayed in the
 // sidebar footer on every page. Always shown with a leading "v".

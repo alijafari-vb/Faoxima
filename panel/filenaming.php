@@ -33,7 +33,7 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="robots" content="noindex,nofollow">
-    <title>تنظیمات ارسال فایل توسط ربات | پنل فاکسیما</title>
+    <title>تنظیمات ارسال فایل توسط ربات</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat41">
     <link rel="stylesheet" href="css/filenaming.css?v=fn6">

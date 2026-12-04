@@ -178,7 +178,7 @@ final class AdClient
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_FRESH_CONNECT => true,
             CURLOPT_FORBID_REUSE => true,
-            CURLOPT_USERAGENT => 'FaoximaPanel',
+            CURLOPT_USERAGENT => 'SalesBotPanel',
             CURLOPT_HTTPHEADER => [
                 'Accept: application/json',
                 'Cache-Control: no-cache, no-store, max-age=0',
