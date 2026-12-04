@@ -93,6 +93,7 @@ $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string 
                 <?php if ($canRenew): ?>
                     <label data-renewal-field>مدت تمدید (روز)
                         <input type="text" dir="ltr" inputmode="decimal" name="days" maxlength="8" class="form-control" value="<?= $subscriptionEscape($renewalFields['days']) ?>">
+                        <span class="subscription-presets" aria-label="مدت سریع"><?php foreach ([7, 15, 30, 60, 90] as $preset): ?><button type="button" class="btn btn-outline" data-days-preset="<?= $preset ?>"><?= $subscriptionNum($preset) ?></button><?php endforeach; ?></span>
                     </label>
                     <label data-renewal-field>روش برخورد با ماندهٔ قبلی
                         <select name="policy" class="form-control">
@@ -116,7 +117,7 @@ $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string 
                     <?php endif; ?>
                 <?php endif; ?>
                 <label class="subscription-operation-reason">دلیل عملیات
-                    <input type="text" name="reason" required maxlength="200" class="form-control" value="<?= $subscriptionEscape($reason) ?>">
+                    <input type="text" name="reason" required maxlength="200" placeholder="مثلاً جبران قطعی سرویس" class="form-control" value="<?= $subscriptionEscape($reason) ?>">
                 </label>
             </div>
             <p class="subscription-data-note">تغییرات تنها پس از بررسی پیش‌نمایش و تأیید نهایی اعمال می‌شوند.</p>
