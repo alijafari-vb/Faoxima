@@ -52,7 +52,7 @@ $escape = static fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES | E
 <!doctype html>
 <html lang="fa" dir="rtl" data-theme="dark"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>اعتبار نمایندگی | فاکسیما</title>
+<title>اعتبار نمایندگی</title>
 <link rel="stylesheet" href="css/theme.css?v=contrast1"><link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
 <script src="js/theme.js?v=contrast1" defer></script></head><body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>

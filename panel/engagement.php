@@ -65,7 +65,7 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= $escape($title) ?> | فاکسیما</title>
+    <title><?= $escape($title) ?></title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>

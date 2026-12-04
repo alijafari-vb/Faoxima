@@ -80,7 +80,7 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>گزارش‌ها و تحلیل | فاکسیما</title>
+    <title>گزارش‌ها و تحلیل</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>

@@ -60,7 +60,7 @@ if (is_string($nameProduct)) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>مدیریت محصولات | ربات فاکسیما</title>
+    <title>مدیریت محصولات | ربات</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/product-pricing.css?v=1">
     <link rel="stylesheet" href="css/order_modal.css?v=ord1">

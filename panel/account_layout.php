@@ -143,7 +143,7 @@ unset($adminWebPage);
 
 <div class="kb-topbar">
     <div class="kb-topbar__brand">
-        <span class="logo-mark"><img src="logo/faoxima.jpg" alt="faoxima" loading="lazy" width="30" height="30"></span>
+        <span class="logo-mark" aria-hidden="true">◆</span>
         <span>چیدمان حساب</span>
     </div>
     <div class="kb-actions">

@@ -104,7 +104,7 @@ unset($adminWebPage);
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>فروش دستی | پنل فاکسیما</title>
+    <title>فروش دستی</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat41">
     <link rel="stylesheet" href="css/components.css?v=flat33">

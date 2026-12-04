@@ -63,7 +63,7 @@ $receiptDates = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>رسیدهای پرداخت | ربات فاکسیما</title>
+    <title>رسیدهای پرداخت | ربات</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat41">
     <script src="js/theme.js?v=contrast1" defer></script>
