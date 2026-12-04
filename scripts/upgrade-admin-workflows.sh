@@ -10,6 +10,8 @@ php=${PHP_BIN:-/usr/bin/php8.3}
 service=${FPM_SERVICE:-php8.3-fpm}
 oldest=ce8f7737b01357bd3c67efffeb9170a16c83aeea
 bases=(
+    380ddb6561f3cd106e3d3de255cfb027cf6d96d0
+    f8bdecc0cc0ade4d3c6bbdc808268d0a284530eb
     8cf3c20909fbc903797f295af858206e3775a9a3
     927d0df73c7479b82934e597ba55275cd2c87a77
     f7b7303553ae3ed04cdd5dc14ac85d5b951c0618
@@ -21,7 +23,7 @@ bases=(
     "$oldest"
 )
 [[ $target =~ ^[0-9a-f]{40}$ ]]
-git -C "$src" merge-base --is-ancestor "${bases[0]}" "$target"
+git -C "$src" merge-base --is-ancestor "8cf3c20909fbc903797f295af858206e3775a9a3" "$target"
 exec 9>"${LOCK_DIR:-/run/lock}/faoxima-$(basename "$app")-upgrade.lock"
 flock -n 9 || { echo 'Another upgrade holds the application lock.' >&2; exit 1; }
 as_app() (umask 022; runuser -u "$app_user" -- "$@")
