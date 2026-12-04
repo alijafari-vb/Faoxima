@@ -11,9 +11,13 @@ export function applyBrand(brand) {
     const $mark = document.querySelector('.brand-mark');
     const $title = document.querySelector('.brand-title');
 
-    const name = String(brand.name || '').trim() || 'ربات فروش';
-    const mark = String(brand.mark || '').trim() || (name.charAt(0) || 'S');
-    const title = String(brand.title || '').trim() || name;
+    const legacyBrand = /(?:faoxima|foxima|faxima|فاکسیما)/giu;
+    const rawName = String(brand.name || '');
+    const rawTitle = String(brand.title || '');
+    const oldBrand = /(?:faoxima|foxima|faxima|فاکسیما)/iu.test(rawName + ' ' + rawTitle);
+    const name = rawName.replace(legacyBrand, '').trim() || 'ربات فروش';
+    const mark = oldBrand ? 'S' : (String(brand.mark || '').trim() || 'S');
+    const title = rawTitle.replace(legacyBrand, '').trim() || name;
     const state = String(brand.avatar_state || '').trim() || (brand.logo_url ? 'custom' : 'initials');
     let logoUrl = state === 'custom' ? String(brand.logo_url || '').trim() : '';
 
@@ -69,10 +73,10 @@ export function applyBrand(brand) {
         const cfg = (typeof window !== 'undefined' && window.__APP_CONFIG__) || {};
         const persistMode = cfg.forceDark ? 'dark' : (brand.mode || '');
         localStorage.setItem('faoxima.brand', JSON.stringify({
-            name: brand.name || '',
-            mark: brand.mark || '',
-            title: brand.title || '',
-            logo_url: brand.logo_url || '',
+            name,
+            mark,
+            title,
+            logo_url: logoUrl,
             avatar_state: state,
             is_default_logo: !!brand.is_default_logo,
             accent: brand.accent || '',

@@ -44,8 +44,8 @@ const PAYMENT_METHODS = [
 ];
 
 const CARDS = [
-    { number: '6037998812345678', name: 'فروشگاه فاکسیما' },
-    { number: '6219861045678901', name: 'فروشگاه فاکسیما' },
+    { number: '6037998812345678', name: 'فروشگاه' },
+    { number: '6219861045678901', name: 'فروشگاه' },
 ];
 
 function serviceInfo(username) {
@@ -373,7 +373,7 @@ const MOCK_RESPONDERS = {
     // ---- brand / admin settings ----------------------------------------
     brand_info: () => ({
         is_admin: true,
-        name: 'Faoxima',
+        name: 'ربات فروش',
         mark: 'M',
         logo_url: '',
         mode: 'dark',

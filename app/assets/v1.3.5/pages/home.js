@@ -43,7 +43,7 @@ function brandMarkHtml() {
     }
     const state = String(source.avatar_state || (source.logo_url ? 'custom' : (source.mark ? 'initials' : ''))).trim();
     const mark = String(source.mark || '').trim() || 'F';
-    const title = String(source.title || source.name || 'Faoxima').trim();
+    const title = String(source.title || source.name || 'ربات فروش').trim();
     const logoUrl = state === 'custom' ? String(source.logo_url || '').trim() : '';
     const markHtml = logoUrl
         ? `<span class="brand-mark" aria-hidden="true" style="background:transparent;padding:0;overflow:hidden"><img src="${escapeHtml(logoUrl)}" alt="logo" style="width:100%;height:100%;object-fit:cover;border-radius:inherit" /></span>`

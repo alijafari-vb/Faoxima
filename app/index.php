@@ -93,6 +93,13 @@ if (is_file(__DIR__ . '/../config.php') && is_file(__DIR__ . '/../function.php')
 }
 
 
+$legacyBrand = '/(?:faoxima|foxima|faxima|فاکسیما)/iu';
+if (preg_match($legacyBrand, $brandName . ' ' . $brandTitle)) {
+    $brandMark = 'S';
+}
+$brandName = trim((string)preg_replace($legacyBrand, '', $brandName)) ?: FX_DEFAULT_BRAND_NAME;
+$brandTitle = trim((string)preg_replace($legacyBrand, '', $brandTitle));
+
 if (!in_array($brandLogoState, ['default', 'custom', 'initials'], true)) $brandLogoState = 'default';
 
 // A custom logo file always wins the state; if it's missing, fall back to initials

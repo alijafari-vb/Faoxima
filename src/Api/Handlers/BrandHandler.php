@@ -48,7 +48,10 @@ final class BrandHandler extends \Faoxima\Api\Handlers\BaseHandler
         $accent = strtolower(trim(self::readSetting('brand_accent')));
         $mode = strtolower(trim(self::readSetting('brand_mode', 'dark')));
 
-        if ($name === '') $name = self::DEFAULT_NAME;
+        $legacyBrand = '/(?:faoxima|foxima|faxima|فاکسیما)/iu';
+        if (preg_match($legacyBrand, $name . ' ' . $title)) $mark = 'S';
+        $name = trim((string)preg_replace($legacyBrand, '', $name)) ?: self::DEFAULT_NAME;
+        $title = trim((string)preg_replace($legacyBrand, '', $title));
         if ($mark === '') $mark = 'S';
         if (!preg_match('/^#[0-9a-fA-F]{6}$/', $accent)) $accent = '#7c5cff';
         if ($mode !== 'dark' && $mode !== 'light') $mode = 'dark';
