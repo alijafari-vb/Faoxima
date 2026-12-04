@@ -44,6 +44,11 @@ $liveLabel = match ($liveState) {
                         <?php if ($limit > 0): ?><span>حجم کل <bdi><?= $subscriptionEscape($traffic($limit)) ?></bdi></span><?php endif; ?>
                     </div>
                 </div>
+                <div class="subscription-quick-metrics">
+                    <div><span>درصد مصرف</span><strong><bdi><?= $limit > 0 ? $subscriptionNum($percent) . '٪' : 'نامحدود' ?></bdi></strong></div>
+                    <?php $daysLeft = max(0, (int) ceil(($snapshot['expire'] - time()) / 86400)); ?>
+                    <div<?= !$snapshot['pending'] && $snapshot['expire'] > 0 && $daysLeft <= 3 ? ' data-tone="warn"' : '' ?>><span>اعتبار باقی‌مانده</span><strong><?= $snapshot['pending'] ? 'شروع نشده' : ($snapshot['expire'] > 0 ? $subscriptionNum($daysLeft) . ' روز' : 'نامحدود') ?></strong></div>
+                </div>
                 <dl class="subscription-data">
                     <div><dt><?= Icons::icon('clock') ?> انقضا</dt><dd><?= $subscriptionEscape($expiry($snapshot['expire'], $snapshot['pending_duration'], $snapshot['pending'])) ?></dd></div>
                     <div><dt>آخرین اتصال</dt><dd><bdi dir="ltr"><?= $subscriptionEscape($date($onlineAt)) ?></bdi></dd></div>
@@ -105,5 +110,9 @@ $liveLabel = match ($liveState) {
             <div><dt>نام پلن</dt><dd><?= PlanLabel::escapedDisplay($invoice) ?></dd></div>
             <div><dt>وضعیت ثبت‌شده</dt><dd><span class="subscription-status" data-tone="<?= SubscriptionsPage::statusTone($invoice['Status']) ?>"><span class="subscription-dot"></span><?= $subscriptionEscape($statusLabels[$invoice['Status']] ?? 'نامشخص') ?></span></dd></div>
         </dl>
+        <div class="subscription-detail-tools">
+            <a class="btn btn-outline" href="subscriptions.php?owner=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><?= Icons::icon('package') ?> سایر اشتراک‌های کاربر</a>
+            <a class="btn btn-outline" href="subscriptions.php?panel=<?= $subscriptionEscape(rawurlencode($invoice['Service_location'])) ?>"><?= Icons::icon('server') ?> اشتراک‌های این پنل</a>
+        </div>
     </section>
 </div>
