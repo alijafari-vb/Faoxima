@@ -1,0 +1,96 @@
+<?php
+use Faoxima\Admin\Web\Pages\SubscriptionWorkspace;
+use Faoxima\Services\Subscriptions\SubscriptionInvoice;
+use Faoxima\Services\Subscriptions\SubscriptionTransfer;
+use Faoxima\Services\Fulfillment\DeliveryState;
+
+$workspaceScope = SubscriptionWorkspace::scope($invoice);
+$workspaceTokens = array_filter($_SESSION['fx_sub_workspace_tokens'] ?? [], static fn(array $v): bool => ($v['until'] ?? 0) > time());
+$workspaceActions = ['workspace_note','workspace_qr','workspace_send','workspace_transfer'];
+$workspaceReady = false;
+$workspaceNotes = $workspaceSamples = [];
+try {
+    $workspaceNotes = SubscriptionWorkspace::notes($pdo, $invoice);
+    SubscriptionWorkspace::record($pdo, $invoice, $snapshot);
+    $workspaceSamples = SubscriptionWorkspace::samples($pdo, $invoice);
+    $workspaceReady = true;
+} catch (Throwable $e) {
+    error_log('[subscription workspace] storage unavailable: ' . $e::class);
+}
+if (in_array($action, $workspaceActions, true)) {
+    $key = $input($_POST, 'workspace_token');
+    $entry = $workspaceTokens[$key] ?? [];
+    unset($workspaceTokens[$key]);
+    $_SESSION['fx_sub_workspace_tokens'] = $workspaceTokens;
+    $feedback = ['error' => 'درخواست معتبر نیست یا منقضی شده است. صفحه را دوباره باز کنید.'];
+    $confirmed = $input($_POST, 'confirmed') === '1';
+    $ownerId = (string) $invoice['id_user'];
+    $valid = $workspaceReady && ($entry['scope'] ?? '') === $workspaceScope && ($entry['admin'] ?? '') === $adminId;
+    $back = $detailUrl;
+    if ($valid) {
+        try {
+            if ($action === 'workspace_note') {
+                $feedback = SubscriptionWorkspace::addNote($pdo, $invoice, $adminId, $input($_POST, 'note'))
+                    ? ['success'=>'یادداشت خصوصی ثبت شد.'] : ['error'=>'یادداشت باید بین ۱ تا ۱۰۰۰ نویسه و بدون لینک باشد.'];
+            } elseif ($confirmed && SubscriptionWorkspace::verifiedIdentity($invoice, $snapshot)) {
+                if ($action === 'workspace_transfer') {
+                    $recipient = ServiceSearch::numericId($input($_POST, 'recipient'));
+                    if ($recipient !== null && $recipient !== $ownerId) {
+                        $feedback = ['error'=>'انتقال تأیید نشد. سوابق را بررسی کنید.'];
+                        // Record the actor and intent before calling the existing locked transfer flow.
+                        SubscriptionWorkspace::addNote($pdo, $invoice, $adminId, 'درخواست انتقال مالکیت به ' . $recipient);
+                        $result = SubscriptionTransfer::toUser($pdo, $provider, $invoice, $ownerId, $recipient);
+                        if ($result === '') {
+                            $feedback = ['success'=>'مالکیت اشتراک منتقل شد.'];
+                            $back = $url(['id'=>$id, 'owner'=>$recipient]);
+                        } else {
+                            $feedback = ['error'=>$result];
+                        }
+                    } else {
+                        $feedback = ['error'=>'شناسهٔ کاربر مقصد معتبر نیست.'];
+                    }
+                } elseif (SubscriptionInvoice::holdChange($pdo, $id)) {
+                    try {
+                        $current = SubscriptionsPage::find($pdo, $id);
+                        if ($current !== null && SubscriptionWorkspace::scope($current) === $workspaceScope) {
+                            $fresh = SubscriptionsPage::snapshot($pdo, $provider, $current, SubscriptionsPage::panel($current));
+                            if (SubscriptionWorkspace::verifiedIdentity($current, $fresh) && $fresh['link'] !== '') {
+                                if ($action === 'workspace_qr') {
+                                    require_once dirname(__DIR__, 3) . '/vendor/autoload.php';
+                                    $qr = (new \\Endroid\\QrCode\\Builder\\Builder(
+                                        writer: new \\Endroid\\QrCode\\Writer\\PngWriter(),
+                                        data: $fresh['link'], size: 400, margin: 20
+                                    ))->build();
+                                    header('Content-Type: image/png');
+                                    header('Content-Disposition: inline; filename="subscription-qr.png"');
+                                    header('X-Content-Type-Options: nosniff');
+                                    echo $qr->getString();
+                                    exit;
+                                }
+                                if ($action === 'workspace_send') {
+                                    require_once dirname(__DIR__, 3) . '/botapi.php';
+                                    require_once dirname(__DIR__, 3) . '/function.php';
+                                    SubscriptionWorkspace::addNote($pdo, $current, $adminId, 'درخواست ارسال لینک به مالک فعلی');
+                                    $delivery = sendmessage($ownerId, 'لینک اتصال اشتراک شما:' . "\\n" . htmlspecialchars($fresh['link'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), null, 'HTML');
+                                    $state = DeliveryState::deliveryResultState($delivery);
+                                    $feedback = $state === 'completed' ? ['success'=>'ارسال لینک تأیید شد.'] : ['notice'=>'نتیجه ارسال قطعی نیست؛ پیش از ارسال مجدد بررسی کنید.'];
+                                }
+                            }
+                        }
+                    } finally {
+                        SubscriptionInvoice::releaseChange($pdo, $id);
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[subscription workspace] action failed: ' . $e::class);
+            $feedback = ['error'=>'عملیات تأیید نشد؛ وضعیت اشتراک را بررسی کنید.'];
+        }
+    }
+    $_SESSION['fx_subscription_feedback'] = ['id'=>$id, 'messages'=>$feedback];
+    header('Location: ' . $back, true, 303);
+    exit;
+}
+$workspaceToken = bin2hex(random_bytes(24));
+$workspaceTokens[$workspaceToken] = ['scope'=>$workspaceScope, 'admin'=>$adminId, 'until'=>time()+900];
+$_SESSION['fx_sub_workspace_tokens'] = array_slice($workspaceTokens, -16, null, true);
