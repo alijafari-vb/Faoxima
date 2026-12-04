@@ -204,6 +204,9 @@ check(isset($expiryResult['success']), 'Fixed expiry is applied by the real prov
 $invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
 $current = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
 check($current['expire'] === $fixedExpiry, 'Exact expiry does not drift between preview and execution');
+check(\Faoxima\Services\Subscriptions\ServiceSearch::cachedPanelUserId($invoice) === '46', 'Renewal preserves the established Rebecca identity when clearing the usage cache');
+$invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
+check(\Faoxima\Services\Subscriptions\ServiceSearch::cachedPanelUserId($invoice) === '46', 'Refreshed invoice retains the verified identity');
 
 SubscriptionWorkspace::ensureSchema($pdo);
 check(SubscriptionWorkspace::addNote($pdo, $invoice, '1', 'یادداشت آزمایشی')
