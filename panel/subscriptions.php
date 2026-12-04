@@ -237,13 +237,14 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <link rel="stylesheet" href="css/subscriptions.css?v=6">
     <link rel="stylesheet" href="css/activity.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>
-    <script src="js/subscriptions.js?v=3" defer></script>
+    <link rel="stylesheet" href="css/subscription-detail.css?v=1">
+    <script src="js/subscriptions.js?v=4" defer></script>
 </head>
 <body>
 <section id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <section id="main-content">
-<div class="wrapper fx-subscription-admin">
+<div class="wrapper fx-subscription-admin<?= $invoice !== null ? ' fx-subscription-detail' : '' ?>">
     <?php if ($id === ''): ?>
         <div class="subscription-heading">
             <div class="subscription-heading__identity">
@@ -266,12 +267,14 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
                 <span class="subscription-icon"><?= Icons::icon('package') ?></span>
                 <div><span class="subscription-eyebrow"><?= $archived !== null ? 'سابقهٔ اشتراک بایگانی‌شده' : 'جزئیات اشتراک' ?></span>
                     <h1><bdi><?= $subscriptionEscape($invoice['username'] ?? $id) ?></bdi></h1>
+                    <?php if ($invoice !== null): ?><div class="subscription-hero-meta"><span>سفارش <bdi><?= $subscriptionEscape($id) ?></bdi></span><span><?= $subscriptionEscape($invoice['Service_location']) ?></span><span class="subscription-status" data-tone="<?= SubscriptionsPage::statusTone($invoice['Status']) ?>"><?= $subscriptionEscape($statusLabels[$invoice['Status']] ?? 'نامشخص') ?></span></div><?php endif; ?>
                 </div>
             </div>
             <?php if ($invoice !== null): ?>
                 <div class="subscription-buttons">
                     <a class="btn btn-outline" href="guides.php"><?= Icons::icon('circle-info') ?> راهنمای اتصال</a>
                     <a class="btn btn-outline" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><?= Icons::icon('user') ?> مدیریت کاربر</a>
+                    <?php if ($actions !== []): ?><a class="btn btn-primary" href="#subscription-operations"><?= Icons::icon('sliders') ?> مدیریت سرویس</a><?php endif; ?>
                     <a class="btn btn-outline subscription-refresh" href="<?= $subscriptionEscape($detailUrl) ?>"><?= Icons::icon('refresh') ?> بررسی دوباره</a>
                 </div>
             <?php endif; ?>
