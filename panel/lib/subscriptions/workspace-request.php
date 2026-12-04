@@ -27,7 +27,7 @@ if (in_array($action, $workspaceActions, true)) {
     $feedback = ['error' => 'درخواست معتبر نیست یا منقضی شده است. صفحه را دوباره باز کنید.'];
     $confirmed = $input($_POST, 'confirmed') === '1';
     $ownerId = (string) $invoice['id_user'];
-    $valid = $workspaceReady && ($entry['scope'] ?? '') === $workspaceScope && ($entry['admin'] ?? '') === $adminId;
+    $valid = $workspaceReady && ($entry['scope'] ?? '') === $workspaceScope && ($entry['admin'] ?? '') === $adminId && ($entry['action'] ?? '') === $action;
     $back = $detailUrl;
     if ($valid) {
         try {
@@ -95,6 +95,9 @@ if (in_array($action, $workspaceActions, true)) {
     header('Location: ' . $back, true, 303);
     exit;
 }
-$workspaceToken = bin2hex(random_bytes(24));
-$workspaceTokens[$workspaceToken] = ['scope'=>$workspaceScope, 'admin'=>$adminId, 'until'=>time()+900];
-$_SESSION['fx_sub_workspace_tokens'] = array_slice($workspaceTokens, -16, null, true);
+$workspaceFormTokens = [];
+foreach ($workspaceActions as $workspaceAction) {
+    $workspaceFormTokens[$workspaceAction] = $token = bin2hex(random_bytes(24));
+    $workspaceTokens[$token] = ['scope'=>$workspaceScope, 'admin'=>$adminId, 'action'=>$workspaceAction, 'until'=>time()+900];
+}
+$_SESSION['fx_sub_workspace_tokens'] = array_slice($workspaceTokens, -32, null, true);
