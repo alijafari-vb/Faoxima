@@ -64,7 +64,7 @@ $forecast = TrafficTrend::forecast($invoice, time());
         <?php if ($workspaceIdentity && in_array($snapshot['status'], ['active','on_hold'], true)): ?>
         <form method="post" action="<?= $subscriptionEscape($detailUrl) ?>" class="subscription-tool-card">
             <?php $workspaceForm('workspace_transfer'); ?>
-            <h3>انتقال مالکیت</h3><p>شرایط انتقال و عملیات باز در موتور اصلی بررسی می‌شوند. در برخی پنل‌ها لینک قبلی تغییر می‌کند.</p>
+            <h3>انتقال مالکیت</h3><p>شرایط انتقال و عملیات باز در موتور اصلی بررسی می‌شوند. در ربکا لینک قبلی تغییر می‌کند؛ در سایر پنل‌ها ممکن است مالک قبلی همچنان لینک اتصال را داشته باشد.</p>
             <label>شناسه تلگرام مقصد<input name="recipient" inputmode="numeric" dir="ltr" maxlength="24" required class="form-control"></label>
             <label><input type="checkbox" name="confirmed" value="1" required> انتقال مالکیت به شناسه واردشده را تأیید می‌کنم</label>
             <button type="submit" class="btn btn-soft-danger">انتقال مالکیت</button>
