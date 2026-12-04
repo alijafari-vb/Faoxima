@@ -35,6 +35,14 @@
                 field.querySelector('input,select').required = visible;
             }
         };
+        for (const button of form.querySelectorAll('[data-amount-preset]')) {
+            button.addEventListener('click', () => {
+                const input = amount.querySelector('input');
+                input.value = button.dataset.amountPreset;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.focus();
+            });
+        }
         form.addEventListener('change', updateAmount);
         updateAmount();
     }
