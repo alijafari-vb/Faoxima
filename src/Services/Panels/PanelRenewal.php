@@ -334,7 +334,14 @@ trait PanelRenewal
         }
         \Faoxima\Services\Fulfillment\DeliveryState::notificationCycleReset($invoice['id_invoice'], array('volume_cycle', 'time_cycle'), array('volume', 'volume_report', 'time', 'time_report'));
         if (($panel['type'] ?? '') != "WGDashboard") {
-            \Faoxima\Core\Database\Db::update("invoice", 'user_info', null, "id_invoice", $invoice['id_invoice']);
+            // Invalidate cached usage and delivery data, but retain the established
+            // Rebecca identity so a renewal cannot erase the account identity check.
+            $panelUserId = ($panel['type'] ?? '') === 'rebecca'
+                ? \Faoxima\Services\Subscriptions\ServiceSearch::cachedPanelUserId($invoice) : null;
+            $identityCache = $panelUserId === null ? null : json_encode([
+                'username' => (string) $invoice['username'], 'panel_user_id' => $panelUserId,
+            ], JSON_THROW_ON_ERROR);
+            \Faoxima\Core\Database\Db::update("invoice", 'user_info', $identityCache, "id_invoice", $invoice['id_invoice']);
         }
         \Faoxima\Core\Database\Db::update("invoice", 'uuid', null, "id_invoice", $invoice['id_invoice']);
         if (($invoice['Status'] ?? '') !== 'disablebyadmin') {
