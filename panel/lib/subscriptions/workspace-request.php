@@ -1,5 +1,7 @@
 <?php
 use Faoxima\Admin\Web\Pages\SubscriptionWorkspace;
+use Faoxima\Admin\Web\Pages\SubscriptionsPage;
+use Faoxima\Services\Subscriptions\ServiceSearch;
 use Faoxima\Services\Subscriptions\SubscriptionInvoice;
 use Faoxima\Services\Subscriptions\SubscriptionTransfer;
 use Faoxima\Services\Fulfillment\DeliveryState;
@@ -64,7 +66,9 @@ if (in_array($action, $workspaceActions, true)) {
                                     header('Content-Type: image/png');
                                     header('Content-Disposition: inline; filename="subscription-qr.png"');
                                     header('X-Content-Type-Options: nosniff');
-                                    echo $qr->getString();
+                                    $binary = $qr->getString();
+                                    SubscriptionInvoice::releaseChange($pdo, $id);
+                                    echo $binary;
                                     exit;
                                 }
                                 if ($action === 'workspace_send') {
