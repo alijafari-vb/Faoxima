@@ -1,0 +1,119 @@
+name: Faoxima regression
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.2', '8.4']
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci-local-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    env:
+      FAOXIMA_TEST_DB_USER: root
+      FAOXIMA_TEST_DB_PASSWORD: ci-local-password
+      FAOXIMA_TEST_USER: root
+      FAOXIMA_TEST_PASSWORD: ci-local-password
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: &php-test-extensions mysqli, pdo_mysql, curl, mbstring, intl, gd, zip
+          coverage: none
+      - name: Check project syntax
+        run: |
+          git ls-files -z '*.php' ':!:vendor/**' | xargs -0 -n 1 php -l
+          bash -n install.sh
+          bash -n docker/entrypoint.sh
+      - name: Run fixture-backed regressions
+        env:
+          MYSQL_PWD: ci-local-password
+        shell: bash
+        run: &php-fixture-regressions |
+          set -euo pipefail
+          export FAOXIMA_TEST_PANEL_STATE="$(mktemp -d)/panel.json"
+          php -S 127.0.0.1:43497 scripts/tests/service-search.php >/tmp/faoxima-service.log 2>&1 &
+          service_fixture=$!
+          php -S 127.0.0.1:43498 scripts/tests/admin-web-subscriptions.php >/tmp/faoxima-admin.log 2>&1 &
+          admin_fixture=$!
+          php -S 127.0.0.1:43500 scripts/tests/market-rates.php >/tmp/faoxima-market.log 2>&1 &
+          market_fixture=$!
+          trap 'kill "$service_fixture" "$admin_fixture" "$market_fixture" 2>/dev/null || true' EXIT
+          for port in 43497 43498 43500; do
+            for attempt in {1..20}; do
+              if (echo > "/dev/tcp/127.0.0.1/$port") 2>/dev/null; then break; fi
+              sleep 0.25
+            done
+          done
+          for test in scripts/tests/*.php; do
+            name=${test##*/}
+            name=${name%.php}
+            if [[ "$name" == 'market-rates' ]]; then
+              for mode in primary partial swapwallet wallex unavailable; do
+                php "$test" "$mode"
+              done
+              continue
+            fi
+            db="faoxima_${name//-/_}"
+            mysql --host=127.0.0.1 --user=root --execute="CREATE DATABASE $db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            export FAOXIMA_TEST_DSN="mysql:host=127.0.0.1;dbname=$db;charset=utf8mb4"
+            export FAOXIMA_ACTIVITY_TEST_DSN="$FAOXIMA_TEST_DSN"
+            php "$test"
+          done
+
+  activity-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-local-password
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --silent"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    env:
+      FAOXIMA_TEST_DB_USER: root
+      FAOXIMA_TEST_DB_PASSWORD: ci-local-password
+      FAOXIMA_TEST_USER: root
+      FAOXIMA_TEST_PASSWORD: ci-local-password
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: *php-test-extensions
+          coverage: none
+      - name: Run fixture-backed regressions
+        env:
+          MYSQL_PWD: ci-local-password
+        shell: bash
+        run: *php-fixture-regressions
+
+  miniapp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm install --no-package-lock --no-save playwright@1.65.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/tests/miniapp-subscriptions.cjs

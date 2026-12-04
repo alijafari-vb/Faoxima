@@ -1,40 +1,41 @@
 <?php
+
+require_once __DIR__ . '/../src/bootstrap.php';
+$adminWebPage = 'inbound.php';
+
+// legacy runtime bootstrap (global scope): session settings, config.php, ad_boot.php and library loads
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
 require_once __DIR__ . '/../jdf.php';
 
-$query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-$query->bindParam("username", $_SESSION["user"], PDO::PARAM_STR);
-$query->execute();
-$result = $query->fetch(PDO::FETCH_ASSOC);
-$query = $pdo->prepare("SELECT * FROM Inbound");
-$query->execute();
-$listinvoice = $query->fetchAll();
-if( !isset($_SESSION["user"]) || !$result ){
-    header('Location: login.php');
+if (\Faoxima\Admin\Web\Pages\InboundRequest::handle(
+        listinvoice: $listinvoice,
+        pdo: $pdo ?? null,
+        query: $query,
+        result: $result
+    ) !== true) {
+    unset($adminWebPage);
     return;
 }
+
+unset($adminWebPage);
 ?>
 <!DOCTYPE html>
-<html lang="fa" dir="rtl" data-color="blue">
+<html lang="fa" dir="rtl" data-theme="dark" data-color="blue">
   <head>
     <script>
-    (function(){try{var t=localStorage.getItem('faoxima_theme');
-    if(t!=='light'&&t!=='dark')t='dark';
-    document.documentElement.setAttribute('data-theme',t);
+    (function(){try{document.documentElement.setAttribute('data-theme',localStorage.getItem('faoxima_theme')==='light'?'light':'dark');
     var c=localStorage.getItem('faoxima_color');
     if(c)document.documentElement.setAttribute('data-color',c);}catch(e){}})();
     </script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>اینباندها — پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=flat50">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css">
-    <script src="js/theme.js?v=flat50" defer>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer>
 
 </script>
   </head>
@@ -47,7 +48,6 @@ if( !isset($_SESSION["user"]) || !$result ){
         <div class="page-head">
           <div>
             <div class="page-head__title">
-              <span class="symbol">
               لیست اینباند‌های مرزبان
             </div>
             <div class="page-head__sub">اینباند‌های ثبت‌شده در پنل‌های مرزبان</div>
@@ -57,13 +57,14 @@ if( !isset($_SESSION["user"]) || !$result ){
         <div class="card">
           <div class="card__head">
             <div class="card__title"><span class="symbol">/</span> اینباند‌ها</div>
-            <span class="chip">Inbounds</span>
+
           </div>
           <div class="table-wrap">
-            <table class="display app-table" id="inboundTable" style="width:100%">
+            <?php if (!$listinvoice): ?><p>هیچ اینباندی ثبت نشده است.</p><?php endif; ?>
+            <table class="app-table" id="inboundTable" style="width:100%">
               <thead>
                 <tr>
-                  <th>
+                  <th scope="col">ردیف</th>
                   <th>نام پنل</th>
                   <th>پروتکل</th>
                   <th>نام اینباند</th>
@@ -93,36 +94,7 @@ if( !isset($_SESSION["user"]) || !$result ){
     </section>
   </section>
 
-  <script src="https://code.jquery.com/jquery-3.7.0.min.js">
-
-</script>
-  <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js">
-
-</script>
-  <script>
-    $(document).ready(function() {
-      $('#inboundTable').DataTable({
-        language: {
-          search: "جستجو:",
-          lengthMenu: "نمایش _MENU_ ردیف",
-          info: "نمایش _START_ تا _END_ از _TOTAL_ ردیف",
-          infoEmpty: "هیچ ردیفی یافت نشد",
-          infoFiltered: "(فیلتر شده از _MAX_ ردیف کل)",
-          paginate: {
-            first: "اول",
-            last: "آخر",
-            next: "بعدی",
-            previous: "قبلی"
-          },
-          emptyTable: "هیچ اینباندی ثبت نشده است"
-        },
-        order: [[0, 'asc']],
-        pageLength: 25
-      });
-    });
-</script>
-
+  <script src="js/datatable.js"></script>
+  <script>FaoximaDT.init('#inboundTable', { pageSize: 25 });</script>
 </body>
 </html>
-
-

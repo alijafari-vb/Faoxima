@@ -1,381 +1,159 @@
 <?php
 
+declare(strict_types=1);
 
-if (!defined('FAOXIMA_SKIP_BOTAPI_ROUTER')) {
-    define('FAOXIMA_SKIP_BOTAPI_ROUTER', true);
-}
+use Faoxima\Admin\Web\Pages\DirectCryptoSettings;
+use Faoxima\Admin\Web\Pages\FinancePage;
+use Faoxima\Admin\Web\Pages\PanelSettings;
+use Faoxima\Admin\Web\Support\Csrf;
+use Faoxima\Admin\Web\Support\Icons;
+use Faoxima\Admin\Web\Support\PanelAccess;
+use Faoxima\Payments\Crypto\ManualCrypto;
+use Faoxima\Services\Subscriptions\ServiceSearch;
 
+require_once dirname(__DIR__) . '/src/bootstrap.php';
+Csrf::fx_session_start();
+require_once dirname(__DIR__) . '/config.php';
+require_once __DIR__ . '/lib/ad_boot.php';
 
-if (!defined('FAOXIMA_SKIP_BOTAPI_ROUTER')) {
-    define('FAOXIMA_SKIP_BOTAPI_ROUTER', true);
-}
-ini_set('session.cookie_samesite', 'Lax');
-ini_set('session.cookie_httponly', '1');
-session_start();
-header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-header('Pragma: no-cache');
-header('Expires: 0');
-require_once __DIR__ . '/../config.php';
-if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
-require_once __DIR__ . '/lib/icons.php';
-require_once __DIR__ . '/lib/textbot_edge.php';
-require_once __DIR__ . '/../re/rx/function/database_helpers_1.php';
+$admin = PanelAccess::current();
+$sections = array_filter(PanelSettings::sections(), static fn (array $section): bool => $section[2] === 'payment');
+$selected = is_string($_GET['section'] ?? null) && isset($sections[$_GET['section']]) ? $_GET['section'] : 'cards';
+$section = $sections[$selected];
+$sectionUrl = 'finance.php?section=' . rawurlencode($selected);
+$_SESSION['panel_settings_key'] ??= bin2hex(random_bytes(32));
+$sessionKey = $_SESSION['panel_settings_key'];
+$flashKey = 'panel_finance_flash';
+$flash = $_SESSION[$flashKey] ?? null;
+unset($_SESSION[$flashKey]);
 
-$query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-$query->bindValue(":username", $_SESSION["user"] ?? '', PDO::PARAM_STR);
-$query->execute();
-$adminRow = $query->fetch(PDO::FETCH_ASSOC);
-if (!isset($_SESSION["user"]) || !$adminRow) {
-    header('Location: login.php');
-    exit;
-}
-
-
-$FIN_GROUPS = [
-    'cart' => [
-        'title' => 'کارت به کارت',
-        'icon'  => 'wallet',
-        'fields' => [
-            ['type' => 'toggle', 'name' => 'Cartstatus',          'label' => 'فعال‌سازی کارت به کارت',     'on' => 'oncard',        'off' => 'offcard'],
-            ['type' => 'toggle', 'name' => 'Cartstatuspv',        'label' => 'دریافت رسید در پی‌وی',       'on' => 'oncardpv',      'off' => 'offcardpv'],
-            ['type' => 'text',   'name' => 'cardnumber',          'label' => 'شماره کارت',                  'placeholder' => '6037-XXXX-XXXX-XXXX'],
-            ['type' => 'text',   'name' => 'namecard',            'label' => 'نام صاحب کارت',               'placeholder' => 'علی محمدی'],
-            ['type' => 'text',   'name' => 'CartDirect',          'label' => 'پل ارتباطی کارت',             'placeholder' => '@username'],
-            ['type' => 'toggle', 'name' => 'statuscardautoconfirm','label' => 'تایید خودکار رسید کارت',     'on' => 'onautoconfirm', 'off' => 'offautoconfirm'],
-            ['type' => 'toggle', 'name' => 'autoconfirmcart',     'label' => 'تایید خودکار سفارش (بدون تایید رسید)', 'on' => 'onauto', 'off' => 'offauto'],
-            ['type' => 'toggle', 'name' => 'checkpaycartfirst',   'label' => 'بررسی پرداخت اولیه',          'on' => 'onpayverify',   'off' => 'offpayverify'],
-            ['type' => 'number', 'name' => 'minbalancecart',      'label' => 'حداقل مبلغ شارژ (T)',     'placeholder' => '20000', 'money' => true],
-            ['type' => 'number', 'name' => 'maxbalancecart',      'label' => 'حداکثر مبلغ شارژ (T)',    'placeholder' => '1000000', 'money' => true],
-            ['type' => 'number', 'name' => 'helpcart',            'label' => 'توضیحات راهنما (شناسه پیام)', 'placeholder' => '2'],
-            ['type' => 'number', 'name' => 'chashbackcart',       'label' => 'درصد کش‌بک (٪)',              'placeholder' => '0'],
-        ],
-    ],
-
-    'rial_gateways' => [
-        'title' => 'درگاه‌های ریالی',
-        'icon'  => 'dollar-sign',
-        'fields' => [
-
-            ['type' => 'toggle', 'name' => 'zarinpalstatus',      'label' => 'فعال‌سازی زرین‌پال',           'on' => 'onzarinpal',    'off' => 'offzarinpal'],
-            ['type' => 'secret', 'name' => 'merchant_zarinpal',   'label' => 'مرچنت زرین‌پال',               'placeholder' => 'مرچنت زرین‌پال'],
-            ['type' => 'number', 'name' => 'helpzarinpal',        'label' => 'راهنما زرین‌پال (شناسه پیام)', 'placeholder' => '2'],
-            ['type' => 'number', 'name' => 'chashbackzarinpal',   'label' => 'کش‌بک زرین‌پال (٪)',           'placeholder' => '0'],
-
-
-            ['type' => 'secret', 'name' => 'apiiranpay',          'label' => 'API IRanpay',                  'placeholder' => 'API key'],
-            ['type' => 'number', 'name' => 'chashbackiranpay2',   'label' => 'کش‌بک IRanpay۲ (٪)',           'placeholder' => '0'],
-        ],
-    ],
-
-    'crypto_gateways' => [
-        'title' => 'درگاه‌های ارزی / کریپتو',
-        'icon'  => 'globe',
-        'fields' => [
-
-            ['type' => 'toggle', 'name' => 'nowpaymentstatus',    'label' => 'فعال‌سازی NowPayment',          'on' => 'onnowpayment',  'off' => 'offnowpayment'],
-            ['type' => 'secret', 'name' => 'api_nowpayment',      'label' => 'API NowPayment',                'placeholder' => 'API key'],
-            ['type' => 'secret', 'name' => 'nowpayment_ipn_secret','label' => 'IPN Secret NowPayment',        'placeholder' => 'IPN secret (اختیاری ولی توصیه‌شده)'],
-            ['type' => 'number', 'name' => 'helpnowpayment',      'label' => 'راهنما (شناسه پیام)',          'placeholder' => '2'],
-            ['type' => 'number', 'name' => 'cashbacknowpayment',  'label' => 'کش‌بک (٪)',                     'placeholder' => '0'],
-            ['type' => 'number', 'name' => 'minbalancenowpayment','label' => 'حداقل مبلغ (T)',           'placeholder' => '20000', 'money' => true],
-            ['type' => 'number', 'name' => 'maxbalancenowpayment','label' => 'حداکثر مبلغ (T)',          'placeholder' => '1000000', 'money' => true],
-
-
-            ['type' => 'secret', 'name' => 'api_plisio',          'label' => 'API Plisio',                    'placeholder' => 'Plisio secret key'],
-            ['type' => 'number', 'name' => 'helpplisio',          'label' => 'راهنما Plisio',                 'placeholder' => '2'],
-            ['type' => 'number', 'name' => 'chashbackplisio',     'label' => 'کش‌بک Plisio (٪)',              'placeholder' => '0'],
-            ['type' => 'number', 'name' => 'minbalanceplisio',    'label' => 'حداقل Plisio (T)',          'placeholder' => '20000', 'money' => true],
-            ['type' => 'number', 'name' => 'maxbalanceplisio',    'label' => 'حداکثر Plisio (T)',         'placeholder' => '1000000', 'money' => true],
-
-
-            ['type' => 'number', 'name' => 'helpperfectmony',     'label' => 'راهنما پرفکت مانی',            'placeholder' => '2'],
-            ['type' => 'number', 'name' => 'chashbackperfect',    'label' => 'کش‌بک پرفکت (٪)',               'placeholder' => '0'],
-            ['type' => 'number', 'name' => 'minbalanceperfect',   'label' => 'حداقل پرفکت (T)',          'placeholder' => '20000', 'money' => true],
-            ['type' => 'number', 'name' => 'maxbalanceperfect',   'label' => 'حداکثر پرفکت (T)',         'placeholder' => '1000000', 'money' => true],
-
-
-            ['type' => 'toggle', 'name' => 'statusstar',          'label' => 'فعال‌سازی Star Telegram',       'on' => '1',             'off' => '0'],
-            ['type' => 'number', 'name' => 'helpstar',            'label' => 'راهنما Star (شناسه پیام)',     'placeholder' => '2'],
-            ['type' => 'number', 'name' => 'chashbackstar',       'label' => 'کش‌بک Star (٪)',                'placeholder' => '0'],
-            ['type' => 'number', 'name' => 'minbalancestar',      'label' => 'حداقل Star (T)',           'placeholder' => '20000', 'money' => true],
-            ['type' => 'number', 'name' => 'maxbalancestar',      'label' => 'حداکثر Star (T)',          'placeholder' => '1000000', 'money' => true],
-        ],
-    ],
-
-    'limits' => [
-        'title' => 'حدود کلی شارژ',
-        'icon'  => 'sliders',
-        'fields' => [
-            ['type' => 'number', 'name' => 'minbalance',          'label' => 'حداقل کلی شارژ کیف پول (T)','placeholder' => '20000', 'money' => true],
-            ['type' => 'number', 'name' => 'maxbalance',          'label' => 'حداکثر کلی شارژ کیف پول (T)','placeholder' => '1000000', 'money' => true],
-        ],
-    ],
-];
-
-
-$paySettings = [];
-try {
-    $r = $pdo->query("SELECT NamePay, ValuePay FROM PaySetting");
-    if ($r) {
-        foreach ($r->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $paySettings[(string)$row['NamePay']] = (string)$row['ValuePay'];
+$error = '';
+$cardError = '';
+$cryptoError = '';
+$cryptoWallets = [];
+$cryptoReady = false;
+$cards = [];
+$editing = null;
+$cardParam = $_GET['card'] ?? null;
+$adding = $cardParam === 'new';
+if ($selected === 'cards') {
+    try {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_card'])) {
+            $savedId = FinancePage::saveCard($pdo, $_POST, $admin, $sessionKey);
+            $_SESSION[$flashKey] = ($_POST['card_id'] ?? '') === '' ? 'کارت اضافه شد.' : 'اطلاعات کارت ذخیره شد.';
+            header('Location: ' . $sectionUrl . '&card=' . rawurlencode($savedId), true, 303);
+            exit;
         }
+    } catch (InvalidArgumentException $exception) {
+        $cardError = $exception->getMessage();
+        http_response_code(422);
+    } catch (Throwable $exception) {
+        error_log('[panel card save] ' . $exception::class . ' ' . $exception->getCode());
+        $cardError = 'ذخیرهٔ کارت ممکن نشد.';
+        http_response_code(503);
     }
-} catch (\Throwable $e) {
-    error_log('[panel/finance] load failed: ' . $e->getMessage());
-}
-
-
-$textbotRows = [];
-try {
-    $textbotKeys = [];
-    foreach ($FIN_GROUPS as $g) {
-        foreach ($g['fields'] as $f) {
-            if (($f['type'] ?? '') === 'textbot') $textbotKeys[] = $f['name'];
-        }
-    }
-    if (!empty($textbotKeys)) {
-        $placeholders = implode(',', array_fill(0, count($textbotKeys), '?'));
-        $stmt = $pdo->prepare("SELECT id_text, text FROM textbot WHERE id_text IN ($placeholders)");
-        $stmt->execute($textbotKeys);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $textbotRows[(string)$row['id_text']] = (string)$row['text'];
-        }
-    }
-} catch (\Throwable $e) {
-    error_log('[panel/finance] textbot load failed: ' . $e->getMessage());
-}
-
-
-$savedCount = 0;
-$edgeRejectedCount = 0;
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['_save'])) {
-    foreach ($FIN_GROUPS as $group) {
-        foreach ($group['fields'] as $f) {
-            $key = $f['name'];
-            $fieldType = $f['type'] ?? 'text';
-
-
-            if ($fieldType === 'textbot') {
-                if (!array_key_exists('f_' . $key, $_POST)) continue;
-                $new = (string)$_POST['f_' . $key];
-                $cur = $textbotRows[$key] ?? '';
-                if ((string)$cur === $new) continue;
-                if (fx_textbot_edge_violation($key, $new) !== '') {
-                    $edgeRejectedCount++;
-                    continue;
-                }
-                try {
-                    $stmt = $pdo->prepare(
-                        "INSERT INTO textbot (id_text, text) VALUES (:k, :v)
-                         ON DUPLICATE KEY UPDATE text = VALUES(text)"
-                    );
-                    $stmt->execute([':k' => $key, ':v' => $new]);
-                    $savedCount++;
-                    if (function_exists('faoxima_bust_bot_selectcache')) {
-                        faoxima_bust_bot_selectcache('textbot');
-                    }
-                    if (function_exists('clearSelectCache')) {
-                        clearSelectCache('textbot');
-                    }
-                } catch (\Throwable $e) {
-                    error_log('[panel/finance] save textbot ' . $key . ' failed: ' . $e->getMessage());
-                }
-                continue;
-            }
-
-
-            $cur = $paySettings[$key] ?? '';
-            if ($fieldType === 'toggle') {
-                $new = isset($_POST['f_' . $key]) ? $f['on'] : $f['off'];
-            } else {
-                if (!array_key_exists('f_' . $key, $_POST)) continue;
-                $new = (string)$_POST['f_' . $key];
-
-                if ($fieldType === 'secret' && $new === '') continue;
-            }
-
-            if ((string)$cur === (string)$new) continue;
-
-            try {
-                $stmt = $pdo->prepare(
-                    "INSERT INTO PaySetting (NamePay, ValuePay) VALUES (:k, :v)
-                     ON DUPLICATE KEY UPDATE ValuePay = VALUES(ValuePay)"
-                );
-                $stmt->execute([':k' => $key, ':v' => $new]);
-                $savedCount++;
-                if (function_exists('faoxima_bust_bot_selectcache')) {
-                    faoxima_bust_bot_selectcache('PaySetting');
-                }
-                if (function_exists('clearSelectCache')) {
-                    clearSelectCache('PaySetting');
-                }
-            } catch (\Throwable $e) {
-                error_log('[panel/finance] save ' . $key . ' failed: ' . $e->getMessage());
+    try {
+        $cards = FinancePage::cards($pdo);
+        if ($cardParam !== null && !$adding) {
+            $selectedId = ServiceSearch::numericId($cardParam);
+            $editing = $selectedId === null ? null : (array_column($cards, null, 'id')[$selectedId] ?? null);
+            if ($editing === null && $cardError === '') {
+                $cardError = 'کارت انتخاب‌شده پیدا نشد.';
+                http_response_code(404);
             }
         }
+    } catch (Throwable $exception) {
+        error_log('[panel card list] ' . $exception::class . ' ' . $exception->getCode());
+        $cardError = 'فهرست کارت‌ها از پایگاه داده خوانده نشد.';
+        http_response_code(503);
     }
-    header('Location: finance.php?saved=' . $savedCount . ($edgeRejectedCount > 0 ? '&edge_rejected=' . $edgeRejectedCount : ''));
-    exit;
 }
-
-$showEdgeRejected = isset($_GET['edge_rejected']) && (int)$_GET['edge_rejected'] > 0;
-$showSaved = isset($_GET['saved']);
-$savedNum  = isset($_GET['saved']) ? (int)$_GET['saved'] : 0;
-
-
-function faoxima_fin_is_on($cur, $on, $off) {
-    if ((string)$cur === (string)$on)  return true;
-    if ((string)$cur === (string)$off) return false;
-    return in_array(strtolower(trim((string)$cur)), ['1','on','true','yes'], true);
+if ($selected === 'crypto') {
+    try {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_crypto_wallet'])) {
+            DirectCryptoSettings::save($pdo, $_POST, $sessionKey, $admin);
+            $_SESSION[$flashKey] = 'تنظیمات کیف پول ذخیره شد.';
+            header('Location: ' . $sectionUrl, true, 303);
+            exit;
+        }
+    } catch (InvalidArgumentException $exception) {
+        $cryptoError = $exception->getMessage();
+        http_response_code(422);
+    } catch (Throwable $exception) {
+        error_log('[panel crypto wallet save] ' . $exception::class . ' ' . $exception->getCode());
+        $cryptoError = 'ذخیرهٔ کیف پول ممکن نشد.';
+        http_response_code(503);
+    }
+    try {
+        $cryptoWallets = DirectCryptoSettings::wallets($pdo);
+        $cryptoReady = ManualCrypto::crypto_active_wallets($pdo) !== [];
+    } catch (Throwable $exception) {
+        error_log('[panel crypto wallet list] ' . $exception::class . ' ' . $exception->getCode());
+        $cryptoError = 'خواندن کیف پول‌ها ممکن نشد.';
+        http_response_code(503);
+    }
 }
-function faoxima_fin_mask_secret($v) {
-    $v = (string)$v;
-    $n = strlen($v);
-    if ($n === 0) return '';
-    if ($n <= 4) return str_repeat('•', $n);
-    return '••••' . substr($v, -4);
-}
+require __DIR__ . '/lib/settings-submit.php';
+
+$navIcons = ['cards' => 'credit-card', 'payments' => 'wallet', 'crypto' => 'wallet', 'limits' => 'sliders', 'keys' => 'key', 'extras' => 'circle-info'];
+$all = array_keys($section[3]);
+$fieldGroups = match ($selected) {
+    'cards' => [
+        ['دریافت وجه', ['Cartstatus', 'card_display_mode', 'minbalancecart', 'maxbalancecart'], false],
+        ['ارسال و بررسی رسید', ['Cartstatuspv', 'CartDirect', 'checkpaycartfirst', 'sbv_status'], false],
+        ['تنظیمات تکمیلی کارت‌به‌کارت', ['autoconfirmcart', 'statuscardautoconfirm', 'helpcart', 'chashbackcart'], true],
+    ],
+    'limits' => [['شارژ بر اساس گروه کاربر', array_slice($all, 0, 2), false], ['مبالغ هر درگاه', array_slice($all, 2), true]],
+    default => [['', $all, false]],
+};
+$sheetNote = match ($selected) {
+    'keys' => 'وضعیت فیلدها از داده‌های ذخیره‌شده می‌آید. فیلد خالی کلید فعلی را حفظ می‌کند. NowPayments در صورت خالی بودن کلید اصلی از کلید قدیمی استفاده می‌کند.',
+    'crypto' => 'حداکثرِ صفر یعنی سقف عمومی تعیین نشده است. محدودیت هر کیف پول هم در صدور فاکتور اعمال می‌شود.',
+    default => '',
+};
+$escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
-<!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>تنظیمات مالی | پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=flat50">
-    <link rel="stylesheet" href="css/admin-extra.css?v=flat34">
-    <script src="js/money-input.js?v=fx1" defer></script>
-    <script src="js/theme.js?v=flat50" defer>
-
-</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>تنظیمات پرداخت | فاکسیما</title>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
 </head>
-<body>
-
-<section id="container">
-    <?php include("header.php"); ?>
-
-    <section id="main-content">
-        <div class="wrapper fx-page-settings">
-
-            <div class="page-head">
-                <div>
-                    <div class="page-head__title">
-                        <?php echo icon('money-bill', 'svg-icon svg-lg'); ?>
-                        تنظیمات مالی
-                    </div>
-                    <div class="page-head__sub">شماره کارت، والت ترون، درگاه‌های پرداخت، کش‌بک و حدود مبلغ</div>
-                </div>
-            </div>
-
-            <?php if ($showSaved): ?>
-                <div class="alert <?php echo $savedNum > 0 ? 'alert-success' : 'alert-warning'; ?>">
-                    <?php echo icon($savedNum > 0 ? 'circle-check' : 'circle-exclamation', 'svg-icon'); ?>
-                    <span>
-                        <?php echo $savedNum > 0 ? ($savedNum . ' فیلد ذخیره شد.') : 'هیچ تغییری انجام نشد.'; ?>
-                    </span>
-                </div>
+<body><div id="container">
+<?php require __DIR__ . '/header.php'; ?>
+<main id="main-content"><div class="wrapper aw aw-editor">
+    <header class="aw-page-title">
+        <h1>تنظیمات پرداخت</h1>
+        <a class="btn btn-outline" href="reports.php?tab=wallet"><?= Icons::icon('wallet') ?> گزارش گردش کیف پول</a>
+    </header>
+    <div class="aw-workbench">
+        <details class="panel-section-switch" open>
+            <summary><span>بخش تنظیمات</span><strong><?= $escape($section[0]) ?></strong><?= Icons::icon('chevron-down') ?></summary>
+            <nav class="aw-side-tabs" aria-label="تنظیمات پرداخت">
+                <?php foreach ($sections as $key => [$label]): ?>
+                    <a href="finance.php?section=<?= $escape($key) ?>"<?= $key === $selected ? ' aria-current="page"' : '' ?>>
+                        <?= Icons::icon($navIcons[$key]) ?><span><?= $escape($label) ?></span>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+        </details>
+        <div class="aw-workbench__body">
+            <?php if ($flash !== null): ?><p class="aw-notice aw-notice--success" role="status"><?= $escape($flash) ?></p><?php endif; ?>
+            <?php if ($error !== ''): ?><p class="aw-notice aw-notice--error" role="alert"><?= $escape($error) ?></p><?php endif; ?>
+            <?php if ($selected === 'cards'): ?>
+                <?php require __DIR__ . '/lib/finance-cards.php'; ?>
             <?php endif; ?>
-
-            <?php if ($showEdgeRejected): ?>
-                <div class="alert alert-danger">
-                    <?php echo icon('circle-exclamation', 'svg-icon'); ?>
-                    <span><?php echo htmlspecialchars(fx_textbot_edge_error_message(), ENT_QUOTES, 'UTF-8'); ?></span>
-                </div>
+            <?php if ($selected === 'crypto' && !$cryptoReady && ($values['digistatus'] ?? null) === 'ondigi'): ?>
+                <p class="aw-notice" role="status">نمایش روشن است. پس از افزودن یک کیف پول فعال، این روش به مشتریان نشان داده می‌شود.</p>
             <?php endif; ?>
-
-            <form method="POST" action="finance.php" autocomplete="off">
-                <input type="hidden" name="_save" value="1">
-
-                <div class="setting-grid">
-                    <?php foreach ($FIN_GROUPS as $gKey => $group): ?>
-                        <div class="card">
-                            <div class="card__head">
-                                <div class="card__title">
-                                    <?php echo icon($group['icon'], 'svg-icon svg-md'); ?>
-                                    <span><?php echo htmlspecialchars($group['title'], ENT_QUOTES, 'UTF-8'); ?></span>
-                                </div>
-                            </div>
-                            <?php foreach ($group['fields'] as $f):
-                                $key = $f['name'];
-
-                                if (($f['type'] ?? '') === 'textbot') {
-                                    $cur = $textbotRows[$key] ?? '';
-                                } else {
-                                    $cur = $paySettings[$key] ?? '';
-                                }
-                                $idAttr = 'f_' . htmlspecialchars($key, ENT_QUOTES);
-                            ?>
-                                <div class="setting-row">
-                                    <label for="<?php echo $idAttr; ?>" class="setting-row__label">
-                                        <?php echo htmlspecialchars($f['label'], ENT_QUOTES, 'UTF-8'); ?>
-                                    </label>
-                                    <div class="setting-row__control">
-                                        <?php if ($f['type'] === 'toggle'): ?>
-                                            <label class="switch" title="<?php echo htmlspecialchars($key); ?>">
-                                                <input type="checkbox" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                    <?php echo faoxima_fin_is_on($cur, $f['on'], $f['off']) ? 'checked' : ''; ?>>
-                                                <span class="switch__slot"></span>
-                                            </label>
-                                        <?php elseif ($f['type'] === 'number' && !empty($f['money'])): ?>
-                                            <input type="text" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value="<?php echo htmlspecialchars((string)$cur, ENT_QUOTES); ?>"
-                                                placeholder="<?php echo htmlspecialchars($f['placeholder'] ?? '', ENT_QUOTES); ?>"
-                                                data-money
-                                                style="direction:ltr; text-align:left;">
-                                        <?php elseif ($f['type'] === 'number'): ?>
-                                            <input type="number" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value="<?php echo htmlspecialchars((string)$cur, ENT_QUOTES); ?>"
-                                                placeholder="<?php echo htmlspecialchars($f['placeholder'] ?? '', ENT_QUOTES); ?>"
-                                                style="direction:ltr; text-align:left;">
-                                        <?php elseif ($f['type'] === 'secret'): ?>
-                                            <input type="text" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value=""
-                                                placeholder="<?php echo htmlspecialchars(faoxima_fin_mask_secret($cur) ?: ($f['placeholder'] ?? ''), ENT_QUOTES); ?>"
-                                                style="direction:ltr; text-align:left; min-width: 180px;"
-                                                autocomplete="off">
-                                        <?php elseif ($f['type'] === 'textbot'): ?>
-                                            <input type="text" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value="<?php echo htmlspecialchars((string)$cur, ENT_QUOTES, 'UTF-8'); ?>"
-                                                placeholder="<?php echo htmlspecialchars($f['placeholder'] ?? '', ENT_QUOTES); ?>"
-                                                style="min-width: 220px;"
-                                                title="این مقدار به جدول textbot نوشته می‌شود (برای نمایش به کاربر)">
-                                        <?php else: ?>
-                                            <input type="text" id="<?php echo $idAttr; ?>" name="<?php echo $idAttr; ?>"
-                                                value="<?php echo htmlspecialchars((string)$cur, ENT_QUOTES); ?>"
-                                                placeholder="<?php echo htmlspecialchars($f['placeholder'] ?? '', ENT_QUOTES); ?>"
-                                                style="direction:ltr; text-align:left; min-width: 180px;">
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-
-                <div class="alert alert-info">
-                    <?php echo icon('circle-info', 'svg-icon'); ?>
-                    <span>فیلدهای مرچنت/کلید API به‌صورت <code>••••XXXX</code> نمایش داده می‌شوند. برای تغییر، مقدار جدید را تایپ کنید — اگر خالی بماند، تغییری اعمال نمی‌شود.</span>
-                </div>
-
-                <div class="save-bar">
-                    <button type="reset" class="btn btn-outline">
-                        <?php echo icon('rotate-left', 'svg-icon svg-sm'); ?>
-                        <span>بازنشانی</span>
-                    </button>
-                    <button type="submit" class="btn btn-primary">
-                        <?php echo icon('check', 'svg-icon svg-sm'); ?>
-                        <span>ذخیره تغییرات</span>
-                    </button>
-                </div>
-            </form>
-
-
+            <?php require __DIR__ . '/lib/settings-sheet.php'; ?>
+            <?php if ($selected === 'crypto'): ?>
+                <?php require __DIR__ . '/lib/finance-crypto.php'; ?>
+            <?php endif; ?>
         </div>
-    </section>
-</section>
-
-</body>
-</html>
-
-
+    </div>
+</div></main></div></body></html>

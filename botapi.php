@@ -1,9 +1,8 @@
 <?php
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/lib/WebhookAuth.php';
-if (is_file(__DIR__ . '/lib/CronHealth.php')) {
-    require_once __DIR__ . '/lib/CronHealth.php';
-}
+require_once __DIR__ . '/lib/TelegramTransport.php';
+require_once __DIR__ . '/lib/TelegramEmojiFallback.php';
 
 if (!function_exists('rx_releaseWebhookConnection')) {
     function rx_releaseWebhookConnection()
@@ -147,6 +146,10 @@ function telegram($method, $datas = [], $token = null)
     if (!is_array($datas)) {
         $datas = [];
     }
+    $rxRequestTimeout = isset($datas['_rx_curl_timeout']) ? max(1, min(60, (int) $datas['_rx_curl_timeout'])) : null;
+    unset($datas['_rx_curl_timeout']);
+    $rxNoNetworkRetry = !empty($datas['_rx_no_network_retry']);
+    unset($datas['_rx_no_network_retry']);
 
     if (strtolower((string) $method) === 'setwebhook') {
         $datas['secret_token'] = FaoximaWebhookAuth::secret((string) $token, $token === $APIKEY);
@@ -164,7 +167,9 @@ function telegram($method, $datas = [], $token = null)
 
 
 
-    $rxAlreadyTransformed = !empty($datas['_rx_already_transformed']);
+    $rxEmojiFallbackAttempt = !empty($datas['_rx_emoji_fallback_attempt']);
+    unset($datas['_rx_emoji_fallback_attempt']);
+    $rxAlreadyTransformed = $rxEmojiFallbackAttempt || !empty($datas['_rx_already_transformed']);
     unset($datas['_rx_already_transformed']);
 
     $rxAutoTransformMethods = ['sendmessage', 'sendMessage', 'editmessagetext', 'editMessageText', 'sendphoto', 'sendPhoto', 'sendvideo', 'sendVideo', 'sendDocument', 'senddocument', 'editmessagecaption', 'editMessageCaption', 'editMessageReplyMarkup', 'editmessagereplymarkup'];
@@ -211,16 +216,30 @@ function telegram($method, $datas = [], $token = null)
             }
         }
         $rxEmptyMsg = '[empty-message] skipped ' . $method . ' to chat ' . ($datas['chat_id'] ?? '?') . ' — empty text from ' . $rxEmptyCaller;
-        if (function_exists('faoxima_dedup_error_log')) {
-            faoxima_dedup_error_log('rx_empty_text_' . $rxSendMethod . '_' . $rxEmptyCaller, $rxEmptyMsg, 21600);
+        if (method_exists(\Faoxima\Services\Panels\PanelHttp::class, 'faoxima_dedup_error_log')) {
+            \Faoxima\Services\Panels\PanelHttp::faoxima_dedup_error_log('rx_empty_text_' . $rxSendMethod . '_' . $rxEmptyCaller, $rxEmptyMsg, 21600);
         } else {
             @error_log($rxEmptyMsg);
         }
         return ['ok' => false, 'error_code' => 400, 'description' => 'message text is empty (skipped locally)'];
     }
 
-    if (function_exists('rx_richUi_dispatch')) {
-        $rxRichResult = rx_richUi_dispatch($method, $datas, $token);
+    if (in_array($rxSendMethod, ['editmessagetext', 'editmessagereplymarkup', 'editmessagecaption', 'deletemessage'], true)
+        && isset($datas['chat_id'], $datas['message_id']) && !isset($datas['inline_message_id'])
+        && method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_resolveTarget')) {
+        $rxResolvedTarget = \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_resolveTarget($datas['chat_id'], (int) $datas['message_id']);
+        if ($rxResolvedTarget['deleted'] || ($rxSendMethod === 'deletemessage' && $rxResolvedTarget['redirected'])) {
+            return $rxSendMethod === 'deletemessage'
+                ? ['ok' => true, 'result' => true, '_rx_already_deleted' => true]
+                : ['ok' => false, 'error_code' => 400, 'description' => 'Bad Request: message to edit not found', '_rx_stale_target' => true];
+        }
+        if ($rxResolvedTarget['redirected']) {
+            $datas['message_id'] = $rxResolvedTarget['id'];
+        }
+    }
+
+    if (!$rxEmojiFallbackAttempt && method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_dispatch')) {
+        $rxRichResult =\Faoxima\Telegram\Rich\Dispatcher::rx_richUi_dispatch($method, $datas, $token);
         if ($rxRichResult !== null) {
             return $rxRichResult;
         }
@@ -240,7 +259,7 @@ function telegram($method, $datas = [], $token = null)
     // Application errors (HTTP 4xx/5xx, "message to edit not found", etc.)
     // are NOT retried — they're real responses, not network failures.
     $retryableCurlErrnos = [6, 7, 28, 35, 56];
-    $maxAttempts = 2; // 1 retry. Total worst case: ~10s (acceptable for a 30s webhook).
+    $maxAttempts = $rxNoNetworkRetry ? 1 : 2;
     $rawResponse = false;
     $curlErrorNumber = 0;
     $curlError = '';
@@ -262,7 +281,7 @@ function telegram($method, $datas = [], $token = null)
 
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_ENCODING, '');
-        $timeout = isset($telegramCurlTimeout) && is_numeric($telegramCurlTimeout) ? (int)$telegramCurlTimeout : 10;
+        $timeout = $rxRequestTimeout ?? (isset($telegramCurlTimeout) && is_numeric($telegramCurlTimeout) ? (int)$telegramCurlTimeout : 10);
         curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
         curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
@@ -277,23 +296,42 @@ function telegram($method, $datas = [], $token = null)
         }
         curl_setopt($ch, CURLOPT_POSTFIELDS, $preparedPayload['body']);
 
+        $rxCallbackContext = FxTelegramCallbackScope::take((string) $method, (string) $token);
+        $rxCallbackHandle = $rxCallbackContext !== null
+            ? FxTelegramCallbackScope::handle($rxCallbackContext, (string) $token, $timeout)
+            : false;
         $requestStartedAt = microtime(true);
-        $rawResponse = curl_exec($ch);
+        $rxTransportHandles = [0 => $ch];
+        if ($rxCallbackHandle !== false) {
+            $rxTransportHandles[1] = $rxCallbackHandle;
+        }
+        $rxTransportResults = FxTelegramTransport::execute($rxTransportHandles, (string) $token);
+        $rawResponse = $rxTransportResults[0]['raw'];
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $duration = microtime(true) - $requestStartedAt;
+        if ($rxCallbackHandle !== false) {
+            $rxCallbackResult = json_decode((string) ($rxTransportResults[1]['raw'] ?? ''), true);
+            $rxCallbackContext->answered = is_array($rxCallbackResult) && !empty($rxCallbackResult['ok']);
+            if ($rxCallbackContext->answered && method_exists(\Faoxima\Telegram\Presentation\Sections::class, 'rx_ui_after_send')) {
+                \Faoxima\Telegram\Presentation\Sections::rx_ui_after_send('answerCallbackQuery', ['callback_query_id' => $rxCallbackContext->id, 'cache_time' => 1], $rxCallbackResult);
+            }
+            curl_close($rxCallbackHandle);
+        }
 
         if ($rawResponse !== false) {
             curl_close($ch);
             break; // network success — proceed to response parsing below
         }
 
-        $curlErrorNumber = curl_errno($ch);
-        $curlError = curl_error($ch);
+        $curlErrorNumber = $rxTransportResults[0]['errno'];
+        $curlError = $rxTransportResults[0]['error'];
         curl_close($ch);
 
         // Stop if the error isn't network-transient, or if we just used the
         // last attempt — fall through to the error-return block.
-        if (!in_array($curlErrorNumber, $retryableCurlErrnos, true) || $attemptedTimes >= $maxAttempts) {
+        if (!in_array($curlErrorNumber, $retryableCurlErrnos, true) || $attemptedTimes >= $maxAttempts
+            || (in_array($rxSendMethod, ['sendmessage', 'sendrichmessage', 'sendphoto', 'sendvideo', 'senddocument', 'sendanimation'], true)
+                && !in_array($curlErrorNumber, [6, 7], true))) {
             break;
         }
 
@@ -302,6 +340,7 @@ function telegram($method, $datas = [], $token = null)
 
     if ($rawResponse === false) {
         $logError = $curlError !== '' ? $curlError : 'Unknown cURL error';
+        $logError = method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_redactLogText') ? \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_redactLogText($logError) : 'Telegram transport failed';
         $redactedUrl = preg_replace('#(/bot)[^/]+(/)#', '$1***$2', $url);
         error_log(sprintf('Telegram request failed (errno: %d, url: %s, attempts: %d): %s',
             $curlErrorNumber, $redactedUrl, $attemptedTimes, $logError));
@@ -316,8 +355,14 @@ function telegram($method, $datas = [], $token = null)
     }
 
     $rxParsedResponse = rx_parse_telegram_response($rawResponse, $httpCode);
-    if (function_exists('rx_ui_after_send')) {
-        rx_ui_after_send($method, $datas, $rxParsedResponse);
+    if (!$rxEmojiFallbackAttempt) {
+        $rxRetryResult = FxTelegramEmojiFallback::recover((string) $method, $datas, $rxParsedResponse, (string) $token, $rxRequestTimeout);
+        if ($rxRetryResult !== null) {
+            return $rxRetryResult;
+        }
+    }
+    if (method_exists(\Faoxima\Telegram\Presentation\Sections::class, 'rx_ui_after_send')) {
+        \Faoxima\Telegram\Presentation\Sections::rx_ui_after_send($method, $datas, $rxParsedResponse);
     }
     return $rxParsedResponse;
 }
@@ -326,12 +371,12 @@ function rx_parse_telegram_response($rawResponse, $httpCode)
 {
     $decodedResponse = json_decode($rawResponse, true);
     if (!is_array($decodedResponse)) {
-        $logSnippet = substr((string) $rawResponse, 0, 200);
-        error_log(sprintf('Invalid response from Telegram API (HTTP %d): %s', $httpCode, $logSnippet));
+        error_log(sprintf('Invalid response from Telegram API (HTTP %d)', $httpCode));
 
         return [
             'ok' => false,
             'error_code' => $httpCode,
+            '_rx_invalid_response' => true,
             'description' => 'Invalid response received from Telegram.'
         ];
     }
@@ -362,11 +407,16 @@ function rx_parse_telegram_response($rawResponse, $httpCode)
             }
         }
         if (!$rxIsBenign) {
-            $rxTgKey = 'tg|' . (string)($decodedResponse['error_code'] ?? 0) . '|' . substr($rxDesc, 0, 60);
-            if (function_exists('faoxima_dedup_error_log')) {
-                faoxima_dedup_error_log($rxTgKey, json_encode($decodedResponse), 21600);
+            $rxTgKey = 'tg|' . (string)($decodedResponse['error_code'] ?? 0) . '|' . hash('sha256', $rxDesc);
+            $rxSafeError = [
+                'ok' => false,
+                'error_code' => $decodedResponse['error_code'] ?? 0,
+                'description' => method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_redactLogText') ? \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_redactLogText($rxDesc) : 'Telegram rejected the request',
+            ];
+            if (method_exists(\Faoxima\Services\Panels\PanelHttp::class, 'faoxima_dedup_error_log')) {
+                \Faoxima\Services\Panels\PanelHttp::faoxima_dedup_error_log($rxTgKey, json_encode($rxSafeError), 21600);
             } else {
-                error_log(json_encode($decodedResponse));
+                error_log(json_encode($rxSafeError));
             }
         }
     }
@@ -377,14 +427,18 @@ function rx_parse_telegram_response($rawResponse, $httpCode)
 function rx_telegram_dispatch_concurrent(array $requests)
 {
     global $APIKEY;
+    if (!$requests) {
+        return [];
+    }
 
-    $multiHandle = curl_multi_init();
     $curlHandles = [];
+    $rxTransportScopes = [];
 
     foreach ($requests as $index => $request) {
         $method = $request['method'];
         $datas = is_array($request['datas']) ? $request['datas'] : [];
         $token = $request['token'] ?? $APIKEY;
+        $rxTransportScopes[] = (string) $token;
         $url = "https://api.telegram.org/bot" . $token . "/" . $method;
 
         $preparedPayload = prepareTelegramRequestPayload($datas);
@@ -406,35 +460,39 @@ function rx_telegram_dispatch_concurrent(array $requests)
         }
         curl_setopt($ch, CURLOPT_POSTFIELDS, $preparedPayload['body']);
 
-        curl_multi_add_handle($multiHandle, $ch);
         $curlHandles[$index] = $ch;
     }
 
-    $running = null;
-    do {
-        $status = curl_multi_exec($multiHandle, $running);
-        if ($running > 0) {
-            curl_multi_select($multiHandle, 1.0);
-        }
-    } while ($running > 0 && $status === CURLM_OK);
+    $rxTransportScopes = array_values(array_unique($rxTransportScopes));
+    sort($rxTransportScopes);
+    $rxTransportScope = count($rxTransportScopes) === 1
+        ? $rxTransportScopes[0]
+        : 'batch:' . json_encode($rxTransportScopes);
+    $rxTransportResults = FxTelegramTransport::execute($curlHandles, $rxTransportScope);
 
     $results = [];
     foreach ($curlHandles as $index => $ch) {
-        $rawResponse = curl_multi_getcontent($ch);
+        $rawResponse = $rxTransportResults[$index]['raw'];
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErrno = curl_errno($ch);
+        $curlErrno = $rxTransportResults[$index]['errno'];
         if ($curlErrno !== 0 || $rawResponse === null || $rawResponse === '') {
             $results[$index] = [
                 'ok' => false,
-                'description' => curl_error($ch) !== '' ? curl_error($ch) : 'Telegram request failed.'
+                'description' => $rxTransportResults[$index]['error'] !== '' ? $rxTransportResults[$index]['error'] : 'Telegram request failed.'
             ];
         } else {
             $results[$index] = rx_parse_telegram_response($rawResponse, $httpCode);
         }
-        curl_multi_remove_handle($multiHandle, $ch);
         curl_close($ch);
+        $request = $requests[$index];
+        $method = (string) $request['method'];
+        $datas = is_array($request['datas'] ?? null) ? $request['datas'] : [];
+        $token = (string) ($request['token'] ?? $APIKEY);
+        $retryResult = FxTelegramEmojiFallback::recover($method, $datas, $results[$index], $token);
+        if ($retryResult !== null) {
+            $results[$index] = $retryResult;
+        }
     }
-    curl_multi_close($multiHandle);
 
     return $results;
 }
@@ -546,15 +604,24 @@ function normaliseTelegramValue($value)
 }
 
 
+function rxPremiumEmojiSourcePattern() {
+    // Emoji bases and modifier bases derived from Unicode Emoji 18.0 test data.
+    // https://www.unicode.org/Public/emoji/latest/emoji-test.txt
+    // One sequence: keycap, country/tag flag, base + skin tone, or a ZWJ sequence.
+    static $pattern = '~\A(?:[0-9#*]\x{FE0F}?\x{20E3}|(?:\x{1F1E6}[\x{1F1E8}-\x{1F1EC}\x{1F1EE}\x{1F1F1}-\x{1F1F2}\x{1F1F4}\x{1F1F6}-\x{1F1FA}\x{1F1FC}-\x{1F1FD}\x{1F1FF}]|\x{1F1E7}[\x{1F1E6}-\x{1F1E7}\x{1F1E9}-\x{1F1EF}\x{1F1F1}-\x{1F1F4}\x{1F1F6}-\x{1F1F9}\x{1F1FB}-\x{1F1FC}\x{1F1FE}-\x{1F1FF}]|\x{1F1E8}[\x{1F1E6}\x{1F1E8}-\x{1F1E9}\x{1F1EB}-\x{1F1EE}\x{1F1F0}-\x{1F1F7}\x{1F1FA}-\x{1F1FF}]|\x{1F1E9}[\x{1F1EA}\x{1F1EC}\x{1F1EF}-\x{1F1F0}\x{1F1F2}\x{1F1F4}\x{1F1FF}]|\x{1F1EA}[\x{1F1E6}\x{1F1E8}\x{1F1EA}\x{1F1EC}-\x{1F1ED}\x{1F1F7}-\x{1F1FA}]|\x{1F1EB}[\x{1F1EE}-\x{1F1F0}\x{1F1F2}\x{1F1F4}\x{1F1F7}]|\x{1F1EC}[\x{1F1E6}-\x{1F1E7}\x{1F1E9}-\x{1F1EE}\x{1F1F1}-\x{1F1F3}\x{1F1F5}-\x{1F1FA}\x{1F1FC}\x{1F1FE}]|\x{1F1ED}[\x{1F1F0}\x{1F1F2}-\x{1F1F3}\x{1F1F7}\x{1F1F9}-\x{1F1FA}]|\x{1F1EE}[\x{1F1E8}-\x{1F1EA}\x{1F1F1}-\x{1F1F4}\x{1F1F6}-\x{1F1F9}]|\x{1F1EF}[\x{1F1EA}\x{1F1F2}\x{1F1F4}-\x{1F1F5}]|\x{1F1F0}[\x{1F1EA}\x{1F1EC}-\x{1F1EE}\x{1F1F2}-\x{1F1F3}\x{1F1F5}\x{1F1F7}\x{1F1FC}\x{1F1FE}-\x{1F1FF}]|\x{1F1F1}[\x{1F1E6}-\x{1F1E8}\x{1F1EE}\x{1F1F0}\x{1F1F7}-\x{1F1FB}\x{1F1FE}]|\x{1F1F2}[\x{1F1E6}\x{1F1E8}-\x{1F1ED}\x{1F1F0}-\x{1F1FF}]|\x{1F1F3}[\x{1F1E6}\x{1F1E8}\x{1F1EA}-\x{1F1EC}\x{1F1EE}\x{1F1F1}\x{1F1F4}-\x{1F1F5}\x{1F1F7}\x{1F1FA}\x{1F1FF}]|\x{1F1F4}[\x{1F1F2}]|\x{1F1F5}[\x{1F1E6}\x{1F1EA}-\x{1F1ED}\x{1F1F0}-\x{1F1F3}\x{1F1F7}-\x{1F1F9}\x{1F1FC}\x{1F1FE}]|\x{1F1F6}[\x{1F1E6}]|\x{1F1F7}[\x{1F1EA}\x{1F1F4}\x{1F1F8}\x{1F1FA}\x{1F1FC}]|\x{1F1F8}[\x{1F1E6}-\x{1F1EA}\x{1F1EC}-\x{1F1F4}\x{1F1F7}-\x{1F1F9}\x{1F1FB}\x{1F1FD}-\x{1F1FF}]|\x{1F1F9}[\x{1F1E6}\x{1F1E8}-\x{1F1E9}\x{1F1EB}-\x{1F1ED}\x{1F1EF}-\x{1F1F4}\x{1F1F7}\x{1F1F9}\x{1F1FB}-\x{1F1FC}\x{1F1FF}]|\x{1F1FA}[\x{1F1E6}\x{1F1EC}\x{1F1F2}-\x{1F1F3}\x{1F1F8}\x{1F1FE}-\x{1F1FF}]|\x{1F1FB}[\x{1F1E6}\x{1F1E8}\x{1F1EA}\x{1F1EC}\x{1F1EE}\x{1F1F3}\x{1F1FA}]|\x{1F1FC}[\x{1F1EB}\x{1F1F8}]|\x{1F1FD}[\x{1F1F0}]|\x{1F1FE}[\x{1F1EA}\x{1F1F9}]|\x{1F1FF}[\x{1F1E6}\x{1F1F2}\x{1F1FC}])|\x{1F3F4}\x{E0067}\x{E0062}\x{E0065}\x{E006E}\x{E0067}\x{E007F}|\x{1F3F4}\x{E0067}\x{E0062}\x{E0073}\x{E0063}\x{E0074}\x{E007F}|\x{1F3F4}\x{E0067}\x{E0062}\x{E0077}\x{E006C}\x{E0073}\x{E007F}|(?:[\x{261D}\x{26F9}\x{270A}-\x{270D}\x{1F385}\x{1F3C2}-\x{1F3C4}\x{1F3C7}\x{1F3CA}-\x{1F3CC}\x{1F442}-\x{1F443}\x{1F446}-\x{1F450}\x{1F466}-\x{1F469}\x{1F46B}-\x{1F478}\x{1F47C}\x{1F481}-\x{1F483}\x{1F485}-\x{1F487}\x{1F48F}\x{1F491}\x{1F4AA}\x{1F574}-\x{1F575}\x{1F57A}\x{1F590}\x{1F595}-\x{1F596}\x{1F645}-\x{1F647}\x{1F64B}-\x{1F64F}\x{1F6A3}\x{1F6B4}-\x{1F6B6}\x{1F6C0}\x{1F6CC}\x{1F90C}\x{1F90F}\x{1F918}-\x{1F91F}\x{1F926}\x{1F930}-\x{1F939}\x{1F93C}-\x{1F93E}\x{1F977}\x{1F9B5}-\x{1F9B6}\x{1F9B8}-\x{1F9B9}\x{1F9BB}\x{1F9CD}-\x{1F9CF}\x{1F9D1}-\x{1F9DD}\x{1FAC3}-\x{1FAC5}\x{1FAF0}-\x{1FAFA}]\x{FE0F}?[\x{1F3FB}-\x{1F3FF}]?|[\x{A9}\x{AE}\x{203C}\x{2049}\x{2122}\x{2139}\x{2194}-\x{2199}\x{21A9}-\x{21AA}\x{231A}-\x{231B}\x{2328}\x{23CF}\x{23E9}-\x{23F3}\x{23F8}-\x{23FA}\x{24C2}\x{25AA}-\x{25AB}\x{25B6}\x{25C0}\x{25FB}-\x{25FE}\x{2600}-\x{2604}\x{260E}\x{2611}\x{2614}-\x{2615}\x{2618}\x{2620}\x{2622}-\x{2623}\x{2626}\x{262A}\x{262E}-\x{262F}\x{2638}-\x{263A}\x{2640}\x{2642}\x{2648}-\x{2653}\x{265F}-\x{2660}\x{2663}\x{2665}-\x{2666}\x{2668}\x{267B}\x{267E}-\x{267F}\x{2692}-\x{2697}\x{2699}\x{269B}-\x{269C}\x{26A0}-\x{26A1}\x{26A7}\x{26AA}-\x{26AB}\x{26B0}-\x{26B1}\x{26BD}-\x{26BE}\x{26C4}-\x{26C5}\x{26C8}\x{26CE}-\x{26CF}\x{26D1}\x{26D3}-\x{26D4}\x{26E9}-\x{26EA}\x{26F0}-\x{26F5}\x{26F7}-\x{26F8}\x{26FA}\x{26FD}\x{2702}\x{2705}\x{2708}-\x{2709}\x{270F}\x{2712}\x{2714}\x{2716}\x{271D}\x{2721}\x{2728}\x{2733}-\x{2734}\x{2744}\x{2747}\x{274C}\x{274E}\x{2753}-\x{2755}\x{2757}\x{2763}-\x{2764}\x{2795}-\x{2797}\x{27A1}\x{27B0}\x{27BF}\x{2934}-\x{2935}\x{2B05}-\x{2B07}\x{2B1B}-\x{2B1C}\x{2B50}\x{2B55}\x{3030}\x{303D}\x{3297}\x{3299}\x{1F004}\x{1F0CF}\x{1F170}-\x{1F171}\x{1F17E}-\x{1F17F}\x{1F18E}\x{1F191}-\x{1F19A}\x{1F201}-\x{1F202}\x{1F21A}\x{1F22F}\x{1F232}-\x{1F23A}\x{1F250}-\x{1F251}\x{1F300}-\x{1F321}\x{1F324}-\x{1F384}\x{1F386}-\x{1F393}\x{1F396}-\x{1F397}\x{1F399}-\x{1F39B}\x{1F39E}-\x{1F3C1}\x{1F3C5}-\x{1F3C6}\x{1F3C8}-\x{1F3C9}\x{1F3CD}-\x{1F3F0}\x{1F3F3}-\x{1F3F5}\x{1F3F7}-\x{1F3FA}\x{1F400}-\x{1F441}\x{1F444}-\x{1F445}\x{1F451}-\x{1F465}\x{1F46A}\x{1F479}-\x{1F47B}\x{1F47D}-\x{1F480}\x{1F484}\x{1F488}-\x{1F48E}\x{1F490}\x{1F492}-\x{1F4A9}\x{1F4AB}-\x{1F4FD}\x{1F4FF}-\x{1F53D}\x{1F549}-\x{1F54E}\x{1F550}-\x{1F567}\x{1F56F}-\x{1F570}\x{1F573}\x{1F576}-\x{1F579}\x{1F587}\x{1F58A}-\x{1F58D}\x{1F5A4}-\x{1F5A5}\x{1F5A8}\x{1F5B1}-\x{1F5B2}\x{1F5BC}\x{1F5C2}-\x{1F5C4}\x{1F5D1}-\x{1F5D3}\x{1F5DC}-\x{1F5DE}\x{1F5E1}\x{1F5E3}\x{1F5E8}\x{1F5EF}\x{1F5F3}\x{1F5FA}-\x{1F644}\x{1F648}-\x{1F64A}\x{1F680}-\x{1F6A2}\x{1F6A4}-\x{1F6B3}\x{1F6B7}-\x{1F6BF}\x{1F6C1}-\x{1F6C5}\x{1F6CB}\x{1F6CD}-\x{1F6D2}\x{1F6D5}-\x{1F6D9}\x{1F6DC}-\x{1F6E5}\x{1F6E9}\x{1F6EB}-\x{1F6EC}\x{1F6F0}\x{1F6F3}-\x{1F6FC}\x{1F7E0}-\x{1F7EB}\x{1F7F0}\x{1F90D}-\x{1F90E}\x{1F910}-\x{1F917}\x{1F920}-\x{1F925}\x{1F927}-\x{1F92F}\x{1F93A}\x{1F93F}-\x{1F945}\x{1F947}-\x{1F976}\x{1F978}-\x{1F9AF}\x{1F9B4}\x{1F9B7}\x{1F9BA}\x{1F9BC}-\x{1F9CC}\x{1F9D0}\x{1F9DE}-\x{1F9FF}\x{1FA70}-\x{1FA7C}\x{1FA80}-\x{1FAC2}\x{1FAC6}\x{1FAC8}\x{1FACC}-\x{1FADD}\x{1FADF}-\x{1FAEB}\x{1FAEF}]\x{FE0F}?)(?:\x{200D}(?:[\x{261D}\x{26F9}\x{270A}-\x{270D}\x{1F385}\x{1F3C2}-\x{1F3C4}\x{1F3C7}\x{1F3CA}-\x{1F3CC}\x{1F442}-\x{1F443}\x{1F446}-\x{1F450}\x{1F466}-\x{1F469}\x{1F46B}-\x{1F478}\x{1F47C}\x{1F481}-\x{1F483}\x{1F485}-\x{1F487}\x{1F48F}\x{1F491}\x{1F4AA}\x{1F574}-\x{1F575}\x{1F57A}\x{1F590}\x{1F595}-\x{1F596}\x{1F645}-\x{1F647}\x{1F64B}-\x{1F64F}\x{1F6A3}\x{1F6B4}-\x{1F6B6}\x{1F6C0}\x{1F6CC}\x{1F90C}\x{1F90F}\x{1F918}-\x{1F91F}\x{1F926}\x{1F930}-\x{1F939}\x{1F93C}-\x{1F93E}\x{1F977}\x{1F9B5}-\x{1F9B6}\x{1F9B8}-\x{1F9B9}\x{1F9BB}\x{1F9CD}-\x{1F9CF}\x{1F9D1}-\x{1F9DD}\x{1FAC3}-\x{1FAC5}\x{1FAF0}-\x{1FAFA}]\x{FE0F}?[\x{1F3FB}-\x{1F3FF}]?|[\x{A9}\x{AE}\x{203C}\x{2049}\x{2122}\x{2139}\x{2194}-\x{2199}\x{21A9}-\x{21AA}\x{231A}-\x{231B}\x{2328}\x{23CF}\x{23E9}-\x{23F3}\x{23F8}-\x{23FA}\x{24C2}\x{25AA}-\x{25AB}\x{25B6}\x{25C0}\x{25FB}-\x{25FE}\x{2600}-\x{2604}\x{260E}\x{2611}\x{2614}-\x{2615}\x{2618}\x{2620}\x{2622}-\x{2623}\x{2626}\x{262A}\x{262E}-\x{262F}\x{2638}-\x{263A}\x{2640}\x{2642}\x{2648}-\x{2653}\x{265F}-\x{2660}\x{2663}\x{2665}-\x{2666}\x{2668}\x{267B}\x{267E}-\x{267F}\x{2692}-\x{2697}\x{2699}\x{269B}-\x{269C}\x{26A0}-\x{26A1}\x{26A7}\x{26AA}-\x{26AB}\x{26B0}-\x{26B1}\x{26BD}-\x{26BE}\x{26C4}-\x{26C5}\x{26C8}\x{26CE}-\x{26CF}\x{26D1}\x{26D3}-\x{26D4}\x{26E9}-\x{26EA}\x{26F0}-\x{26F5}\x{26F7}-\x{26F8}\x{26FA}\x{26FD}\x{2702}\x{2705}\x{2708}-\x{2709}\x{270F}\x{2712}\x{2714}\x{2716}\x{271D}\x{2721}\x{2728}\x{2733}-\x{2734}\x{2744}\x{2747}\x{274C}\x{274E}\x{2753}-\x{2755}\x{2757}\x{2763}-\x{2764}\x{2795}-\x{2797}\x{27A1}\x{27B0}\x{27BF}\x{2934}-\x{2935}\x{2B05}-\x{2B07}\x{2B1B}-\x{2B1C}\x{2B50}\x{2B55}\x{3030}\x{303D}\x{3297}\x{3299}\x{1F004}\x{1F0CF}\x{1F170}-\x{1F171}\x{1F17E}-\x{1F17F}\x{1F18E}\x{1F191}-\x{1F19A}\x{1F201}-\x{1F202}\x{1F21A}\x{1F22F}\x{1F232}-\x{1F23A}\x{1F250}-\x{1F251}\x{1F300}-\x{1F321}\x{1F324}-\x{1F384}\x{1F386}-\x{1F393}\x{1F396}-\x{1F397}\x{1F399}-\x{1F39B}\x{1F39E}-\x{1F3C1}\x{1F3C5}-\x{1F3C6}\x{1F3C8}-\x{1F3C9}\x{1F3CD}-\x{1F3F0}\x{1F3F3}-\x{1F3F5}\x{1F3F7}-\x{1F3FA}\x{1F400}-\x{1F441}\x{1F444}-\x{1F445}\x{1F451}-\x{1F465}\x{1F46A}\x{1F479}-\x{1F47B}\x{1F47D}-\x{1F480}\x{1F484}\x{1F488}-\x{1F48E}\x{1F490}\x{1F492}-\x{1F4A9}\x{1F4AB}-\x{1F4FD}\x{1F4FF}-\x{1F53D}\x{1F549}-\x{1F54E}\x{1F550}-\x{1F567}\x{1F56F}-\x{1F570}\x{1F573}\x{1F576}-\x{1F579}\x{1F587}\x{1F58A}-\x{1F58D}\x{1F5A4}-\x{1F5A5}\x{1F5A8}\x{1F5B1}-\x{1F5B2}\x{1F5BC}\x{1F5C2}-\x{1F5C4}\x{1F5D1}-\x{1F5D3}\x{1F5DC}-\x{1F5DE}\x{1F5E1}\x{1F5E3}\x{1F5E8}\x{1F5EF}\x{1F5F3}\x{1F5FA}-\x{1F644}\x{1F648}-\x{1F64A}\x{1F680}-\x{1F6A2}\x{1F6A4}-\x{1F6B3}\x{1F6B7}-\x{1F6BF}\x{1F6C1}-\x{1F6C5}\x{1F6CB}\x{1F6CD}-\x{1F6D2}\x{1F6D5}-\x{1F6D9}\x{1F6DC}-\x{1F6E5}\x{1F6E9}\x{1F6EB}-\x{1F6EC}\x{1F6F0}\x{1F6F3}-\x{1F6FC}\x{1F7E0}-\x{1F7EB}\x{1F7F0}\x{1F90D}-\x{1F90E}\x{1F910}-\x{1F917}\x{1F920}-\x{1F925}\x{1F927}-\x{1F92F}\x{1F93A}\x{1F93F}-\x{1F945}\x{1F947}-\x{1F976}\x{1F978}-\x{1F9B4}\x{1F9B7}\x{1F9BA}\x{1F9BC}-\x{1F9CC}\x{1F9D0}\x{1F9DE}-\x{1F9FF}\x{1FA70}-\x{1FA7C}\x{1FA80}-\x{1FAC2}\x{1FAC6}\x{1FAC8}\x{1FACC}-\x{1FADD}\x{1FADF}-\x{1FAEB}\x{1FAEF}]\x{FE0F}?))*)\z~uD';
+    return $pattern;
+}
+
 function isValidPremiumEmojiSource($emoji) {
-    if (!is_string($emoji) || $emoji === '') { return false; }
-    if (strlen($emoji) > 32) { return false; }
-    // Reject plain multi-letter text mistakenly stored instead of an emoji
-    // (e.g. "iploginset"), while still allowing legit keycap emoji like
-    // "0⃣", "#⃣", "*⃣" (ASCII digit/#/* immediately followed by U+20E3).
-    if (preg_match('/[A-Za-z]/', $emoji)) { return false; }
-    if (preg_match('/[0-9#*](?!\x{FE0F}?\x{20E3})/u', $emoji)) { return false; }
-    return (bool) preg_match('/^[0-9#*\x{1F000}-\x{1FFFF}\x{2000}-\x{3300}\x{FE00}-\x{FE0F}\x{200D}]+$/u', $emoji);
+    if (!is_string($emoji) || $emoji === '' || strlen($emoji) > 128) { return false; }
+    return preg_match(rxPremiumEmojiSourcePattern(), $emoji) === 1;
+}
+
+function rxPremiumEmojiExtractSources($text) {
+    if (!is_string($text) || $text === '') { return []; }
+    $pattern = str_replace(['\A', '\z'], '', rxPremiumEmojiSourcePattern());
+    if (preg_match_all($pattern, $text, $matches) === false) { return []; }
+    return array_values(array_unique($matches[0]));
 }
 
 function getPremiumEmojiMap($forceReload = false) {
@@ -571,7 +638,7 @@ function getPremiumEmojiMap($forceReload = false) {
         if (!$isOn) { return $cache; }
     } catch (\Throwable $e) { return $cache; }
     try {
-        $stmt = $pdo->query("SELECT emoji, custom_emoji_id FROM premium_emojis WHERE custom_emoji_id IS NOT NULL AND custom_emoji_id <> ''");
+        $stmt = $pdo->query("SELECT emoji, custom_emoji_id FROM premium_emojis WHERE custom_emoji_id IS NOT NULL AND custom_emoji_id <> '' ORDER BY updated_at ASC, id ASC");
         if ($stmt) {
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $emoji = (string)($row['emoji'] ?? '');
@@ -588,22 +655,52 @@ function getPremiumEmojiMap($forceReload = false) {
     return $cache;
 }
 function applyPremiumEmojiTransform($text, $parseMode) {
-    if (!is_string($text) || $text === '') { return $text; }
+    if (!is_string($text) || $text === '') {
+        return $text;
+    }
     $pm = strtolower((string)$parseMode);
 
-    if ($pm !== 'html') { return $text; }
+    if ($pm !== 'html') {
+        return $text;
+    }
     $map = getPremiumEmojiMap();
-    if (empty($map)) { return $text; }
+    if (empty($map)) {
+        return $text;
+    }
 
-    if (stripos($text, '<tg-emoji') !== false) { return $text; }
+    $replacements = [];
     foreach ($map as $emoji => $cid) {
         if ($emoji === '' || $cid === '') { continue; }
         if (strpos($text, $emoji) === false) { continue; }
         $cidEscaped = htmlspecialchars($cid, ENT_QUOTES);
         $tagged = '<tg-emoji emoji-id="' . $cidEscaped . '">' . $emoji . '</tg-emoji>';
-        $text = str_replace($emoji, $tagged, $text);
+        $replacements[$emoji] = $tagged;
     }
-    return $text;
+    // Preserve HTML attributes, literal code and existing custom emoji. Only visible
+    // text is transformed, once, so overlapping sources cannot create nested tags.
+    $tagPattern = '~(<(?:[^>"\']|"[^"]*"|\'[^\']*\')*>)~s';
+    $segments = preg_split($tagPattern, $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+    if ($segments === false) {
+        return $text;
+    }
+    $protected = [];
+    $out = '';
+    foreach ($segments as $index => $segment) {
+        if ($index % 2 === 1) {
+            if (preg_match('~^<\s*(/?)\s*(code|pre|tg-emoji)\b~i', $segment, $tag)) {
+                $name = strtolower($tag[2]);
+                if ($tag[1] === '/') {
+                    $protected[$name] = max(0, ($protected[$name] ?? 0) - 1);
+                } elseif (!preg_match('~/\s*>$~', $segment)) {
+                    $protected[$name] = ($protected[$name] ?? 0) + 1;
+                }
+            }
+            $out .= $segment;
+        } else {
+            $out .= array_sum($protected) > 0 ? $segment : strtr($segment, $replacements);
+        }
+    }
+    return $out;
 }
 
 
@@ -628,43 +725,146 @@ function stripReplyStyleEmoji(string $text): string {
     return $text;
 }
 
-if (!function_exists('rx_adminPanelCallbackMapFile')) {
+if (!function_exists('rx_callbackMapRead')) {
+    function rx_callbackMapRead($file): ?array {
+        $handle = @fopen((string) $file, 'r');
+        if ($handle === false) return null;
+        try {
+            if (!@flock($handle, LOCK_SH)) return null;
+            $raw = stream_get_contents($handle);
+            $map = is_string($raw) ? json_decode($raw, true) : null;
+            return is_array($map) ? $map : null;
+        } finally {
+            @flock($handle, LOCK_UN);
+            @fclose($handle);
+        }
+    }
+}
+if (!function_exists('rx_callbackMapStore')) {
+    function rx_callbackMapStore($file, $key, $value): bool {
+        $handle = @fopen((string) $file, 'c+');
+        if ($handle === false) {
+            error_log('[rx_callback_map] could not open ' . basename((string) $file));
+            return false;
+        }
+        $written = false;
+        try {
+            if (@flock($handle, LOCK_EX)) {
+                $raw = stream_get_contents($handle);
+                $map = is_string($raw) && trim($raw) === '' ? [] : (is_string($raw) ? json_decode($raw, true) : null);
+                if (is_array($map)) {
+                    if (isset($map[(string) $key]) && $map[(string) $key] === (string) $value) {
+                        $written = true;
+                    } else {
+                        $map[(string) $key] = (string) $value;
+                        $encoded = json_encode($map, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                        if (is_string($encoded) && @rewind($handle)) {
+                            $offset = 0;
+                            $length = strlen($encoded);
+                            while ($offset < $length) {
+                                $bytes = @fwrite($handle, substr($encoded, $offset));
+                                if ($bytes === false || $bytes === 0) break;
+                                $offset += $bytes;
+                            }
+                            $written = $offset === $length && @ftruncate($handle, $length) && @fflush($handle);
+                            if (!$written && @rewind($handle)) {
+                                $restoreOffset = 0;
+                                $restoreLength = strlen($raw);
+                                while ($restoreOffset < $restoreLength) {
+                                    $bytes = @fwrite($handle, substr($raw, $restoreOffset));
+                                    if ($bytes === false || $bytes === 0) break;
+                                    $restoreOffset += $bytes;
+                                }
+                                if ($restoreOffset === $restoreLength) @ftruncate($handle, $restoreLength);
+                                @fflush($handle);
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            @flock($handle, LOCK_UN);
+            @fclose($handle);
+        }
+        if (!$written) error_log('[rx_callback_map] write failed for ' . basename((string) $file));
+        return $written;
+    }
+}
+if (!method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_adminPanelCallbackMapFile')) {
     function rx_adminPanelCallbackMapFile(): string {
         $base = defined('REFACTORED_LEGACY_ROOT') ? REFACTORED_LEGACY_ROOT : __DIR__;
         return rtrim($base, '/') . '/rx_admin_panel_callback_map.json';
     }
 }
-if (!function_exists('rx_makeAdminPanelCallback')) {
+if (!method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_makeAdminPanelCallback')) {
     function rx_makeAdminPanelCallback(string $text): string {
         $short = 'apn:' . $text;
         if (strlen($short) <= 64) return $short;
         $code = 'apnh:' . substr(hash('sha256', $text), 0, 32);
-        $file = rx_adminPanelCallbackMapFile();
-        $map = [];
-        if (is_file($file)) {
-            $dec = json_decode((string) @file_get_contents($file), true);
-            if (is_array($dec)) $map = $dec;
-        }
-        $map[$code] = $text;
-        @file_put_contents($file, json_encode($map, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
-        return $code;
+        return rx_callbackMapStore(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::rx_adminPanelCallbackMapFile(), $code, $text) ? $code : 'admin_back';
     }
 }
-if (!function_exists('rx_resolveAdminPanelCallback')) {
+if (!method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_resolveAdminPanelCallback')) {
     function rx_resolveAdminPanelCallback(string $callbackData): ?string {
         if (strpos($callbackData, 'apn:') === 0) {
             return substr($callbackData, 4);
         }
         if (strpos($callbackData, 'apnh:') === 0) {
-            $file = rx_adminPanelCallbackMapFile();
-            if (!is_file($file)) return null;
-            $map = json_decode((string) @file_get_contents($file), true);
+            $map = rx_callbackMapRead(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::rx_adminPanelCallbackMapFile());
             return (is_array($map) && isset($map[$callbackData])) ? (string)$map[$callbackData] : null;
         }
         return null;
     }
 }
-if (!function_exists('rx_finalizeInlineAdminKb')) {
+if (!method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_keyboardIsAdminInterface')) {
+    function rx_keyboardIsAdminInterface($keyboard): bool {
+        $kb = is_array($keyboard) ? $keyboard : (is_string($keyboard) ? json_decode($keyboard, true) : null);
+        if (!is_array($kb)) return false;
+        $rows = null;
+        if (isset($kb['keyboard']) && is_array($kb['keyboard'])) {
+            $rows = $kb['keyboard'];
+        } elseif (isset($kb['inline_keyboard']) && is_array($kb['inline_keyboard'])) {
+            $rows = $kb['inline_keyboard'];
+        }
+        if ($rows === null) return false;
+
+        $adminLabels = [
+            '🏠 بازگشت به منوی مدیریت' => true,
+            'بازگشت به منوی مدیریت' => true,
+            '▶️ بازگشت به منوی قبل' => true,
+            'بازگشت به منوی قبل' => true,
+        ];
+        $lang = isset($GLOBALS['textbotlang']) && is_array($GLOBALS['textbotlang']) ? $GLOBALS['textbotlang'] : null;
+        if ($lang !== null && isset($lang['Admin']) && is_array($lang['Admin'])) {
+            foreach (['backadmin', 'backmenu'] as $labelKey) {
+                if (!empty($lang['Admin'][$labelKey]) && is_string($lang['Admin'][$labelKey])) {
+                    $adminLabels[trim($lang['Admin'][$labelKey])] = true;
+                }
+            }
+        }
+
+        foreach ($rows as $row) {
+            if (!is_array($row)) continue;
+            foreach ($row as $btn) {
+                if (!is_array($btn)) continue;
+                if (!empty($btn['_rxap']) || !empty($btn['_rxadm'])) return true;
+                if (isset($btn['callback_data']) && is_string($btn['callback_data'])) {
+                    $cb = $btn['callback_data'];
+                    if (strpos($cb, 'apn:') === 0 || strpos($cb, 'apnh:') === 0
+                        || $cb === 'adm_hub_main' || $cb === 'adm_backmenu') {
+                        return true;
+                    }
+                }
+                if (isset($btn['text']) && is_scalar($btn['text'])) {
+                    $label = trim((string)$btn['text']);
+                    if ($label !== '' && isset($adminLabels[$label])) return true;
+                }
+            }
+        }
+        return false;
+    }
+}
+if (!method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_finalizeInlineAdminKb')) {
     function rx_finalizeInlineAdminKb(string $json, bool $rxMarkPlain = true): string {
         $kb = json_decode($json, true);
         if (!is_array($kb)) return $json;
@@ -679,8 +879,12 @@ if (!function_exists('rx_finalizeInlineAdminKb')) {
 
 
 
+        $rxAdminKb = $rxMarkPlain;
+        if (!$rxAdminKb && method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_keyboardIsAdminInterface')) {
+            $rxAdminKb = \Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::rx_keyboardIsAdminInterface($kb);
+        }
         $rxGlassMode = isset($GLOBALS['setting']['inlinebtnmain']) && $GLOBALS['setting']['inlinebtnmain'] === 'oninline';
-        if (!$rxGlassMode && isset($kb['keyboard'])) {
+        if (!$rxGlassMode && !$rxAdminKb && isset($kb['keyboard'])) {
             foreach ($kb['keyboard'] as &$rxFRow) {
                 if (!is_array($rxFRow)) continue;
                 foreach ($rxFRow as &$rxFBtn) {
@@ -717,7 +921,7 @@ if (!function_exists('rx_finalizeInlineAdminKb')) {
                 if (!isset($btn['callback_data']) && !isset($btn['url'])
                     && !isset($btn['login_url']) && !isset($btn['switch_inline_query'])
                     && !isset($btn['switch_inline_query_current_chat']) && !isset($btn['web_app'])) {
-                    $btn['callback_data'] = rx_makeAdminPanelCallback((string)$btn['text']);
+                    $btn['callback_data'] = \Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::rx_makeAdminPanelCallback((string)$btn['text']);
                 }
                 if ($rxMarkPlain) { $btn['_rxap'] = 1; } else { $btn['_rxkeep'] = 1; }
                 $newRow[] = $btn;
@@ -865,17 +1069,17 @@ if (!function_exists('rx_flushPendingReplyKeyboardCleanup')) {
     function rx_flushPendingReplyKeyboardCleanup($chatId): void {
         $chatId = trim((string) $chatId);
         if ($chatId === '' || !ctype_digit($chatId)) return;
-        if (!function_exists('select') || !function_exists('update')) return;
+        if (!\Faoxima\Core\Database\Db::runtimeReady() || !\Faoxima\Core\Database\Db::runtimeReady()) return;
 
         try {
-            $pendingId = select('user', 'reply_kb_cleanup_msg_id', 'id', $chatId, 'select', ['cache' => false]);
+            $pendingId = \Faoxima\Core\Database\Db::select('user', 'reply_kb_cleanup_msg_id', 'id', $chatId, 'select', ['cache' => false]);
             $pendingId = is_scalar($pendingId) ? (int) $pendingId : 0;
             if ($pendingId <= 0) return;
 
             if (function_exists('deletemessage')) {
                 deletemessage($chatId, $pendingId);
             }
-            update('user', 'reply_kb_cleanup_msg_id', '0', 'id', $chatId);
+            \Faoxima\Core\Database\Db::update('user', 'reply_kb_cleanup_msg_id', '0', 'id', $chatId);
         } catch (Throwable $e) {
             error_log('[rx_flushPendingReplyKeyboardCleanup] ' . $e->getMessage());
         }
@@ -883,21 +1087,21 @@ if (!function_exists('rx_flushPendingReplyKeyboardCleanup')) {
 }
 
 if (!function_exists('removeReplyKeyboardOnStartIfNeeded')) {
-    function removeReplyKeyboardOnStartIfNeeded($chatId): void {
+    function removeReplyKeyboardOnStartIfNeeded($chatId, bool $rxForceAdminEntry = false): void {
         $chatId = trim((string) $chatId);
         if ($chatId === '' || !ctype_digit($chatId)) return;
-        if (!function_exists('select') || !function_exists('update')) return;
+        if (!\Faoxima\Core\Database\Db::runtimeReady() || !\Faoxima\Core\Database\Db::runtimeReady()) return;
 
         try {
             rx_flushPendingReplyKeyboardCleanup($chatId);
 
-            $rxRichCleanup = rx_richUserButtonsOn() && function_exists('rx_richActiveForSend') && rx_richActiveForSend($chatId, null, 'main_menu');
+            $rxRichCleanup = rx_richUserButtonsOn() && method_exists(\Faoxima\Telegram\Presentation\Sections::class, 'rx_richActiveForSend') && \Faoxima\Telegram\Presentation\Sections::rx_richActiveForSend($chatId, null, 'main_menu');
 
-            if (!rx_glassModeOn() && !$rxRichCleanup) {
-                $flag = select('user', 'reply_kb_cleared', 'id', $chatId, 'select', ['cache' => false]);
+            if (!rx_glassModeOn() && !$rxRichCleanup && !$rxForceAdminEntry) {
+                $flag = \Faoxima\Core\Database\Db::select('user', 'reply_kb_cleared', 'id', $chatId, 'select', ['cache' => false]);
                 $flag = is_scalar($flag) ? (string) $flag : '0';
                 if ($flag === '1') {
-                    update('user', 'reply_kb_cleared', '0', 'id', $chatId);
+                    \Faoxima\Core\Database\Db::update('user', 'reply_kb_cleared', '0', 'id', $chatId);
                 }
                 return;
             }
@@ -906,20 +1110,20 @@ if (!function_exists('removeReplyKeyboardOnStartIfNeeded')) {
                 return;
             }
 
-            $flag = select('user', 'reply_kb_cleared', 'id', $chatId, 'select', ['cache' => false]);
+            $flag = \Faoxima\Core\Database\Db::select('user', 'reply_kb_cleared', 'id', $chatId, 'select', ['cache' => false]);
             $flag = is_scalar($flag) ? (string) $flag : '0';
-            if ($flag === '1') {
+            if ($flag === '1' && !$rxForceAdminEntry) {
                 return;
             }
 
-            if ($rxRichCleanup) {
+            if ($rxRichCleanup && !$rxForceAdminEntry) {
                 $GLOBALS['rx_pending_reply_kb_remove'][$chatId] = true;
                 return;
             }
 
             $rxRkrResult = telegram('sendmessage', [
                 'chat_id' => $chatId,
-                'text' => '.',
+                'text' => '⏳',
                 'reply_markup' => json_encode(['remove_keyboard' => true], JSON_UNESCAPED_UNICODE),
                 '_rx_already_transformed' => true,
             ]);
@@ -931,7 +1135,7 @@ if (!function_exists('removeReplyKeyboardOnStartIfNeeded')) {
                 return;
             }
 
-            update('user', 'reply_kb_cleared', '1', 'id', $chatId);
+            \Faoxima\Core\Database\Db::update('user', 'reply_kb_cleared', '1', 'id', $chatId);
 
             usleep(500000);
 
@@ -941,7 +1145,7 @@ if (!function_exists('removeReplyKeyboardOnStartIfNeeded')) {
                 $rxRkrDeleteOk = is_array($rxRkrDeleteResult) && !empty($rxRkrDeleteResult['ok']);
             }
 
-            update('user', 'reply_kb_cleanup_msg_id', $rxRkrDeleteOk ? '0' : (string) $rxRkrMessageId, 'id', $chatId);
+            \Faoxima\Core\Database\Db::update('user', 'reply_kb_cleanup_msg_id', $rxRkrDeleteOk ? '0' : (string) $rxRkrMessageId, 'id', $chatId);
         } catch (Throwable $e) {
             error_log('[removeReplyKeyboardOnStartIfNeeded] ' . $e->getMessage());
         }
@@ -949,9 +1153,122 @@ if (!function_exists('removeReplyKeyboardOnStartIfNeeded')) {
 }
 
 if (!function_exists('removeReplyKeyboardIfNeeded')) {
-    function removeReplyKeyboardIfNeeded($chatId): void {
-        removeReplyKeyboardOnStartIfNeeded($chatId);
+    function removeReplyKeyboardIfNeeded($chatId, bool $rxForceAdminEntry = false): void {
+        removeReplyKeyboardOnStartIfNeeded($chatId, $rxForceAdminEntry);
     }
+}
+
+function rx_payment_color_fallback(string $role): string {
+    $roles = [
+        'pay_link' => 'pay_done', 'continue_link' => 'pay_resume', 'retry' => 'pay_resume',
+        'check_status' => 'pay_check', 'view_details' => 'pay_check', 'list_view' => 'pay_check',
+        'cancel_transaction' => 'pay_cancel', 'pending_cancel' => 'pay_cancel', 'list_cancel' => 'pay_cancel',
+        'cancel_confirm_approve' => 'pay_cancel', 'cancel_confirm_back' => 'pay_back',
+        'back_main' => 'pay_back', 'back_account' => 'pay_back', 'pending_list' => 'pay_back',
+        'list_receipt' => 'pay_sendreceipt', 'send_receipt' => 'pay_sendreceipt', 'receipt_back' => 'pay_back',
+    ];
+    return $roles[$role] ?? 'pay_check';
+}
+
+function rx_payment_button(string $gateway, string $role, array $button): array {
+    if ($gateway === 'Currency Rial 2') $gateway = 'iranpay2';
+    if ($role === 'back_account') $gateway = 'pending';
+    $button['_rxcolor'] = 'payment:' . $gateway . ':' . $role;
+    $button['_rxsk'] = rx_payment_color_fallback($role);
+    $button['_rxkeep'] = true;
+    return $button;
+}
+
+function rx_button_color_key(array $button, ?bool &$inheritsDefaults = null): ?string {
+    $inheritsDefaults = false;
+    if (!empty($button['_rxcron'])) return hash('sha256', 'cron:' . $button['_rxcron']);
+    if (isset($button['_rxcolor']) && is_string($button['_rxcolor']) && $button['_rxcolor'] !== '') {
+        $inheritsDefaults = true;
+        $identity = $button['_rxcolor'];
+        if (strpos($identity, 'service:') === 0) {
+            $identity = 'service_template:' . substr($identity, strrpos($identity, ':') + 1);
+        }
+        if (strpos($identity, 'channel:') === 0) $identity = 'catalog_template:channels:channel';
+        if (strpos($identity, 'crypto_order:') === 0) $identity = 'catalog_template:crypto:' . substr($identity, strrpos($identity, ':') + 1);
+        return hash('sha256', $identity);
+    }
+    if (!empty($button['_rxck'])) {
+        $inheritsDefaults = true;
+        return hash('sha256', 'copy:' . $button['_rxck']);
+    }
+    $callback = $button['callback_data'] ?? null;
+    if (!is_string($callback) || $callback === '') {
+        $url = $button['url'] ?? ($button['web_app']['url'] ?? null);
+        return is_string($url) && $url !== '' ? hash('sha256', 'url:' . $url) : null;
+    }
+    if (in_array($callback, ['none', 'noop'], true)) return null;
+    if (strpos($callback, 'extends_') === 0) {
+        $inheritsDefaults = true;
+        return hash('sha256', 'subscription_action:extend');
+    }
+    if (strpos($callback, 'Extra_volumes_') === 0) {
+        $inheritsDefaults = true;
+        return hash('sha256', 'subscription_action:volume');
+    }
+    if ($callback === 'backuser') {
+        $inheritsDefaults = true;
+        return hash('sha256', 'navigation:back');
+    }
+    $catalogActions = [
+        'categorynames_' => ['categories', 'category'],
+        'producttime_' => ['durations', 'time'], 'productmonth_' => ['durations', 'category_time'], 'cdpick_' => ['durations', 'custom_time'],
+        'productvolume_' => ['volumes', 'volume'],
+        'locationnotuser_' => ['panels', 'panel'], 'locationom_' => ['panels', 'panel'], 'location_' => ['panels', 'panel'],
+        'paneluserbuy_' => ['panels', 'panel'], 'locationbuy_' => ['panels', 'panel'],
+        'locationtest_' => ['panels', 'panel'], 'changelocselectlo-' => ['panels', 'panel'],
+        'helpctgoryـ' => ['help_categories', 'category'], 'helpos_' => ['help', 'guide'], 'helpsection_' => ['help', 'guide'],
+        'departman_' => ['departments', 'department'], 'ticketopen_' => ['tickets', 'open'], 'ticketmsg_' => ['tickets', 'message'],
+        'ticketclose_' => ['tickets', 'close'], 'tk_album_' => ['tickets', 'media'],
+        'digitaltron_submit_' => ['crypto', 'paid_submit'], 'crypto_cancel_' => ['crypto', 'invoice_back'],
+        'rcc_view_' => ['crypto', 'rcc_view'], 'rcc_resubmit_' => ['crypto', 'rcc_resubmit'],
+    ];
+    foreach ($catalogActions as $prefix => [$group, $role]) {
+        if (strpos($callback, $prefix) === 0) {
+            $inheritsDefaults = true;
+            return hash('sha256', 'catalog_template:' . $group . ':' . $role);
+        }
+    }
+    $serviceActions = [
+        'product_' => 'service_manage', 'config_' => 'config', 'extend_' => 'extend',
+        'changelink_' => 'changelink', 'changenote_' => 'changenameconfig',
+        'Extra_volume_' => 'Extra_volume', 'Extra_time_' => 'Extra_time',
+        'changestatus_' => 'changestatus', 'transfer_' => 'transfor', 'changeloc_' => 'change-location',
+        'disorder-' => 'ekhtelal', 'remnausage_' => 'remna_usage', 'remnapicker_' => 'remna_picker',
+        'remnasetsquad_' => 'squad_select', 'confrimtransfers_' => 'confirm_transfer',
+        'confirmremoveservices-' => 'confirm_remove', 'confirmremovefulls-' => 'confirm_remove',
+        'confirmdisorders-' => 'confirm_report', 'confirmchangeloccha_' => 'confirm_location',
+        'confirmaextra-' => 'confirm_volume', 'confirmaextradiscount-' => 'confirm_volume_discount',
+        'confirmaextras_' => 'confirm_external_volume',
+        'confirmaextratime-' => 'confirm_time', 'confirmaextratimediscount-' => 'confirm_time_discount',
+        'discountvolume-' => 'discount_volume', 'discounttime-' => 'discount_time',
+        'serviceextendselect_' => 'renewal_product', 'nmstockok_' => 'stock_confirm',
+        'quickview_' => 'service_open', 'updateproduct_' => 'updateinfo',
+        'subscriptionurl_' => 'linksub', 'infocard_qr_' => 'infocard_qr',
+        'discountextend' => 'discountextend', 'productcheckdata' => 'productcheckdata',
+        'removeserviceuser_' => 'removeservice', 'confirmaccountdisable_' => 'confirm_status',
+        'confirmchange_' => 'confirm_link', 'nmstockextend_' => 'stock_extend',
+        'nmstockrefund_' => 'stock_refund', 'nmstockcfg_' => 'stock_config',
+        'nmstocksub_' => 'stock_subscription', 'backorder' => 'backorder',
+    ];
+    foreach ($serviceActions as $prefix => $role) {
+        if (($prefix === 'backorder' && $callback === $prefix) || ($prefix !== 'backorder' && strpos($callback, $prefix) === 0)) {
+            $inheritsDefaults = true;
+            return hash('sha256', 'service_template:' . $role);
+        }
+    }
+    if ($callback === 'exntedagei') {
+        $inheritsDefaults = true;
+        return hash('sha256', 'service_template:extend_current');
+    }
+    if (!empty($button['_rxsk']) && in_array($button['_rxsk'], ['product_back', 'category_back', 'panel_back'], true)) {
+        return hash('sha256', 'role:' . $button['_rxsk']);
+    }
+    return hash('sha256', 'callback:' . $callback);
 }
 
 function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = null) {
@@ -967,6 +1284,10 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
         return $keyboard;
     }
 
+    $fxAdminNavigation = \Faoxima\Admin\Keyboard\AdminBackButton::inScope($rxChatId);
+    if ($fxAdminNavigation) {
+        $kb = \Faoxima\Admin\Keyboard\AdminBackButton::ensure($kb);
+    }
 
 
 
@@ -974,7 +1295,11 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
 
     static $_rx_kb_list_styles = null;
     if ($_rx_kb_list_styles === null) {
-        $_rx_kb_list_styles = ['lists' => [], 'misc' => [], 'features' => []];
+        $_rx_kb_list_styles = ['lists' => [], 'misc' => [], 'features' => [], 'items' => []];
+        $rxKbNoDefault = static function ($arr) {
+            if (!is_array($arr)) { return []; }
+            return array_filter($arr, static function ($v) { return $v !== 'default'; });
+        };
         try {
             global $pdo;
             if (isset($pdo) && $pdo instanceof PDO) {
@@ -983,17 +1308,20 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
                 if (is_array($row) && !empty($row['keyboard_styles_all'])) {
                     $all = json_decode($row['keyboard_styles_all'], true);
                     if (is_array($all)) {
-                        if (!empty($all['admin_lists']))  $_rx_kb_list_styles['lists'] = $all['admin_lists'];
+                        if (isset($all['button_items']) && is_array($all['button_items'])) {
+                            $_rx_kb_list_styles['items'] = $rxKbNoDefault($all['button_items']);
+                        }
+                        if (!empty($all['admin_lists']))  $_rx_kb_list_styles['lists'] = $rxKbNoDefault($all['admin_lists']);
                         if (!empty($all['user_dynamic_lists']) && is_array($all['user_dynamic_lists'])) {
 
-                            $_rx_kb_list_styles['lists'] = $_rx_kb_list_styles['lists'] + $all['user_dynamic_lists'];
+                            $_rx_kb_list_styles['lists'] = $_rx_kb_list_styles['lists'] + $rxKbNoDefault($all['user_dynamic_lists']);
                         }
                         if (!empty($all['cron_notifications']) && is_array($all['cron_notifications'])) {
 
-                            $_rx_kb_list_styles['lists'] = $_rx_kb_list_styles['lists'] + $all['cron_notifications'];
+                            $_rx_kb_list_styles['lists'] = $_rx_kb_list_styles['lists'] + $rxKbNoDefault($all['cron_notifications']);
                         }
-                        if (!empty($all['misc_buttons'])) $_rx_kb_list_styles['misc']  = $all['misc_buttons'];
-                        
+                        if (!empty($all['misc_buttons'])) $_rx_kb_list_styles['misc']  = $rxKbNoDefault($all['misc_buttons']);
+
                         $featMenus = [
                             'features_nav','features_bot','features_users','features_shop',
                             'features_lottery','features_crons','features_antispam',
@@ -1008,12 +1336,12 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
                             'admin_features','admin_channel','admin_help','admin_category','admin_products',
 
 
-                            'service','account','payment','user_nav','pay_receipt','invoice_copy_buttons','home_menu','wallet_checkout',
+                            'service','config_list','account','payment','user_nav','pay_receipt','invoice_copy_buttons','home_menu','wallet_checkout',
                         ];
                         foreach ($featMenus as $fm) {
                             if (!empty($all[$fm]) && is_array($all[$fm])) {
                                 $_rx_kb_list_styles['features'] = array_merge(
-                                    $_rx_kb_list_styles['features'], $all[$fm]
+                                    $_rx_kb_list_styles['features'], $rxKbNoDefault($all[$fm])
                                 );
                             }
                         }
@@ -1036,13 +1364,13 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
 
                     if ($rx_kb_sec === 'misc_buttons') {
 
-                        $_rx_kb_list_styles['misc'] = $_rx_kb_list_styles['misc'] + $rx_kb_def_pairs;
+                        $_rx_kb_list_styles['misc'] = $_rx_kb_list_styles['misc'] + $rxKbNoDefault($rx_kb_def_pairs);
                     } elseif ($rx_kb_sec === 'admin_lists' || $rx_kb_sec === 'user_dynamic_lists' || $rx_kb_sec === 'cron_notifications') {
 
-                        $_rx_kb_list_styles['lists'] = $_rx_kb_list_styles['lists'] + $rx_kb_def_pairs;
+                        $_rx_kb_list_styles['lists'] = $_rx_kb_list_styles['lists'] + $rxKbNoDefault($rx_kb_def_pairs);
                     } else {
 
-                        $_rx_kb_list_styles['features'] = $_rx_kb_list_styles['features'] + $rx_kb_def_pairs;
+                        $_rx_kb_list_styles['features'] = $_rx_kb_list_styles['features'] + $rxKbNoDefault($rx_kb_def_pairs);
                     }
                 }
             }
@@ -1052,7 +1380,7 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
     static $_rx_admin_plain_cb = null;
     if ($_rx_admin_plain_cb === null) {
         $_rx_admin_plain_cb = [];
-        $_rx_user_secs = ['service','account','payment','user_nav','pay_receipt','user_subscription','user_dynamic_lists','invoice_copy_buttons','recheckcrypto_buttons','home_menu'];
+        $_rx_user_secs = ['service','config_list','account','payment','user_nav','pay_receipt','user_subscription','user_dynamic_lists','invoice_copy_buttons','recheckcrypto_buttons','home_menu'];
         if (function_exists('rx_getKeyboardDefaultStyles')) {
             $_rx_admin_def = rx_getKeyboardDefaultStyles();
             if (is_array($_rx_admin_def)) {
@@ -1071,7 +1399,7 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
                 }
             }
         }
-        foreach (['confirmandgetservice','confirmserivce','confirmserdiscount','confirmpaid','acceptrule','buyback','startaction','next_page','previous_page','next_page_extends','previous_page_extends','searchservice'] as $_rx_uex) {
+        foreach (['confirmandgetservice','confirmserivce','confirmserdiscount','acceptrule','buyback','startaction','next_page','previous_page','next_page_extends','previous_page_extends','searchservice'] as $_rx_uex) {
             unset($_rx_admin_plain_cb[$_rx_uex]);
         }
     }
@@ -1094,7 +1422,7 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
         'product_'               => 'product_list',
         
         'quickview_'             => 'user_services_list',
-        'categorynames_'         => 'category_list',
+        'categorynames_'         => 'category_buy',
         'category_'              => 'category_list',
         'discountedit_'          => 'discount_list',
         'discountdel_'           => 'discount_list',
@@ -1205,10 +1533,13 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
         'prodcutservices_'       => 'product_buy',
         'prodcutserviceom_'      => 'product_buy',
         'prodcutservicesom_'     => 'product_buy',
+        'customsellvolume'       => 'custom_volume',
         'serviceextendselects-'  => 'product_buy',
         'serviceextendselect-'   => 'product_buy',
         'serviceextend-'         => 'product_buy',
         'producttime_'           => 'time_buy',
+        'productmonth_'          => 'time_buy',
+        'cdpick_'                => 'time_buy',
         'productvolume_'         => 'volume_buy',
         'categorynames_'         => 'category_buy',
         'helpsection_'           => 'helpsection',
@@ -1301,7 +1632,10 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
 
 
     $rxGlassOn = isset($GLOBALS['setting']['inlinebtnmain']) && $GLOBALS['setting']['inlinebtnmain'] === 'oninline';
-    if (!$rxGlassOn && $rxChatId !== null && function_exists('rx_richActiveForSend') && rx_richActiveForSend($rxChatId, $kb)) {
+    if (!$rxGlassOn && method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_keyboardIsAdminInterface') && \Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::rx_keyboardIsAdminInterface($kb)) {
+        $rxGlassOn = true;
+    }
+    if (!$rxGlassOn && $rxChatId !== null && method_exists(\Faoxima\Telegram\Presentation\Sections::class, 'rx_richActiveForSend') && \Faoxima\Telegram\Presentation\Sections::rx_richActiveForSend($rxChatId, $kb)) {
         $rxGlassOn = true;
     }
 
@@ -1323,7 +1657,7 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
             }
         }
 
-        if (!$rxHasReplyFeature && function_exists('rx_makeAdminPanelCallback')) {
+        if (!$rxHasReplyFeature && method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_makeAdminPanelCallback')) {
             $rxInlineRows = [];
             foreach ($kb['keyboard'] as $rxR) {
                 if (!is_array($rxR)) continue;
@@ -1332,8 +1666,8 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
                     if (!is_array($rxB) || !isset($rxB['text'])) continue;
                     if (!isset($rxB['callback_data']) && !isset($rxB['url'])
                         && !isset($rxB['login_url']) && !isset($rxB['switch_inline_query'])
-                        && !isset($rxB['switch_inline_query_current_chat'])) {
-                        $rxB['callback_data'] = rx_makeAdminPanelCallback((string)$rxB['text']);
+                        && !isset($rxB['switch_inline_query_current_chat']) && !isset($rxB['web_app'])) {
+                        $rxB['callback_data'] = \Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::rx_makeAdminPanelCallback((string)$rxB['text']);
                     }
                     $rxNewRow[] = $rxB;
                 }
@@ -1347,7 +1681,7 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
         }
     }
 
-    if (isset($kb['keyboard']) && is_array($kb['keyboard']) && function_exists('rx_makeAdminPanelCallback')) {
+    if (isset($kb['keyboard']) && is_array($kb['keyboard']) && method_exists(\Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::class, 'rx_makeAdminPanelCallback')) {
         foreach ($kb['keyboard'] as &$rxReplyRow) {
             if (!is_array($rxReplyRow)) continue;
             foreach ($rxReplyRow as &$rxReplyBtn) {
@@ -1358,7 +1692,7 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
                     continue;
                 }
                 if (!isset($rxReplyBtn['callback_data'])) {
-                    $rxReplyBtn['callback_data'] = rx_makeAdminPanelCallback((string)$rxReplyBtn['text']);
+                    $rxReplyBtn['callback_data'] = \Faoxima\Admin\Keyboard\ProviderMenuRenderingHelpers::rx_makeAdminPanelCallback((string)$rxReplyBtn['text']);
                 }
             }
             unset($rxReplyBtn);
@@ -1379,12 +1713,13 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
     if ($rxStyleTargetKey !== null) {
         $rxIsUserKb = false;
         static $rxUserKbPrefixes = [
-            'prodcutservice','serviceextend','producttime_','productvolume_','categorynames_','helpsection_','paneluserbuy_','locationbuy_','buy_service',
+            'prodcutservice','serviceextend','cdpick_','productmonth_','producttime_','productvolume_','categorynames_','helpsection_','paneluserbuy_','locationbuy_','buy_service',
             'quickview_','updateproduct_','subscriptionurl_','removeserviceuser_','transfer_','disorder-','confrimtransfers_','extends_','infocard_qr_',
             'Extra_time_','Extra_volume_','Extra_volumes_','extravolunme','exntedagei','discountvolume-','discounttime-',
             'confirm_pay','confirm_discount','confirm_back','confirmandgetservice','chargehasdiscount','chargenodiscount','rules_accept','acceptrule','nav_back',
             'cart_to_offline','colselist','paymentnotverify','startelegrams',
-            'pay_sendreceipt','pay_done','pay_cancel','pay_back','pay_wallet_copy','pay_card_copy','pay_check','sendresidcart-',
+            'configget_','configpage_',
+            'pay_sendreceipt','pay_done','pay_cancel','pay_back','pay_wallet_copy','pay_card_copy','pay_check','sendresidcart-','sbvresume_','sbvcancel_',
             'currency_pick','copy_wallet','copy_amount','copy_memo','paid_submit','invoice_back','mode_external','cancel_hash_input',
             'digitaltron_pay_','digitaltron_submit_','crypto_cancel_','crypto_pay_','crypto_submit_',
             'recheckcrypto','rcc_pick_','rcc_skip_photo','rcc_cancel','rcc_resubmit_',
@@ -1395,7 +1730,7 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
             'gen_random_uname',
             'nmstocksel_','nmstockextend_','nmstockrefund_','nmstockcfg_','nmstocksub_',
             'cv_use_','cv_new',
-            'confirmpaid','confirmserivce','confirmserdiscount',
+            'confirmserivce','confirmserdiscount',
         ];
         foreach ($kb[$rxStyleTargetKey] as $rxScanRow) {
             if (!is_array($rxScanRow)) continue;
@@ -1411,11 +1746,46 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
             if (!is_array($row)) continue;
             foreach ($row as &$btn) {
                 if (!is_array($btn)) continue;
-                $rxKeep = !empty($btn['_rxkeep']); unset($btn['_rxkeep']);
-                if (!empty($btn['_rxap'])) { unset($btn['_rxap'], $btn['style']); continue; }
+                $rxKeep = !empty($btn['_rxkeep']);
+                $rxAp = !empty($btn['_rxap']);
+                $rxCk = isset($btn['_rxck']) ? (string) $btn['_rxck'] : '';
+                $rxSk = isset($btn['_rxsk']) ? (string) $btn['_rxsk'] : '';
+                $rxColorDefaults = false;
+                $rxColorKey = rx_button_color_key($btn, $rxColorDefaults);
+                unset($btn['_rxkeep'], $btn['_rxap'], $btn['_rxck'], $btn['_rxsk'], $btn['_rxcolor'], $btn['_rxcron']);
+                if ($fxAdminNavigation && \Faoxima\Admin\Keyboard\AdminBackButton::isBack($btn)) {
+                    $btn['style'] = 'primary';
+                    continue;
+                }
+                if ($fxAdminNavigation && ($btn['callback_data'] ?? '') === 'adminsale:menu' && ($btn['text'] ?? '') === '🧾 فروش دستی') {
+                    $btn['style'] = 'success';
+                    continue;
+                }
+                if ($rxAp) { unset($btn['style']); continue; }
                 if ($rxPlainAdmin && !$rxKeep && !$rxIsUserKb) { unset($btn['style']); continue; }
+                $rxItemStyle = $rxColorKey !== null ? ($_rx_kb_list_styles['items'][$rxColorKey] ?? null) : null;
+                if (in_array($rxItemStyle, ['none', 'primary', 'success', 'danger'], true)) {
+                    $btn['style'] = $rxItemStyle;
+                    continue;
+                }
+                if ($rxColorDefaults && function_exists('rx_kb_use_defaults') && !rx_kb_use_defaults()) {
+                    $btn['style'] = 'none';
+                    continue;
+                }
+                if ($rxSk !== '') {
+                    if (!isset($btn['style'])) {
+                        $rxSkSt = $_rx_kb_list_styles['features'][$rxSk] ?? $_rx_kb_list_styles['lists'][$rxSk] ?? null;
+                        if (!empty($rxSkSt) && $rxSkSt !== 'default') {
+                            $btn['style'] = $rxSkSt;
+                        } elseif (isset($btn['text']) && function_exists('rx_kb_guess_style_from_text')
+                            && (!function_exists('rx_kb_use_defaults') || rx_kb_use_defaults())) {
+                            $rxSkG = rx_kb_guess_style_from_text((string)$btn['text']);
+                            $btn['style'] = ($rxSkG !== null) ? $rxSkG : 'primary';
+                        }
+                    }
+                    continue;
+                }
                 if (!isset($btn['callback_data'])) {
-                    $rxCk = isset($btn['_rxck']) ? (string)$btn['_rxck'] : ''; unset($btn['_rxck']);
                     if ($rxIsUserKb && !isset($btn['style'])) {
                         $rxCopyStyle = ($rxCk !== '' ? ($_rx_kb_list_styles['lists']['copy_' . $rxCk] ?? null) : null)
                             ?? $_rx_kb_list_styles['lists']['copy_text_btn'] ?? null;
@@ -1430,21 +1800,7 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
                     continue;
                 }
                 $cb = (string)$btn['callback_data'];
-                $rxSk = isset($btn['_rxsk']) ? (string)$btn['_rxsk'] : ''; unset($btn['_rxsk']);
-                if ($rxSk !== '') {
-                    if (!isset($btn['style'])) {
-                        $rxSkSt = $_rx_kb_list_styles['features'][$rxSk] ?? null;
-                        if (!empty($rxSkSt) && $rxSkSt !== 'default') {
-                            $btn['style'] = $rxSkSt;
-                        } elseif (isset($btn['text']) && function_exists('rx_kb_guess_style_from_text')
-                            && (!function_exists('rx_kb_use_defaults') || rx_kb_use_defaults())) {
-                            $rxSkG = rx_kb_guess_style_from_text((string)$btn['text']);
-                            $btn['style'] = ($rxSkG !== null) ? $rxSkG : 'primary';
-                        }
-                    }
-                    continue;
-                }
-                if (isset($_rx_admin_plain_cb[$cb]) && !$rxIsUserKb) {
+                if (isset($_rx_admin_plain_cb[$cb]) && !$rxIsUserKb && !$rxKeep) {
                     unset($btn['style']);
                     continue;
                 }
@@ -1491,7 +1847,22 @@ function processKeyboardStyles($keyboard, $rxPlainAdmin = false, $rxChatId = nul
         }
         unset($row);
     }
-    
+
+    foreach (['inline_keyboard', 'keyboard'] as $rxCleanKey) {
+        if (!isset($kb[$rxCleanKey]) || !is_array($kb[$rxCleanKey])) { continue; }
+        foreach ($kb[$rxCleanKey] as &$rxCleanRow) {
+            if (!is_array($rxCleanRow)) { continue; }
+            foreach ($rxCleanRow as &$rxCleanBtn) {
+                if (!is_array($rxCleanBtn)) { continue; }
+                if (($rxCleanBtn['style'] ?? null) === 'none') { unset($rxCleanBtn['style']); }
+                unset($rxCleanBtn['_rxsk'], $rxCleanBtn['_rxck'], $rxCleanBtn['_rxap'], $rxCleanBtn['_rxkeep'], $rxCleanBtn['_rxcolor'], $rxCleanBtn['_rxcron']);
+            }
+            unset($rxCleanBtn);
+        }
+        unset($rxCleanRow);
+    }
+    unset($rxCleanKey);
+
 
     
     
@@ -1796,6 +2167,8 @@ if (!function_exists('rx_getKeyboardDefaultStyles')) {
                     'plisio_back'      => 'danger',
 
                     'tonpay_name'      => 'primary',
+                    'rialit_name'      => 'primary',
+                    'tetraminator_name' => 'primary',
                     'cubepay_name'     => 'primary',
                     'blupal_name'      => 'primary',
                     'variza_name'      => 'primary',
@@ -1840,7 +2213,7 @@ if (!function_exists('rx_getKeyboardDefaultStyles')) {
                     'قیمت'                  => 'success',
                     'حجم'                   => 'success',
                     'زمان'                  => 'success',
-                    'نام پلن'             => 'primary',
+                    'نام محصول'             => 'primary',
                     'نوع کاربری'            => 'primary',
                     'نوع ریست حجم'          => 'primary',
                     'یادداشت'               => 'primary',
@@ -2147,6 +2520,19 @@ if (!function_exists('rx_getKeyboardDefaultStyles')) {
                     'productcheckdata' => 'primary',
                     'config_header'    => 'primary',
                 ],
+                'config_list' => [
+                    'cfg_download_one'    => 'primary',
+                    'cfg_download_all'    => 'primary',
+                    'cfg_name_cell'       => 'primary',
+                    'cfg_protocol_cell'   => 'primary',
+                    'cfg_header_action'   => 'primary',
+                    'cfg_header_protocol' => 'primary',
+                    'cfg_header_name'     => 'primary',
+                    'cfg_page_prev'       => 'primary',
+                    'cfg_page_next'       => 'primary',
+                    'cfg_page_indicator'  => 'primary',
+                    'cfg_back_service'    => 'primary',
+                ],
                 'account' => [
                     'Discount'             => 'success',
                     'Add_Balance'          => 'success',
@@ -2155,6 +2541,8 @@ if (!function_exists('rx_getKeyboardDefaultStyles')) {
                     'transferbal_confirm'  => 'success',
                     'transferbal_cancel'   => 'danger',
                     'backuser'             => 'danger',
+                    'rw_pick'              => 'primary',
+                    'rw_custom'            => 'primary',
                 ],
                 'tx_stats' => [
                     'tx_24h'      => 'primary',
@@ -2185,6 +2573,8 @@ if (!function_exists('rx_getKeyboardDefaultStyles')) {
                     'nowpayment'       => 'primary',
                     'digitaltron'      => 'primary',
                     'startelegrams'    => 'primary',
+                    'rialit'           => 'success',
+                    'tetraminator'     => 'success',
                     'piroozpay'        => 'primary',
                     'aptdc'            => 'success',
                     'chargenodiscount' => 'primary',
@@ -2209,6 +2599,7 @@ if (!function_exists('rx_getKeyboardDefaultStyles')) {
                     'pay_sendreceipt' => 'success',
                     'pay_done'        => 'success',
                     'pay_cancel'      => 'danger',
+                    'pay_resume'      => 'primary',
                     'pay_back'        => 'danger',
                     'pay_wallet_copy' => 'primary',
                     'pay_card_copy'   => 'primary',
@@ -2365,7 +2756,7 @@ if (!function_exists('rx_getKeyboardDefaultStyles')) {
                 "🔐 ویرایش رمز عبور"                  => 'primary',
                 "👤 ویرایش نام"                => 'primary',
                 "🔗 ویرایش آدرس پنل"                  => 'primary',
-                "🔋 روش تمدید اشتراک"                  => 'success',
+                "🔋 روش تمدید سرویس"                  => 'success',
                 "💡 ساخت نام کاربری"              => 'primary',
                 "🚨 محدودیت اکانت"               => 'success',
                 "📍 تغییر گروه"                => 'primary',
@@ -2391,7 +2782,7 @@ if (!function_exists('rx_getKeyboardDefaultStyles')) {
             $cache['admin_panel_guard'] = $rxPanelReplyCommon + [
                 "🔐 ویرایش کلید"                => 'primary',
                 "⁉️ اتصال به پنل"       => 'primary',
-                "⚙️ تنظیم اشتراک‌ها"            => 'success',
+                "⚙️ تنظیم سرویس ها"            => 'success',
             ];
             $cache['admin_panel_pasarguard'] = $rxPanelReplyCommon + [
                 "🔐 ویرایش کلید"                => 'primary',
@@ -2477,7 +2868,7 @@ if (!function_exists('rx_kb_guess_style_from_text')) {
                     'خرید',
                     'پرداخت کردم', 'پرداخت و',
                     'انجام دادم',
-                    'دریافت هدیه', 'دریافت اشتراک',
+                    'دریافت هدیه', 'دریافت سرویس',
                     'ثبت کد', 'ثبت و',
                     'تایید پرداخت', 'تایید و',
                     'کش‌بک', 'کش بک',
@@ -2603,18 +2994,24 @@ if (!function_exists('rx_mergeKeyboardSectionDefaults')) {
     }
 }
 
+function rxPrepareTelegramTextAndKeyboard($chatId, $text, $keyboard, $parseMode): array
+{
+    $text = applyPremiumEmojiTransform($text, $parseMode);
+    $keyboard = processKeyboardStyles($keyboard, function_exists('rx_isAdminChat') && rx_isAdminChat($chatId), $chatId);
+    return [$text, applyPremiumEmojiToKeyboard($keyboard)];
+}
+
 function sendmessage($chat_id,$text,$keyboard,$parse_mode,$bot_token = null){
     if(intval($chat_id) == 0)return ['ok' => false];
-    $text = applyPremiumEmojiTransform($text, $parse_mode);
-    $keyboard = processKeyboardStyles($keyboard, function_exists('rx_isAdminChat') && rx_isAdminChat($chat_id), $chat_id);
-    $keyboard = applyPremiumEmojiToKeyboard($keyboard);
-    return telegram('sendmessage',[
+    [$text, $keyboard] = rxPrepareTelegramTextAndKeyboard($chat_id, $text, $keyboard, $parse_mode);
+    $rxSendResult = telegram('sendmessage',[
         'chat_id' => $chat_id,
         'text' => $text,
         'reply_markup' => $keyboard,
         'parse_mode' => $parse_mode,
         '_rx_already_transformed' => true,
         ],$bot_token);
+    return $rxSendResult;
 }
 
 
@@ -2642,7 +3039,7 @@ if (!function_exists('rx_cron_style')) {
                     if (is_array($row) && !empty($row['keyboard_styles_all'])) {
                         $all = json_decode($row['keyboard_styles_all'], true);
                         if (is_array($all) && !empty($all['cron_notifications']) && is_array($all['cron_notifications'])) {
-                            $styles = $all['cron_notifications'];
+                            $styles = array_filter($all['cron_notifications'], static function ($v) { return $v !== 'default'; });
                         }
                     }
                 }
@@ -2668,9 +3065,11 @@ if (!function_exists('rx_cron_btn')) {
      */
     function rx_cron_btn(string $cronKey, array $btn): array {
         $btn['_rxkeep'] = 1;
+        $btn['_rxcron'] = $cronKey;
         if (isset($btn['style'])) return $btn;
         $st = rx_cron_style($cronKey);
         if ($st !== null) $btn['style'] = $st;
+        elseif (function_exists('rx_kb_use_defaults') && !rx_kb_use_defaults()) $btn['style'] = 'none';
         return $btn;
     }
 }
@@ -2732,22 +3131,303 @@ function prepareTelegramInputFile($input, $postFilename = null)
     return null;
 }
 
-function sendDocument($chat_id, $documentPath, $caption, $filename = null)
+function rxMediaResultState($response): string
+{
+    if (is_callable([\Faoxima\Services\Fulfillment\DeliveryState::class, 'deliveryResultState'])) {
+        return \Faoxima\Services\Fulfillment\DeliveryState::deliveryResultState($response);
+    }
+    if (is_array($response) && ($response['ok'] ?? null) === true) {
+        return 'confirmed';
+    }
+    $code = (int) ($response['error_code'] ?? 0);
+    return is_array($response) && empty($response['_rx_invalid_response']) && $code >= 400 && $code < 500 && $code !== 429 ? 'failed' : 'unknown';
+}
+
+function rxIsEmptyInlineKeyboard($keyboard): bool
+{
+    if ($keyboard === null || $keyboard === '') {
+        return true;
+    }
+    $decoded = is_string($keyboard) ? json_decode($keyboard, true) : $keyboard;
+    return is_array($decoded) && array_key_exists('inline_keyboard', $decoded) && $decoded['inline_keyboard'] === [];
+}
+
+function rxIsKeyboardOnlyCompatible($keyboard): bool
+{
+    if ($keyboard === null || $keyboard === '') {
+        return true;
+    }
+    $decoded = is_string($keyboard) ? json_decode($keyboard, true) : $keyboard;
+    return is_array($decoded) && array_key_exists('inline_keyboard', $decoded) && is_array($decoded['inline_keyboard']);
+}
+
+function rxNormalizeVisibleText($text): string
+{
+    $text = html_entity_decode(strip_tags((string) $text), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+    $text = (string) preg_replace('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u', '', $text);
+    return trim((string) preg_replace('/\s+/u', ' ', $text));
+}
+
+function rxRemoveMessageKeyboard($chat_id, $message_id, $keyboard = null)
+{
+    $message_id = (int) $message_id;
+    if ($message_id <= 0) {
+        return ['ok' => false, 'error_code' => 400, 'description' => 'message_id missing'];
+    }
+    if (is_array($keyboard)) {
+        $keyboard = json_encode($keyboard, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    if (!is_string($keyboard) || trim($keyboard) === '') {
+        $keyboard = json_encode(['inline_keyboard' => []]);
+    }
+    $result = telegram('editmessagereplymarkup', [
+        'chat_id' => $chat_id,
+        'message_id' => $message_id,
+        'reply_markup' => $keyboard,
+    ]);
+    if (is_array($result) && empty($result['ok']) && (!empty($result['_rx_validation_failed']) || stripos((string) ($result['description'] ?? ''), 'Cannot preserve rich message blocks') !== false)
+        && method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_plainCall')) {
+        $result = \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_plainCall('editMessageReplyMarkup', [
+            'chat_id' => $chat_id,
+            'message_id' => $message_id,
+            'reply_markup' => $keyboard,
+            '_rx_already_transformed' => true,
+        ], null);
+    }
+    return $result;
+}
+
+function rxBeginProgressMessage($chat_id, $message_id, string $text): array
+{
+    $message_id = (int) $message_id;
+    $callbackMessage = $GLOBALS['update']['callback_query']['message'] ?? null;
+    $targetIsRich = $message_id > 0 && is_array($callbackMessage)
+        && (int) ($callbackMessage['message_id'] ?? 0) === $message_id
+        && isset($callbackMessage['rich_message']);
+    if ($targetIsRich && method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_resolveTarget')) {
+        $resolved = \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_resolveTarget($chat_id, $message_id);
+        $targetIsRich = !$resolved['deleted'] && !$resolved['redirected'];
+    }
+    if (!$targetIsRich) {
+        Editmessagetext($chat_id, $message_id, $text, null);
+        return ['mode' => 'edited', 'message_id' => $message_id];
+    }
+    $result = sendmessage($chat_id, $text, null, 'HTML');
+    $progressId = is_array($result) && !empty($result['ok']) ? (int) ($result['result']['message_id'] ?? 0) : 0;
+    return ['mode' => 'separate', 'message_id' => $progressId];
+}
+
+function rxEndProgressMessage($chat_id, array $progress)
+{
+    if (($progress['mode'] ?? '') !== 'separate' || (int) ($progress['message_id'] ?? 0) <= 0) {
+        return null;
+    }
+    return deletemessage($chat_id, (int) $progress['message_id']);
+}
+
+function rxMediaCaptionRejected($result): bool
+{
+    return is_array($result) && ($result['ok'] ?? null) === false && empty($result['_rx_invalid_response'])
+        && (int) ($result['error_code'] ?? 0) === 400
+        && preg_match("~caption is too long|message is too long|can't parse entities|entity.*(invalid|offset|length)|unsupported start tag|unsupported URL protocol~i", (string) ($result['description'] ?? '')) === 1;
+}
+
+function rxSendRequiredMediaText(array $destination, string $caption, $token = null, int $startChunk = 0, ?callable $checkpoint = null): array
+{
+    try {
+        $plain = method_exists(\Faoxima\Telegram\Rich\Markup::class, 'rx_richUi_plainText')
+            ? \Faoxima\Telegram\Rich\Markup::rx_richUi_plainText($caption, 'HTML', true)
+            : trim(html_entity_decode(strip_tags($caption), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+    } catch (Throwable $e) {
+        return ['state' => 'failed', 'chunks_confirmed' => $startChunk, 'result' => null];
+    }
+    $chunks = method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_plainChunks') ? \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_plainChunks($plain) : [$plain];
+    $payload = array_intersect_key($destination, array_flip(['chat_id', 'message_thread_id', 'disable_notification', 'protect_content']));
+    $result = null;
+    $state = 'failed';
+    $sent = $startChunk;
+    $last = count($chunks) - 1;
+    if ($last < 0 || trim($plain) === '') {
+        if ($checkpoint !== null) {
+            $checkpoint('failed', $startChunk);
+        }
+        return ['state' => 'failed', 'chunks_confirmed' => $startChunk, 'result' => null];
+    }
+    foreach ($chunks as $index => $chunk) {
+        if ($index < $startChunk || trim($chunk) === '') {
+            continue;
+        }
+        if ($checkpoint !== null && !$checkpoint('unknown', $index)) {
+            $state = 'unknown';
+            break;
+        }
+        $payload['text'] = $chunk;
+        $payload['_rx_already_transformed'] = true;
+        $payload['_rx_no_network_retry'] = true;
+        if ($index === $last && isset($destination['reply_markup'])) {
+            $payload['reply_markup'] = $destination['reply_markup'];
+            unset($payload['_rx_already_transformed']);
+        }
+        try {
+            $result = method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_plainCall')
+                ? \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_plainCall('sendmessage', $payload, $token)
+                : telegram('sendmessage', $payload, $token);
+            $state = rxMediaResultState($result);
+        } catch (Throwable $e) {
+            $state = 'unknown';
+        }
+        if ($state === 'confirmed') {
+            $sent = $index + 1;
+        }
+        if ($checkpoint !== null && !$checkpoint($state === 'confirmed' && $index !== $last ? 'not_attempted' : $state, $sent)) {
+            $state = 'unknown';
+            break;
+        }
+        if ($state !== 'confirmed') {
+            break;
+        }
+    }
+    return ['state' => $state, 'chunks_confirmed' => $sent, 'result' => $result];
+}
+
+function rxSendRichMediaText(array $destination, string $caption, $token = null): array
+{
+    $extra = array_intersect_key($destination, array_flip(['message_thread_id', 'disable_notification', 'protect_content']));
+    if (!function_exists('sendmessage') || $extra || !isset($destination['chat_id'])) {
+        return rxSendRequiredMediaText($destination, $caption, $token);
+    }
+    try {
+        $result = sendmessage($destination['chat_id'], $caption, $destination['reply_markup'] ?? null, 'HTML', $token);
+        $state = rxMediaResultState($result);
+    } catch (Throwable $e) {
+        return ['state' => 'unknown', 'chunks_confirmed' => 0, 'result' => null];
+    }
+    $chunks = is_array($result) ? (int) ($result['_rx_confirmed_text_chunks'] ?? 0) : 0;
+    if ($state === 'confirmed') {
+        return ['state' => 'confirmed', 'chunks_confirmed' => max(1, $chunks), 'result' => $result];
+    }
+    if ($chunks === 0 && $state === 'failed' && is_array($result)
+        && (rxMediaCaptionRejected($result) || !empty($result['_rx_validation_failed']) || ($result['error_code'] ?? null) === 'RICH_VALIDATION_FAILED')) {
+        return rxSendRequiredMediaText($destination, $caption, $token);
+    }
+    return ['state' => $state, 'chunks_confirmed' => $chunks, 'result' => $result];
+}
+
+function rxSendMediaWithCaption(string $method, array $payload, $token = null, ?array &$delivery = null, bool $captionOnMediaFailure = false)
+{
+    $caption = (string) ($payload['caption'] ?? '');
+    $required = trim($caption) !== '';
+    $prepared = method_exists(\Faoxima\Services\Delivery\ServiceDelivery::class, 'rxPrepareSafeMediaCaption') ? \Faoxima\Services\Delivery\ServiceDelivery::rxPrepareSafeMediaCaption($caption) : $caption;
+    $captionValid = $prepared !== null;
+    $richTextSplitAllowed = !array_key_exists('_rx_rich_split', $payload) || $payload['_rx_rich_split'] !== false;
+    unset($payload['_rx_rich_split']);
+    $richTextSplit = $richTextSplitAllowed && $required && function_exists('sendmessage') && preg_match('~<table\b~i', $caption) === 1;
+    $splitKeyboard = null;
+    if ($richTextSplit) {
+        $prepared = null;
+        if (isset($payload['reply_markup']) && $payload['reply_markup'] !== null && $payload['reply_markup'] !== '') {
+            $splitKeyboard = $payload['reply_markup'];
+            unset($payload['reply_markup']);
+        }
+    }
+    $sendMedia = static function (array $data) use ($method, $token) {
+        try {
+            return method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_plainCall')
+                ? \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_plainCall($method, $data, $token)
+                : telegram($method, $data, $token);
+        } catch (Throwable $e) {
+            return ['ok' => false, 'description' => 'Telegram media delivery outcome is unknown'];
+        }
+    };
+    $payload['caption'] = $prepared ?? '';
+    $payload['_rx_no_network_retry'] = true;
+    $result = $sendMedia($payload);
+    if ($required && $prepared !== null && rxMediaCaptionRejected($result)) {
+        $prepared = null;
+        $payload['caption'] = '';
+        unset($payload['caption_entities']);
+        $result = $sendMedia($payload);
+    }
+    $mediaState = rxMediaResultState($result);
+    $split = $required && ($prepared === null || ($captionOnMediaFailure && $mediaState === 'failed'));
+    $text = ['state' => $required ? $mediaState : 'skipped', 'result' => null];
+    if ($split) {
+        $destination = $payload;
+        if ($mediaState !== 'failed') {
+            unset($destination['reply_markup']);
+        }
+        if ($splitKeyboard !== null) {
+            $destination['reply_markup'] = $splitKeyboard;
+        }
+        $text = $richTextSplit
+            ? rxSendRichMediaText($destination, $caption, $token)
+            : rxSendRequiredMediaText($destination, $caption, $token);
+        $splitMediaMessageId = is_array($result) ? (int) ($result['result']['message_id'] ?? 0) : 0;
+        if ($splitKeyboard !== null && $text['state'] === 'failed' && (int) ($text['chunks_confirmed'] ?? 0) === 0 && $mediaState === 'confirmed' && $splitMediaMessageId > 0) {
+            $splitMarkup = is_string($splitKeyboard) ? json_decode($splitKeyboard, true) : $splitKeyboard;
+            if (is_array($splitMarkup) && !empty($splitMarkup['inline_keyboard'])) {
+                telegram('editMessageReplyMarkup', [
+                    'chat_id' => $payload['chat_id'] ?? null,
+                    'message_id' => $splitMediaMessageId,
+                    'reply_markup' => is_string($splitKeyboard) ? $splitKeyboard : json_encode($splitKeyboard, JSON_UNESCAPED_UNICODE),
+                ], $token);
+            }
+        }
+    }
+    $components = [
+        'media' => ['required' => true, 'state' => $mediaState],
+        'text' => ['required' => $required, 'state' => $text['state']],
+    ];
+    if ($text['state'] !== 'confirmed' && ($text['chunks_confirmed'] ?? 0) > 0) {
+        $components['text_chunks'] = ['required' => true, 'state' => 'confirmed'];
+    }
+    $delivery = is_callable([\Faoxima\Services\Fulfillment\DeliveryState::class, 'deliveryComponentContext']) ? \Faoxima\Services\Fulfillment\DeliveryState::deliveryComponentContext($components) : [
+        'media_state' => $mediaState,
+        'text_state' => $text['state'],
+        'delivery_status' => in_array('unknown', [$mediaState, $text['state']], true) ? 'unknown'
+            : ($mediaState === 'confirmed' ? ($required && $text['state'] !== 'confirmed' ? 'partial' : 'completed')
+                : ($text['state'] === 'confirmed' ? 'partial' : 'failed')),
+    ];
+    $delivery += [
+        'media_state' => $mediaState,
+        'media_required' => true,
+        'text_state' => $text['state'],
+        'caption_required' => $required,
+        'caption_valid' => $captionValid,
+        'caption_rich_text' => $richTextSplit,
+        'caption_complete' => !$required || $text['state'] === 'confirmed',
+        'caption_delivery_state' => $text['state'],
+        'text_chunks_confirmed' => $text['chunks_confirmed'] ?? 0,
+        'caption_source' => $split ? 'separate_text' : ($required ? 'media_caption' : 'none'),
+        'text_message_result' => $text['result'] ?? null,
+    ];
+    return $result;
+}
+
+function sendDocument($chat_id, $documentPath, $caption, $filename = null, ?array &$delivery = null)
 {
     $document = prepareTelegramInputFile($documentPath, $filename);
     if ($document === null) {
+        $required = trim((string) $caption) !== '';
+        $text = $required ? rxSendRequiredMediaText(['chat_id' => $chat_id], (string) $caption) : ['state' => 'skipped', 'chunks_confirmed' => 0];
+        $delivery = [
+            'media_state' => 'failed',
+            'text_state' => $text['state'],
+            'caption_required' => $required,
+            'caption_complete' => !$required || $text['state'] === 'confirmed',
+            'delivery_status' => $text['state'] === 'unknown' ? 'unknown' : ($text['chunks_confirmed'] > 0 ? 'partial' : 'failed'),
+        ];
         return [
             'ok' => false,
             'description' => 'Document could not be prepared for Telegram upload.'
         ];
     }
-
-    return telegram('sendDocument', [
+    return rxSendMediaWithCaption('sendDocument', [
         'chat_id' => $chat_id,
         'document' => $document,
-        'caption' => $caption,
+        'caption' => (string) $caption,
         'parse_mode' => 'HTML',
-    ]);
+    ], null, $delivery);
 }
 
 function forwardMessage($chat_id,$message_id,$chat_id_user){
@@ -2757,32 +3437,38 @@ function forwardMessage($chat_id,$message_id,$chat_id_user){
         'chat_id'=> $chat_id_user,
     ]);
 }
-function sendphoto($chat_id,$photoid,$caption){
-    telegram('sendphoto',[
+function sendphoto($chat_id,$photoid,$caption, ?array &$delivery = null){
+    return rxSendMediaWithCaption('sendphoto', [
         'chat_id' => $chat_id,
-        'photo'=> $photoid,
-        'caption'=> $caption,
+        'photo' => $photoid,
+        'caption' => (string) $caption,
         'parse_mode' => 'HTML',
-    ]);
+    ], null, $delivery);
 }
-function sendvideo($chat_id,$videoid,$caption){
-    telegram('sendvideo',[
+function sendvideo($chat_id,$videoid,$caption, ?array &$delivery = null){
+    return rxSendMediaWithCaption('sendvideo', [
         'chat_id' => $chat_id,
-        'video'=> $videoid,
-        'caption'=> $caption,
+        'video' => $videoid,
+        'caption' => (string) $caption,
         'parse_mode' => 'HTML',
-    ]);
+    ], null, $delivery);
 }
-function senddocumentsid($chat_id,$documentid,$caption){
-    telegram('sendDocument',[
+function senddocumentsid($chat_id,$documentid,$caption, ?array &$delivery = null){
+    return rxSendMediaWithCaption('sendDocument', [
         'chat_id' => $chat_id,
-        'document'=> $documentid,
-        'caption'=> $caption,
+        'document' => $documentid,
+        'caption' => (string) $caption,
         'parse_mode' => 'HTML',
-    ]);
+    ], null, $delivery);
 }
 function Editmessagetext($chat_id, $message_id, $text, $keyboard,$parse_mode = 'HTML', $threadId = null){
     $message_id = (int) $message_id;
+    if ($message_id > 0 && method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_resolveTarget')) {
+        $rxEditResolved = \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_resolveTarget($chat_id, $message_id);
+        if (!$rxEditResolved['deleted'] && $rxEditResolved['redirected']) {
+            $message_id = (int) $rxEditResolved['id'];
+        }
+    }
     global $update;
     $__callbackMsg = (isset($update['callback_query']['message']) && is_array($update['callback_query']['message']))
         ? $update['callback_query']['message'] : null;
@@ -2790,10 +3476,9 @@ function Editmessagetext($chat_id, $message_id, $text, $keyboard,$parse_mode = '
     $__origThreadId = $threadId !== null
         ? (int) $threadId
         : ($__callbackMsg ? (int)($__callbackMsg['message_thread_id'] ?? 0) : 0);
+    $__targetIsRich = $__callbackMsg && isset($__callbackMsg['rich_message']);
     $__sendFallback = function ($fbChatId, $fbText, $fbKeyboard, $fbParseMode) use ($__origThreadId) {
-        $fbText = applyPremiumEmojiTransform($fbText, $fbParseMode);
-        $fbKeyboard = processKeyboardStyles($fbKeyboard, function_exists('rx_isAdminChat') && rx_isAdminChat($fbChatId), $fbChatId);
-        $fbKeyboard = applyPremiumEmojiToKeyboard($fbKeyboard);
+        [$fbText, $fbKeyboard] = rxPrepareTelegramTextAndKeyboard($fbChatId, $fbText, $fbKeyboard, $fbParseMode);
         $fbPayload = [
             'chat_id' => $fbChatId,
             'text' => $fbText,
@@ -2807,23 +3492,34 @@ function Editmessagetext($chat_id, $message_id, $text, $keyboard,$parse_mode = '
         return telegram('sendmessage', $fbPayload);
     };
     if ($message_id <= 0) {
-        return $__sendFallback($chat_id, $text, $keyboard, strtolower($parse_mode));
+        $__fallbackResult = $__sendFallback($chat_id, $text, $keyboard, strtolower($parse_mode));
+        return $__fallbackResult;
     }
-    $text = applyPremiumEmojiTransform($text, $parse_mode);
-    $keyboard = processKeyboardStyles($keyboard, function_exists('rx_isAdminChat') && rx_isAdminChat($chat_id), $chat_id);
-    $keyboard = applyPremiumEmojiToKeyboard($keyboard);
+    if ($__targetIsRich && $__callbackMsgId === $message_id && is_string($text) && trim($text) !== ''
+        && rxIsKeyboardOnlyCompatible($keyboard)
+        && method_exists(\Faoxima\Telegram\Rich\Markup::class, 'rx_richUi_extractText')
+        && rxNormalizeVisibleText($text) === rxNormalizeVisibleText(\Faoxima\Telegram\Rich\Markup::rx_richUi_extractText($__callbackMsg['rich_message']))) {
+        return rxRemoveMessageKeyboard($chat_id, $message_id, $keyboard);
+    }
+    [$text, $keyboard] = rxPrepareTelegramTextAndKeyboard($chat_id, $text, $keyboard, $parse_mode);
 
-    $__isPhotoMsg = $__callbackMsg && (
+    $__isPhotoMsg =$__callbackMsg && (
         !empty($__callbackMsg['photo'])
         || !empty($__callbackMsg['video'])
         || !empty($__callbackMsg['animation'])
         || !empty($__callbackMsg['document'])
     );
     if ($__isPhotoMsg && $__callbackMsgId === (int)$message_id) {
-        if (function_exists('deletemessage')) {
-            @deletemessage($chat_id, $message_id);
+        $__fallbackResult = $__sendFallback($chat_id, $text, $keyboard, strtolower($parse_mode));
+        $__replacementOk = is_array($__fallbackResult) && !empty($__fallbackResult['ok']);
+        $__deleteResult = null;
+        if ($__replacementOk && function_exists('deletemessage')) {
+            $__deleteResult = @deletemessage($chat_id, $message_id);
+            if (\Faoxima\Telegram\Rich\Dispatcher::rx_richUi_deleteWasConfirmed($__deleteResult)) {
+                \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_noteReplacement($chat_id, $message_id, (int) ($__fallbackResult['result']['message_id'] ?? 0));
+            }
         }
-        return $__sendFallback($chat_id, $text, $keyboard, strtolower($parse_mode));
+        return $__fallbackResult;
     }
 
     $result = telegram('editmessagetext', [
@@ -2835,7 +3531,6 @@ function Editmessagetext($chat_id, $message_id, $text, $keyboard,$parse_mode = '
         '_rx_already_transformed' => true,
     ]);
 
-
     if (is_array($result) && isset($result['ok']) && $result['ok'] === false) {
         $desc = strtolower((string)($result['description'] ?? ''));
 
@@ -2846,10 +3541,29 @@ function Editmessagetext($chat_id, $message_id, $text, $keyboard,$parse_mode = '
             || strpos($desc, 'rich message') !== false
         );
         if ($needsFallback) {
-            if (function_exists('deletemessage')) {
-                @deletemessage($chat_id, $message_id);
+            $__fallbackReason = 'edit_rejected';
+            if (strpos($desc, 'rich message') !== false) {
+                $__fallbackReason = 'rich_message_edit_rejected';
+            } elseif (strpos($desc, 'no text in the message') !== false) {
+                $__fallbackReason = 'target_has_no_text';
+            } elseif (strpos($desc, "message can't be edited") !== false) {
+                $__fallbackReason = 'target_not_editable';
+            } elseif (strpos($desc, 'message to edit not found') !== false) {
+                $__fallbackReason = 'target_not_found';
             }
-            return $__sendFallback($chat_id, $text, $keyboard, strtolower($parse_mode));
+            $__fallbackResult = $__sendFallback($chat_id, $text, $keyboard, strtolower($parse_mode));
+            $__replacementOk = is_array($__fallbackResult) && !empty($__fallbackResult['ok']);
+            $__deleteResult = null;
+            $__deleteSkipped = $__fallbackReason === 'target_not_found';
+            if ($__replacementOk && !$__deleteSkipped && function_exists('deletemessage')) {
+                $__deleteResult = @deletemessage($chat_id, $message_id);
+                if (\Faoxima\Telegram\Rich\Dispatcher::rx_richUi_deleteWasConfirmed($__deleteResult)) {
+                    \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_noteReplacement($chat_id, $message_id, (int) ($__fallbackResult['result']['message_id'] ?? 0));
+                }
+            } elseif ($__replacementOk && $__deleteSkipped) {
+                \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_noteReplacement($chat_id, $message_id, (int) ($__fallbackResult['result']['message_id'] ?? 0));
+            }
+            return $__fallbackResult;
         }
     }
     return $result;
@@ -2857,10 +3571,14 @@ function Editmessagetext($chat_id, $message_id, $text, $keyboard,$parse_mode = '
  function deletemessage($chat_id, $message_id){
   $message_id = (int) $message_id;
   if ($message_id <= 0) return ['ok' => false, 'description' => 'message_id missing'];
-  return telegram('deletemessage', [
+  $rxDeleteResult = telegram('deletemessage', [
 'chat_id' => $chat_id,
 'message_id' => $message_id,
 ]);
+  if (empty($rxDeleteResult['_rx_already_deleted']) && method_exists(\Faoxima\Telegram\Rich\Dispatcher::class, 'rx_richUi_deleteWasConfirmed') && \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_deleteWasConfirmed($rxDeleteResult)) {
+      \Faoxima\Telegram\Rich\Dispatcher::rx_richUi_noteReplacement($chat_id, $message_id, 0);
+  }
+  return $rxDeleteResult;
  }
 function getFileddire($photoid){
   return telegram('getFile', [
@@ -2912,8 +3630,8 @@ function isDuplicateUpdate($updateId)
         return true;
     }
 
-    if (function_exists('rx_redis_set_nx')) {
-        $rxRedisResult = rx_redis_set_nx('faoxima:dedupe:update:' . $updateId, '1', $timeToLive * 1000);
+    if (method_exists(\Faoxima\Core\Cache\RedisCache::class, 'rx_redis_set_nx')) {
+        $rxRedisResult = \Faoxima\Core\Cache\RedisCache::rx_redis_set_nx('faoxima:dedupe:update:' . $updateId, '1', $timeToLive * 1000);
         if ($rxRedisResult === true) {
             $memoryCache[$updateId] = $now;
             return false;
@@ -3043,6 +3761,8 @@ if (!isset($rx_update_probe['update_id'])) {
 
 FaoximaWebhookAuth::enforce((string) ($APIKEY ?? ''));
 
+require_once __DIR__ . '/src/bootstrap.php';
+
 $update = $rx_update_probe;
 $update_id = $update['update_id'] ?? 0;
 if (!defined('RX_DEFER_UPDATE_DEDUPE') && isDuplicateUpdate($update_id)) {
@@ -3052,29 +3772,9 @@ if (!defined('RX_DEFER_UPDATE_DEDUPE') && isDuplicateUpdate($update_id)) {
     exit;
 }
 
-$from_id = $update['message']['from']['id'] ?? $update['callback_query']['from']['id'] ?? $update["inline_query"]['from']['id'] ?? 0;
-$time_message = $update['message']['date'] ?? $update['callback_query']['date'] ?? $update["inline_query"]['date'] ?? 0;
-$is_bot = $update['message']['from']['is_bot'] ?? false;
-$chat_member = $update['chat_member'] ?? null;
-$language_code = strtolower($update['message']['from']['language_code'] ?? $update['callback_query']['from']['language_code'] ?? "fa");
-$Chat_type = $update["message"]["chat"]["type"] ?? $update['callback_query']['message']['chat']['type'] ?? '';
-$text = $update["message"]["text"]  ?? '';
-if(isset($update['pre_checkout_query'])){
-    $Chat_type = "private";
-    $from_id = $update['pre_checkout_query']['from']['id'];
-}
-
-
-$rx_assertNumericId = static function ($value): int {
-    if (!is_numeric($value)) {
-        return 0;
-    }
-    if ((string)(int) $value !== (string) $value) {
-        return 0;
-    }
-    return (int) $value;
-};
-if (!is_numeric($from_id) || (string)(int) $from_id !== (string) $from_id) {
+$telegramUpdateContext = new \Faoxima\Telegram\Context\UpdateContext($update);
+[$from_id, $time_message, $is_bot, $chat_member, $language_code, $Chat_type, $text] = $telegramUpdateContext->sender();
+if (!\Faoxima\Telegram\Context\UpdateContext::isNumericId($from_id)) {
     error_log('[botapi] Rejected non-numeric from_id from webhook payload');
     if (!headers_sent()) {
         http_response_code(200);
@@ -3083,47 +3783,29 @@ if (!is_numeric($from_id) || (string)(int) $from_id !== (string) $from_id) {
 }
 $from_id = (int) $from_id;
 rx_releaseWebhookConnection();
-if (function_exists('rx_cron_health_webhook_tick')) {
-    register_shutdown_function('rx_cron_health_webhook_tick');
+if (method_exists(\Faoxima\Cron\Health\CronHealth::class, 'rx_cron_health_webhook_tick')) {
+    register_shutdown_function([\Faoxima\Cron\Health\CronHealth::class, 'rx_cron_health_webhook_tick']);
 }
 $text =convertPersianNumbersToEnglish($text);
 
-$text_inline = $update["callback_query"]["message"]['text'] ?? '';
-if ($text_inline === '' && isset($update["callback_query"]["message"]['rich_message']) && function_exists('rx_richUi_extractText')) {
-    $text_inline = rx_richUi_extractText($update["callback_query"]["message"]['rich_message']);
-}
-$message_id = $update["message"]["message_id"] ?? $update["callback_query"]["message"]["message_id"] ?? 0;
-$message_id = $rx_assertNumericId($message_id);
-$time_message = $update["message"]["date"] ?? $update["callback_query"]["date"] ?? 0;
-$photo = $update["message"]["photo"] ?? 0;
-$document = $update["message"]["document"] ?? 0;
-$fileid = $update["message"]["document"]["file_id"] ?? 0;
-$photoid = $photo ? end($photo)["file_id"] : '';
-$caption = $update["message"]["caption"] ?? '';
-$video = $update["message"]["video"] ?? 0;
-$videoid = $video ? $video["file_id"] : 0;
-$forward_from_id = $update["message"]["reply_to_message"]["forward_from"]["id"] ?? 0;
-$forward_from_id = $rx_assertNumericId($forward_from_id);
-$datain = $update["callback_query"]["data"] ?? '';
-$last_name = $update['message']['from']['last_name']  ?? $update["callback_query"]["from"]["last_name"] ?? $update["inline_query"]['from']['last_name'] ?? '';
-$first_name = $update['message']['from']['first_name']  ?? $update["callback_query"]["from"]["first_name"] ?? $update["inline_query"]['from']['first_name'] ?? '';
-$username = $update['message']['from']['username'] ?? $update['callback_query']['from']['username'] ?? $update["callback_query"]["from"]["username"] ?? 'NOT_USERNAME';
-$user_phone =$update["message"]["contact"]["phone_number"] ?? 0;
-$contact_id = $update["message"]["contact"]["user_id"] ?? 0;
-$contact_id = $rx_assertNumericId($contact_id);
-$callback_query_id = $update["callback_query"]["id"] ?? 0;
-
-
-if (!is_string($callback_query_id) && !is_int($callback_query_id)) {
-    $callback_query_id = '';
-} elseif (!preg_match('/^\d{1,32}$/', (string) $callback_query_id)) {
-    $callback_query_id = '';
-}
-$inline_query_id = $update["inline_query"]["id"] ?? 0;
-if (!is_string($inline_query_id) && !is_int($inline_query_id)) {
-    $inline_query_id = '';
-} elseif (!preg_match('/^\d{1,32}$/', (string) $inline_query_id)) {
-    $inline_query_id = '';
-}
+[
+    'inline_text' => $text_inline,
+    'message_id' => $message_id,
+    'time' => $time_message,
+    'photo' => $photo,
+    'document' => $document,
+    'document_id' => $fileid,
+    'photo_id' => $photoid,
+    'caption' => $caption,
+    'video' => $video,
+    'video_id' => $videoid,
+    'forward_id' => $forward_from_id,
+] = $telegramUpdateContext->message(method_exists(\Faoxima\Telegram\Rich\Markup::class, 'rx_richUi_extractText') ? [\Faoxima\Telegram\Rich\Markup::class, 'rx_richUi_extractText'] : null);
+$datain = $telegramUpdateContext->callbackData();
+[$last_name, $first_name, $username, $user_phone] = $telegramUpdateContext->profile();
+$contact_id = $telegramUpdateContext->contactId();
+$callback_query_id = $telegramUpdateContext->callbackId();
+$inline_query_id = $telegramUpdateContext->inlineQueryId();
 
 $query = $update["inline_query"]["query"] ?? 0;
+unset($telegramUpdateContext);

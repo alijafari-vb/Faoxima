@@ -1,12 +1,16 @@
 <?php
 
+require_once __DIR__ . '/../src/bootstrap.php';
+$adminWebPage = 'account_layout.php';
+
+// legacy runtime bootstrap (global scope): session settings, config.php, ad_boot.php and library loads
 if (!defined('FAOXIMA_SKIP_BOTAPI_ROUTER')) {
     define('FAOXIMA_SKIP_BOTAPI_ROUTER', true);
 }
 
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 header('Expires: 0');
@@ -14,190 +18,42 @@ require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
 require_once __DIR__ . '/../jdf.php';
 require_once __DIR__ . '/../function.php';
-require_once __DIR__ . '/lib/icons.php';
 
-$query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-$query->bindValue(":username", $_SESSION["user"] ?? '', PDO::PARAM_STR);
-$query->execute();
-$adminRow = $query->fetch(PDO::FETCH_ASSOC);
-if (!isset($_SESSION["user"]) || !$adminRow) {
-    header('Location: login.php');
-    exit;
+if (\Faoxima\Admin\Web\Pages\AccountLayoutRequest::handle(
+        ALLOWED_STYLES: $ALLOWED_STYLES,
+        btn: $btn,
+        buttons: $buttons,
+        g: $g,
+        label: $label,
+        layoutRows: $layoutRows,
+        payload: $payload,
+        pdo: $pdo ?? null,
+        query: $query,
+        row: $row,
+        textbotMap: $textbotMap,
+        v: $v
+    ) !== true) {
+    unset($adminWebPage);
+    return;
 }
 
-$ALLOWED_STYLES = ['default', 'primary', 'success', 'danger'];
-$registry = rx_account_button_registry();
-
-$readStyleState = function () {
-    $useDefaults = true;
-    $row = select("setting", "keyboard_styles_all", null, null, "select", ['cache' => false]);
-    $decoded = (is_array($row) && !empty($row['keyboard_styles_all'])) ? json_decode($row['keyboard_styles_all'], true) : null;
-    if (!is_array($decoded)) {
-        $decoded = [];
-    }
-    if (array_key_exists('_use_defaults', $decoded)) {
-        $useDefaults = (bool) $decoded['_use_defaults'];
-    }
-    return [$decoded, $useDefaults];
-};
-
-$factoryAccount = [];
-if (function_exists('rx_getKeyboardDefaultStyles')) {
-    $factoryAll = rx_getKeyboardDefaultStyles();
-    if (is_array($factoryAll) && isset($factoryAll['account']) && is_array($factoryAll['account'])) {
-        foreach ($factoryAll['account'] as $k => $v) {
-            if (in_array($v, $ALLOWED_STYLES, true)) {
-                $factoryAccount[$k] = $v;
-            }
-        }
-    }
-}
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    header('Content-Type: application/json; charset=utf-8');
-    if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'XMLHttpRequest') {
-        http_response_code(403);
-        echo json_encode(['ok' => false, 'error' => 'forbidden']);
-        exit;
-    }
-    $payload = json_decode(file_get_contents('php://input'), true);
-    if (!is_array($payload)) {
-        http_response_code(400);
-        echo json_encode(['ok' => false, 'error' => 'invalid_payload']);
-        exit;
-    }
-
-    if (($payload['action'] ?? '') === 'reset') {
-        update("setting", "account_keyboard_layout", '', null, null);
-        echo json_encode(['ok' => true]);
-        exit;
-    }
-
-    if (!isset($payload['rows']) || !is_array($payload['rows'])) {
-        http_response_code(400);
-        echo json_encode(['ok' => false, 'error' => 'invalid_payload']);
-        exit;
-    }
-
-    $layoutRows = [];
-    $picked = [];
-    $seen = [];
-    foreach ($payload['rows'] as $row) {
-        if (!is_array($row)) {
-            continue;
-        }
-        $cleanRow = [];
-        foreach ($row as $btn) {
-            if (!is_array($btn) || !isset($btn['id']) || !is_string($btn['id'])) {
-                continue;
-            }
-            $id = $btn['id'];
-            if (!isset($registry[$id]) || isset($seen[$id])) {
-                continue;
-            }
-            $seen[$id] = true;
-            $cleanRow[] = $id;
-            $style = isset($btn['style']) ? (string) $btn['style'] : 'default';
-            if (in_array($style, $ALLOWED_STYLES, true)) {
-                $picked[$id] = $style;
-            }
-        }
-        if ($cleanRow) {
-            $layoutRows[] = $cleanRow;
-        }
-    }
-    if (!isset($seen['backuser'])) {
-        http_response_code(400);
-        echo json_encode(['ok' => false, 'error' => 'back_required']);
-        exit;
-    }
-
-    list($allStyles, $useDefaults) = $readStyleState();
-    $account = (isset($allStyles['account']) && is_array($allStyles['account'])) ? $allStyles['account'] : [];
-    foreach ($picked as $id => $style) {
-        $factory = $useDefaults ? ($factoryAccount[$id] ?? 'default') : 'default';
-        if ($style === $factory) {
-            unset($account[$id]);
-        } else {
-            $account[$id] = $style;
-        }
-    }
-    $allStyles['account'] = $account;
-
-    update("setting", "account_keyboard_layout", rx_account_layout_encode($layoutRows), null, null);
-    update("setting", "keyboard_styles_all", json_encode($allStyles, JSON_UNESCAPED_UNICODE), null, null);
-    echo json_encode(['ok' => true]);
-    exit;
-}
-
-list($allStyles, $useDefaults) = $readStyleState();
-$accountStyles = (isset($allStyles['account']) && is_array($allStyles['account'])) ? $allStyles['account'] : [];
-
-$textbotMap = [];
-try {
-    $textbotRows = select("textbot", "*", null, null, "fetchAll");
-    if (is_array($textbotRows)) {
-        foreach ($textbotRows as $row) {
-            if (isset($row['id_text']) && isset($row['text']) && $row['text'] !== '') {
-                $textbotMap[(string) $row['id_text']] = (string) $row['text'];
-            }
-        }
-    }
-} catch (\Throwable $e) {
-    error_log('[panel/account_layout] textbot load failed: ' . $e->getMessage());
-}
-
-$buttons = [];
-foreach ($registry as $id => $def) {
-    $label = $def['label'];
-    if ($def['textbot'] !== null && isset($textbotMap[$def['textbot']])) {
-        $label = $textbotMap[$def['textbot']];
-    }
-    $style = $accountStyles[$id] ?? ($useDefaults ? ($factoryAccount[$id] ?? 'default') : 'default');
-    if (!in_array($style, $ALLOWED_STYLES, true)) {
-        $style = 'default';
-    }
-    $guess = 'default';
-    if ($useDefaults) {
-        $guess = 'primary';
-        if (function_exists('rx_kb_guess_style_from_text')) {
-            $g = rx_kb_guess_style_from_text($label);
-            if (is_string($g) && in_array($g, $ALLOWED_STYLES, true)) {
-                $guess = $g;
-            }
-        }
-    }
-    $buttons[$id] = [
-        'id' => $id,
-        'label' => $label,
-        'style' => $style,
-        'guess' => $guess,
-        'conditional' => $def['condition'] !== null,
-        'note' => $def['note'],
-        'required' => !empty($def['required']),
-    ];
-}
-
-$layoutRaw = select("setting", "account_keyboard_layout", null, null, "select", ['cache' => false]);
-$layoutRaw = is_array($layoutRaw) ? trim((string) ($layoutRaw['account_keyboard_layout'] ?? '')) : '';
-$layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layout_normalize($layoutRaw);
+unset($adminWebPage);
 ?>
 <!DOCTYPE html>
-<html lang="fa" dir="rtl" data-color="blue">
+<html lang="fa" dir="rtl" data-theme="dark" data-color="blue">
 <head>
     <script>
-    (function(){try{var t=localStorage.getItem('faoxima_theme');
-    if(t!=='light'&&t!=='dark')t='dark';
-    document.documentElement.setAttribute('data-theme',t);
+    (function(){try{document.documentElement.setAttribute('data-theme',localStorage.getItem('faoxima_theme')==='light'?'light':'dark');
     var c=localStorage.getItem('faoxima_color');
     if(c)document.documentElement.setAttribute('data-color',c);}catch(e){}})();
     </script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="csrf-token" content="<?= htmlspecialchars(\Faoxima\Admin\Web\Support\Csrf::fx_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
     <title>چیدمان حساب — پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=flat50">
-    <script src="js/theme.js?v=flat50" defer></script>
-    <script src="js/account_layout_editor.js?v=1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
+    <script src="js/account_layout_editor.js?v=colors3" defer></script>
     <style>
         body { padding-top: 0 !important; }
         .kb-topbar {
@@ -241,12 +97,12 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
         }
         .kb-btn__lock { opacity: .8; margin-inline-start: 6px; font-size: 12px; }
         .acc-pv {
-            max-width: 380px; margin: 14px auto 0; padding: 10px; border-radius: 14px;
+            max-width: 380px; margin: 14px auto 0; padding: 10px; border-radius: var(--radius-2xl);
             background: var(--surface-2, rgba(127,127,127,.12)); display: flex; flex-direction: column; gap: 6px;
         }
         .acc-pv__row { display: flex; gap: 6px; }
         .acc-pv__btn {
-            flex: 1 1 0; min-width: 0; text-align: center; padding: 9px 8px; border-radius: 9px;
+            flex: 1 1 0; min-width: 0; text-align: center; padding: 9px 8px; border-radius: var(--radius-md);
             font-size: 13px; font-weight: 600; color: #fff; background: #3b6a86;
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
@@ -265,6 +121,15 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
             .kb-actions { gap: 7px; flex-shrink: 0; }
             .kb-topbar .btn { padding: 8px 10px; }
         }
+        .fx-keyboard-editor .kb-page > .kb-hero,
+        .fx-keyboard-editor .kb-page > .card {
+            background: radial-gradient(ellipse at 0% 0%, var(--accent-soft), transparent 65%), var(--surface-1);
+            border-color: var(--border-soft);
+        }
+        .fx-keyboard-editor .kb-page > .kb-preview-wrap {
+            background: radial-gradient(ellipse at 100% 0%, var(--accent-soft), transparent 65%), var(--surface-1);
+            border-color: var(--border-soft);
+        }
     </style>
 </head>
 <body class="fx-keyboard-editor">
@@ -282,12 +147,12 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
         <span>چیدمان حساب</span>
     </div>
     <div class="kb-actions">
-        <a class="btn btn-outline btn-sm" href="index.php">
-            <?php echo icon('arrow-right', 'svg-icon svg-sm'); ?>
+        <a class="btn btn-outline btn-sm" href="layout.php" aria-label="بازگشت به چیدمان ربات">
+            <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right', 'svg-icon svg-sm'); ?>
             <span>بازگشت</span>
         </a>
         <button type="button" id="acc-reset" class="btn btn-soft-warning btn-sm">
-            <?php echo icon('rotate-left', 'svg-icon svg-sm'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\Icons::icon('rotate-left', 'svg-icon svg-sm'); ?>
             <span>بازگشت به پیش‌فرض</span>
         </button>
     </div>
@@ -298,7 +163,7 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
     <div class="kb-hero">
         <div class="kb-hero__text">
             <h1>
-                <?php echo icon('wallet', 'svg-icon svg-lg'); ?>
+                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('wallet', 'svg-icon svg-lg'); ?>
                 چیدمان دکمه‌های حساب کاربری
             </h1>
             <p>
@@ -316,7 +181,7 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
         <div id="kb-rows" class="kb-rows" aria-live="polite"></div>
 
         <button id="kb-add-row" class="kb-add-row" type="button">
-            <?php echo icon('plus', 'svg-icon'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\Icons::icon('plus', 'svg-icon'); ?>
             <span>افزودن ردیف جدید</span>
         </button>
     </div>
@@ -324,7 +189,7 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
     <div class="card">
         <div class="card__head">
             <div class="card__title">
-                <?php echo icon('eye', 'svg-icon svg-md'); ?>
+                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('eye', 'svg-icon svg-md'); ?>
                 <span>پیش‌نمایش در تلگرام</span>
             </div>
         </div>
@@ -337,7 +202,7 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
     <div class="card">
         <div class="card__head">
             <div class="card__title">
-                <?php echo icon('circle-info', 'svg-icon svg-md'); ?>
+                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-info', 'svg-icon svg-md'); ?>
                 <span>دکمه‌های پنهان</span>
             </div>
         </div>
@@ -354,7 +219,7 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
     <div class="kb-modal__box">
         <form id="kb-edit-form">
             <div class="kb-modal__head" id="kb-modal-title">
-                <?php echo icon('pen-to-square'); ?>
+                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('pen-to-square'); ?>
                 <span id="kb-modal-title-text">ویرایش دکمه</span>
             </div>
             <div class="kb-modal__body">
@@ -369,12 +234,12 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
                 <div class="kb-field">
                     <label>رنگ دکمه</label>
                     <div class="kb-color-picker">
-                        <label class="kb-color-opt" data-color="default">
-                            <input type="radio" name="kb-color" value="default" checked>
+                        <label class="kb-color-opt" data-color="none">
+                            <input type="radio" name="kb-color" value="none" checked>
                             <div class="kb-color-opt__card">
                                 <div class="kb-color-opt__swatch"></div>
-                                <div class="kb-color-opt__name">پیش‌فرض</div>
-                                <div class="kb-color-opt__hint">رنگ خودکار</div>
+                                <div class="kb-color-opt__name">بدون رنگ</div>
+                                <div class="kb-color-opt__hint">بدون رنگ خودکار</div>
                             </div>
                         </label>
                         <label class="kb-color-opt" data-color="primary">
@@ -406,11 +271,11 @@ $layoutRows = $layoutRaw === '' ? rx_account_default_layout() : rx_account_layou
             </div>
             <div class="kb-modal__foot">
                 <button type="button" id="kb-cancel" class="btn btn-outline btn-sm">
-                    <?php echo icon('xmark', 'svg-icon svg-sm'); ?>
+                    <?php echo \Faoxima\Admin\Web\Support\Icons::icon('xmark', 'svg-icon svg-sm'); ?>
                     <span>انصراف</span>
                 </button>
                 <button type="submit" id="kb-save" class="btn btn-primary btn-sm">
-                    <?php echo icon('check', 'svg-icon svg-sm'); ?>
+                    <?php echo \Faoxima\Admin\Web\Support\Icons::icon('check', 'svg-icon svg-sm'); ?>
                     <span>ذخیره دکمه</span>
                 </button>
             </div>

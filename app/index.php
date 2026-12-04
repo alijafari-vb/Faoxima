@@ -30,7 +30,7 @@ $apiPath = $rootForApi === '/' ? '/api' : $rootForApi . '/api';
 
 $apiUrl = $apiPath;
 
-$brandAppVersion = trim((string)@file_get_contents(__DIR__ . '/version')) ?: '1.2.0';
+$brandAppVersion = trim((string)@file_get_contents(__DIR__ . '/version')) ?: '1.3.5';
 
 
 const FX_DEFAULT_BRAND_NAME = 'faoxima';
@@ -47,15 +47,15 @@ $brandMode = 'dark';
 if (is_file(__DIR__ . '/../config.php') && is_file(__DIR__ . '/../function.php')) {
     @require_once __DIR__ . '/../config.php';
     @require_once __DIR__ . '/../function.php';
-    if (isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO && function_exists('select')) {
+    if (isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO && \Faoxima\Core\Database\Db::runtimeReady()) {
         try {
-            $nameRow = select('shopSetting', '*', 'Namevalue', 'brand_name', 'select');
-            $markRow = select('shopSetting', '*', 'Namevalue', 'brand_mark', 'select');
-            $titleRow = select('shopSetting', '*', 'Namevalue', 'brand_title', 'select');
-            $logoRow = select('shopSetting', '*', 'Namevalue', 'brand_logo', 'select');
-            $logoStateRow = select('shopSetting', '*', 'Namevalue', 'brand_logo_state', 'select');
-            $accentRow = select('shopSetting', '*', 'Namevalue', 'brand_accent', 'select');
-            $qrDisabledRow = select('shopSetting', '*', 'Namevalue', 'qr_disabled', 'select');
+            $nameRow = \Faoxima\Core\Database\Db::select('shopSetting', '*', 'Namevalue', 'brand_name', 'select');
+            $markRow = \Faoxima\Core\Database\Db::select('shopSetting', '*', 'Namevalue', 'brand_mark', 'select');
+            $titleRow = \Faoxima\Core\Database\Db::select('shopSetting', '*', 'Namevalue', 'brand_title', 'select');
+            $logoRow = \Faoxima\Core\Database\Db::select('shopSetting', '*', 'Namevalue', 'brand_logo', 'select');
+            $logoStateRow = \Faoxima\Core\Database\Db::select('shopSetting', '*', 'Namevalue', 'brand_logo_state', 'select');
+            $accentRow = \Faoxima\Core\Database\Db::select('shopSetting', '*', 'Namevalue', 'brand_accent', 'select');
+            $qrDisabledRow = \Faoxima\Core\Database\Db::select('shopSetting', '*', 'Namevalue', 'qr_disabled', 'select');
             if (is_array($accentRow) && isset($accentRow['value']) && preg_match('/^#[0-9a-fA-F]{6}$/', (string)$accentRow['value'])) {
                 $brandAccent = strtolower((string)$accentRow['value']);
             }
@@ -121,10 +121,7 @@ $qrEnabled = $qrEnabled ?? true;
 
 $hardR = preg_replace('/[^A-Za-z0-9]/', '', (string)($_GET['_r'] ?? ''));
 $versionSafe = preg_replace('/[^A-Za-z0-9._-]/', '', (string)$version);
-function fx_asset_v(string $absPath, string $versionSafe, string $hardR): string {
-    $stamp = (string) @filemtime($absPath);
-    return $versionSafe . '.' . $stamp . ($hardR !== '' ? '.' . $hardR : '');
-}
+
 
 $config = [
     'basename'    => $basename,
@@ -146,12 +143,12 @@ $config = [
     ],
 ];
 
-$sdkLocal    = htmlspecialchars($assetPrefix . 'js/telegram-web-app.js?v=' . fx_asset_v(__DIR__ . '/js/telegram-web-app.js', $versionSafe, $hardR), ENT_QUOTES);
+$sdkLocal    = htmlspecialchars($assetPrefix . 'js/telegram-web-app.js?v=' . \Faoxima\Api\Runtime\AppShell::fx_asset_v(__DIR__ . '/js/telegram-web-app.js', $versionSafe, $hardR), ENT_QUOTES);
 $sdkFallback = 'https://telegram.org/js/telegram-web-app.js';
-$cssUrl      = htmlspecialchars($assetPrefix . 'assets/css/app.css?v=' . fx_asset_v(__DIR__ . '/assets/css/app.css', $versionSafe, $hardR), ENT_QUOTES);
+$cssUrl      = htmlspecialchars($assetPrefix . 'assets/css/app.css?v=' . \Faoxima\Api\Runtime\AppShell::fx_asset_v(__DIR__ . '/assets/css/app.css', $versionSafe, $hardR), ENT_QUOTES);
 
 
-$jsUrl       = htmlspecialchars($assetPrefix . 'assets/v1.2.0/app.js?v=' . fx_asset_v(__DIR__ . '/assets/v1.2.0/app.js', $versionSafe, $hardR), ENT_QUOTES);
+$jsUrl       = htmlspecialchars($assetPrefix . 'assets/v1.3.5/app.js?v=' . \Faoxima\Api\Runtime\AppShell::fx_asset_v(__DIR__ . '/assets/v1.3.5/app.js', $versionSafe, $hardR), ENT_QUOTES);
 ?>
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -426,7 +423,7 @@ $jsUrl       = htmlspecialchars($assetPrefix . 'assets/v1.2.0/app.js?v=' . fx_as
 
         <nav class="tabbar">
             <a href="#/" data-route="/" class="tab"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>خانه</span></a>
-            <a href="#/services" data-route="/services" class="tab"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg><span>اشتراک‌ها</span></a>
+            <a href="#/services" data-route="/services" class="tab"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg><span>سرویس‌ها</span></a>
             <a href="#/buy" data-route="/buy" class="tab tab-cta"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg><span>خرید</span></a>
             <a href="#/account" data-route="/account" class="tab"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>حساب</span></a>
         </nav>

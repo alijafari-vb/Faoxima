@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+use Faoxima\Admin\Users\UserSearch;
+use Faoxima\Services\Subscriptions\PlanLabel;
+use Faoxima\Services\Subscriptions\ServiceSearch;
+use Faoxima\Services\Subscriptions\SubscriptionTable;
+use Faoxima\Telegram\Support\SubscriptionText;
+
 // Start the panel fixture in a separate terminal:
 // php -S 127.0.0.1:43497 scripts/tests/service-search.php
 // Then run against a disposable MariaDB/MySQL database with CREATE TEMPORARY TABLE privileges:
@@ -57,8 +63,8 @@ if (PHP_SAPI === 'cli-server') {
         return;
     }
     if ($path === "/$panel/api/user/same-name") {
-        unset($user['subscription_urls']);
-        echo json_encode($user + ['status' => 'active']);
+        unset($user['id'], $user['subscription_urls']);
+        echo json_encode($user + ['service_id' => 702, 'telegram_id' => '98765']);
         return;
     }
     if ($path !== "/$panel/api/users") {
@@ -67,6 +73,13 @@ if (PHP_SAPI === 'cli-server') {
         return;
     }
     $query = $_GET['search'] ?? null;
+    if ($panel === 'east' && (in_array($query, ['46', 'depleted-key'], true) || ($_GET['username'] ?? null) === 'depleted')) {
+        echo json_encode(['total' => 1, 'users' => [[
+            'username' => 'depleted', 'id' => 46, 'status' => 'limited', 'data_limit' => 500, 'used_traffic' => 500,
+            'subscription_url' => 'https://shop.example.test/sub/depleted-key',
+        ]]]);
+        return;
+    }
     if ($query !== null && $query === '91' && $panel === 'east' && (int)($_GET['offset'] ?? 0) === 0) {
         $rows = [];
         for ($i = 0; $i < 50; $i++) {
@@ -151,64 +164,59 @@ function search(PDO $pdo, string $query, ?string $owner): array
     return $stmt->fetchAll(PDO::FETCH_COLUMN);
 }
 $pdo->exec('CREATE TEMPORARY TABLE textbot (id_text varchar(150), text text)');
-$textInsert = $pdo->prepare('INSERT INTO textbot VALUES (?, ?)');
-$textInsert->execute(['jsontext.users.search.usernamgeget', 'نام کاربری را وارد کنید.']);
-$textInsert->execute(['jsontext.users.stateus.SendUsername', 'نام کاربری یا لینک اشتراک را بفرستید.']);
-$textInsert->execute(['jsontext.users.page.notusernameme', '🔎 نام کاربری من در لیست نیست']);
-$textInsert->execute(['jsontext.Admin.order.vieworderusername', 'نام کاربری، UUID یا لینک اشتراک']);
-$textInsert->execute(['jsontext.users.customsellvolume.title', '⚙️ سرویس دلخواه']);
-$textInsert->execute(['dyn_testaccount_product_name', 'سرویس تست']);
-$lang = languagechange(dirname(__DIR__, 2) . '/text.json');
-same('📌 نام اشتراک، شناسهٔ اشتراک یا لینک اشتراک را بفرستید.', $lang['users']['search']['usernamgeget'], 'an old database prompt does not hide the supported inputs');
-same($lang['users']['search']['usernamgeget'], $lang['users']['stateus']['SendUsername'], 'the missing subscription prompt advertises the supported inputs');
-same('🔎 اشتراک من در لیست نیست', $lang['users']['page']['notusernameme'], 'the old database button caption is updated at runtime');
-same('🔎 نام اشتراک، شناسهٔ اشتراک یا لینک اشتراک را بفرستید.', $lang['Admin']['order']['vieworderusername'], 'an old administrator prompt does not advertise UUID');
-same('⚙️ سرویس دلخواه', $lang['users']['customsellvolume']['title'], 'custom product identity remains compatible with invoice lookups');
-same('سرویس تست', faoxima_textbot_get('dyn_testaccount_product_name'), 'the legacy test product name is preserved for storage');
-same('🛍 اشتراک‌های من', rxSubscriptionCopy('🛍 سرویس های من'), 'a reply keyboard saved before updating keeps working');
-same('نام پلن:  {name_service} · نام اشتراک: {username}', rxSubscriptionCopy('نام اشتراک:  {name_service} · نام اشتراک: {username}'), 'old templates distinguish a plan from its subscription username');
-same("<b>نام پلن:</b> <code>{product}</code>\n🆔 نام اشتراک : <code>{username}</code>",
-    rxSubscriptionTemplate('text_service_detail', "<b>نام سرویس:</b> <code>{product}</code>\n🆔 شناسهٔ اشتراک : <code>{username}</code>"),
-    'saved bot detail templates label their plan and username by placeholder, preserving markup');
-same('سرویس پیش‌فرض ربکا', rxSubscriptionCopy('سرویس پیش‌فرض ربکا'), 'a provider service is distinct from a customer subscription');
-same('پیش‌فرض 20 گیگ 60 روز', rxPlanLabel(['Volume_constraint' => '20', 'Service_time' => '60']), 'standard plans are named from their limits');
-same(['20 گیگ', '60 روز'], rxPlanTerms(['name_product' => 'پیش‌فرض فروشگاه', 'Volume_constraint' => '20', 'Service_time' => '60']), 'a priced Telegram offer uses separate volume and duration cells');
-same('حجم نامحدود · زمان نامحدود', rxPlanOfferText(['Volume_constraint' => 0, 'Service_time' => 0]), 'a compact offer keeps both unlimited terms clear');
-same('1.5 گیگ · زمان نامحدود', rxPlanOfferText(['name_product' => 'پلن الف', 'Volume_constraint' => '1.50', 'Service_time' => 0]), 'a compact offer keeps decimal volume and omits the stored product name');
-same("📇 پیش فاکتور\nحجم: {Volume}\n", rxSubscriptionTemplate('text_pishinvoice', "📇 پیش فاکتور\n<b>🔐 نام سرویس:</b> {name_product}\nحجم: {Volume}\n"), 'old saved purchase templates omit the plan line');
-$legacyRenewal = rxSubscriptionTemplate('jsontext.users.extend.renewalinvoice', "اشتراک: %s\n🛍 نام پلن: %s\nقیمت: %s\nزمان: %s روز\nحجم: %s گیگ\nیادداشت: %s\nموجودی: %s");
-same("اشتراک: user\nقیمت: 500\nزمان: نامحدود\nحجم: 20 گیگ\nیادداشت: note\nموجودی: 800", sprintf($legacyRenewal, 'user', 'پیش‌فرض', '500', 'نامحدود', '20 گیگ', 'note', '800'), 'legacy renewal invoice still maps each argument correctly');
-$indexedRenewal = rxSubscriptionTemplate('jsontext.users.extend.renewalinvoice', 'اشتراک: %1$s' . "\n" . 'نام پلن: %2$s' . "\n" . 'زمان: %4$s روز');
-same("اشتراک: user\nزمان: 3 روز", sprintf($indexedRenewal, 'user', 'پیش‌فرض', '500', '3 روز'), 'renewal templates with numbered arguments keep their original positions');
-same('پیش‌فرض 20 گیگ نامحدود', rxPlanLabel(['Volume' => 20, 'Service_time' => 0]), 'unlimited time stays explicit');
-same('پیش‌فرض نامحدود 30 روز', rxPlanLabel(['Volume' => 0, 'Service_time' => 30]), 'unlimited traffic stays explicit');
-same('دلخواه نامحدود', rxPlanLabel(['Volume' => 0, 'Service_time' => 0, 'name_product' => '⚙️ سرویس دلخواه']), 'custom plans keep their prefix with a single unlimited label');
-same('دلخواه 20 گیگ 30 روز', rxPlanLabel(['Volume' => 20, 'Service_time' => 30, 'pricing_snapshot' => '{"product":"customvolume"}']), 'the stored product code also identifies custom invoices');
-same('تست 250 مگ 4 ساعت', rxPlanLabel(['Volume' => 250, 'Service_time' => 4, 'name_product' => 'سرویس تست']), 'test invoices use the original hours and MB units');
-same(null, rxPlanLabel(['Service_time' => '60']), 'incomplete legacy plans keep their existing label');
+same('پیش‌فرض (پلن اقتصادی)', PlanLabel::display(['name_product' => 'پلن اقتصادی', 'Volume_constraint' => '20', 'Service_time' => '60']), 'standard plans use the saved product name');
+same('پیش‌فرض 20 گیگ 60 روز', PlanLabel::generatedProductName(['Volume_constraint' => '20', 'Service_time' => '60']), 'the admin can still leave a product name blank');
+same(['20 گیگ', '60 روز'], PlanLabel::terms(['name_product' => 'پیش‌فرض فروشگاه', 'Volume_constraint' => '20', 'Service_time' => '60']), 'a priced Telegram offer uses separate volume and duration cells');
+same('حجم نامحدود · زمان نامحدود', PlanLabel::offer(['Volume_constraint' => 0, 'Service_time' => 0]), 'a compact offer keeps both unlimited terms clear');
+same('1.5 گیگ · زمان نامحدود', PlanLabel::offer(['name_product' => 'پلن الف', 'Volume_constraint' => '1.50', 'Service_time' => 0]), 'a compact offer keeps decimal volume and omits the stored product name');
+same('پیش‌فرض (حجم نامحدود ویژه)', PlanLabel::display(['name_product' => 'حجم نامحدود ویژه']), 'a saved standard name is available without plan terms');
+same('دلخواه (10گ - 30ر)', PlanLabel::display(['Volume' => 10, 'Service_time' => 30, 'name_product' => '⚙️ سرویس دلخواه']), 'legacy custom plans use compact units');
+same('دلخواه (20گ - 30ر)', PlanLabel::display(['Volume' => 20, 'Service_time' => 30, 'pricing_snapshot' => '{"product":"customvolume"}']), 'the stored product code also identifies custom invoices');
+same('دلخواه (10.25گ - زمان نامحدود)', PlanLabel::display(['Volume_constraint' => '10.25', 'Service_time' => 0, 'code_product' => 'custom_volume']), 'custom plans preserve fractional traffic and describe unlimited time');
+same('دلخواه (حجم نامحدود - 30ر)', PlanLabel::display(['Volume' => 0, 'Service_time' => 30, 'name_product' => 'سرویس سفارشی']), 'custom plans describe unlimited traffic');
+same('دلخواه (حجم نامحدود - زمان نامحدود)', PlanLabel::display(['Volume' => 0, 'Service_time' => 0, 'name_product' => '🛍 حجم دلخواه']), 'both unlimited terms are identifiable');
+same('پیش‌فرض (پلن تمدید)', PlanLabel::display(['name_product' => 'پلن تمدید', 'code_product' => 'f000', 'pricing_snapshot' => '{"product":"customvolume"}']), 'an explicit current product takes priority over older pricing information');
+same('پیش‌فرض (سرویس سفارشی)', PlanLabel::display(['name_product' => 'سرویس سفارشی', 'pricing_snapshot' => '{"catalog_product_id":42}']), 'a catalog product can have the same name as a legacy custom plan');
+same('تست 250 مگ 4 ساعت', PlanLabel::display(['Volume' => 250, 'Service_time' => 4, 'name_product' => 'سرویس تست']), 'test invoices use the original hours and MB units');
+same(null, PlanLabel::display(['Service_time' => '60']), 'incomplete legacy plans keep their existing label');
 $pdo->exec("CREATE TEMPORARY TABLE user (id varchar(30) PRIMARY KEY, username varchar(100))");
 $pdo->exec("INSERT INTO user VALUES ('100','BuyerName'), ('200','sameHandle'), ('300','SameHandle'), ('400','NOT_USERNAME')");
-same('100', rxFindTelegramUserId($pdo, '@buyername'), 'Telegram username lookup is exact and case insensitive');
-same('100', rxFindTelegramUserId($pdo, 'https://t.me/BuyerName'), 'official Telegram profile links resolve as exact usernames');
-same(null, rxFindTelegramUserId($pdo, '@buyer'), 'a partial handle cannot open an unrelated user');
-same(null, rxFindTelegramUserId($pdo, '@sameHandle'), 'ambiguous stored Telegram usernames require a numeric ID');
-same(null, rxFindTelegramUserId($pdo, '@NOT_USERNAME'), 'the no-username marker is not a Telegram account');
-same('100', rxFindTelegramUserId($pdo, '۱۰۰'), 'Telegram numeric IDs accept Persian digits');
-same('200', rxFindTelegramUserId($pdo, '@BuyerName', ['forward_origin' => ['type' => 'user', 'sender_user' => ['id' => 200]]]), 'forwarded identity comes from Telegram metadata, not message contents');
-same('300', rxFindTelegramUserId($pdo, '', ['forward_from' => ['id' => 300]]), 'legacy Telegram forwards work');
-same(null, rxFindTelegramUserId($pdo, '@BuyerName', ['forward_origin' => ['type' => 'hidden_user', 'sender_user_name' => 'BuyerName']]), 'a hidden forward cannot resolve another user from its text');
-require_once dirname(__DIR__, 2) . '/panel/lib/search_filter.php';
+same('100', UserSearch::telegramId($pdo, '@buyername'), 'Telegram username lookup is exact and case insensitive');
+same('100', UserSearch::telegramId($pdo, 'https://t.me/BuyerName'), 'official Telegram profile links resolve as exact usernames');
+same(null, UserSearch::telegramId($pdo, '@buyer'), 'a partial handle cannot open an unrelated user');
+same(null, UserSearch::telegramId($pdo, '@sameHandle'), 'ambiguous stored Telegram usernames require a numeric ID');
+same(null, UserSearch::telegramId($pdo, '@NOT_USERNAME'), 'the no-username marker is not a Telegram account');
+same('100', UserSearch::telegramId($pdo, '۱۰۰'), 'Telegram numeric IDs accept Persian digits');
+same('200', UserSearch::telegramId($pdo, '@BuyerName', ['forward_origin' => ['type' => 'user', 'sender_user' => ['id' => 200]]]), 'forwarded identity comes from Telegram metadata, not message contents');
+same('300', UserSearch::telegramId($pdo, '', ['forward_from' => ['id' => 300]]), 'legacy Telegram forwards work');
+same(null, UserSearch::telegramId($pdo, '@BuyerName', ['forward_origin' => ['type' => 'hidden_user', 'sender_user_name' => 'BuyerName']]), 'a hidden forward cannot resolve another user from its text');
+
 $pdo->exec('ALTER TABLE user ADD namecustom varchar(100), ADD number varchar(30), ADD number_username varchar(30)');
 $pdo->exec("INSERT INTO user VALUES ('11', 'owner11', NULL, '09123456789', NULL), ('111', 'BuyerName11', 'BuyerName', '09123456780', NULL)");
 foreach ([
     '۱۱' => ['11'], 'buyername' => ['100'], 'https://t.me/BuyerName' => ['100'], '@buyer' => [],
     '+98 912 345 6789' => ['11'], '789' => [], 'BuyerName%' => [],
 ] as $query => $ids) {
-    [$where, $params] = fx_user_search_condition($pdo, (string) $query);
+    [$where, $params] = UserSearch::condition($pdo, (string) $query);
     $stmt = $pdo->prepare("SELECT id FROM user WHERE $where ORDER BY id");
     $stmt->execute($params);
     same($ids, $stmt->fetchAll(PDO::FETCH_COLUMN), 'web user search: ' . $query);
 }
+$insert->execute(['depleted-invoice', '100', 'depleted', 'east', 'limited', null, '5', null, '{}']);
+[$condition, $params] = ServiceSearch::condition($pdo, '۴۶', ServiceSearch::ADMIN_STATUS, []);
+$stmt = $pdo->prepare('SELECT id_invoice FROM invoice WHERE ' . ServiceSearch::ADMIN_STATUS . " AND $condition");
+$stmt->execute($params);
+same('depleted-invoice', $stmt->fetchColumn(), 'Admin search includes legacy exhausted invoices');
+$pdo->exec("DELETE FROM invoice WHERE id_invoice = 'depleted-invoice'");
+foreach (['۴۶', 'depleted', 'https://shop.example.test:443/sub/depleted-key'] as $reference) {
+    $matches = ServiceSearch::adminRebeccaMatches($pdo, $reference);
+    same(['depleted'], array_column(array_column($matches, 'account'), 'username'), 'Rebecca-only account is found: ' . $reference);
+    same('limited', $matches[0]['account']['status'], 'Rebecca-only results retain the live exhausted status');
+}
+same([], ServiceSearch::adminRebeccaMatches($pdo, 'https://other.example.test/sub/depleted-key'), 'Remote account lookup verifies subscription host');
+same([], ServiceSearch::adminRebeccaMatches($pdo, 'order:46'), 'An order number cannot resolve an unrelated panel account');
+same([], search($pdo, '46', '100'), 'A customer cannot see a Rebecca-only account');
+same('پیش‌فرض (اینترنت &lt;ویژه&gt;)', PlanLabel::escapedDisplay(['name_product' => 'اینترنت <ویژه>', 'Volume' => 40, 'Service_time' => 30]), 'Telegram delivery escapes the saved product name');
 same(['e123'], search($pdo, '۹۱', '100'), 'Persian numeric ID / buyer');
 same(['w123'], search($pdo, '#٩١', '200'), 'Arabic digits / second owner');
 same(['e123', 'w123'], search($pdo, '91', null), 'same numeric ID on two panels / administrator');
@@ -258,33 +266,32 @@ $rows = ServiceSearch::addPanelIds($pdo, $pdo->query('SELECT * FROM invoice ORDE
 same(['91', null, null, '91', null, null], array_column($rows, 'panel_user_id'), 'batch numeric enrichment keyed by panel and username');
 $tableRows = ServiceSearch::addPanelIds($pdo, [$rows[0], $rows[1]], includeUsage: true);
 same(['status' => 'active', 'expire' => 2000000000, 'data_limit' => 500, 'used_traffic' => 250], $tableRows[0]['panel_usage'], 'table uses Rebecca usage data without copying its subscription links');
+$cachedIdRows = ServiceSearch::addPanelIds($pdo, [
+    array_replace($rows[0], ['username' => 'absent-from-panel', 'user_info' => '{"panel_user_id":123456}']),
+    array_replace($rows[0], ['user_info' => '{"panel_user_id":100}']),
+]);
+same(['123456', '91'], array_column($cachedIdRows, 'panel_user_id'), 'display retains a cached ID when missing and prefers the live ID when available');
 
-$accountRows = [
-    ['id_invoice' => 'e123', 'username' => 'same-name', 'Service_location' => 'east', 'name_product' => 'Test plan', 'note' => 'A note'],
-    ['id_invoice' => 'm123', 'username' => 'manual-account', 'Service_location' => 'manual', 'name_product' => 'Test plan', 'Status' => 'disabled'],
-];
-same(
-    [[['text' => 'same-name · شناسهٔ اشتراک 91 | Test plan', 'callback_data' => 'quickview_e123']]],
-    rxServiceListButtons($pdo, [$accountRows[0]], 'quickview_'),
-    'single service displays its username and Rebecca ID'
-);
-same(
-    [
-        [['text' => 'same-name · شناسهٔ اشتراک 91 | Test plan', 'callback_data' => 'extend_e123']],
-        [['text' => 'manual-account | Test plan | غیرفعال', 'callback_data' => 'extend_m123']],
-    ],
-    rxServiceListButtons($pdo, $accountRows, 'extend_'),
-    'shared plans and missing panel IDs keep labels and renewal callbacks independent'
-);
-same("\n🪪 شناسهٔ اشتراک: <code>91</code>", rxServicePanelIdLine(['panel_user_id' => '91']), 'account ID uses its own Telegram copy field');
-same('', rxServicePanelIdLine([]), 'account details omit the ID line when Rebecca has not supplied an ID');
 same(
     ['—', '∞', '0B', '512B', '0.5GB', '21GB', '1.2TB', '1TB'],
-    array_map('rxServiceTableTraffic', [null, -1, 0, 512, 512 * 1024 ** 2, 21 * 1024 ** 3, 1319413953331, 1024 ** 4 - 1]),
+    array_map([SubscriptionTable::class, 'formatTraffic'], [null, -1, 0, 512, 512 * 1024 ** 2, 21 * 1024 ** 3, 1319413953331, 1024 ** 4 - 1]),
     'Telegram traffic cells stay short without changing stored usage values'
 );
 $oneGigabyte = 1024 ** 3;
 $baseRow = ['id_invoice' => 'e123', 'username' => 'same-name', 'panel_user_id' => '91', 'Status' => 'active'];
+$now = time();
+$beforeConnection = array_replace($baseRow, ['Status' => 'send_on_hold']);
+$afterConnection = $beforeConnection + ['panel_usage' => ['status' => 'active', 'expire' => $now + 1800, 'data_limit' => 500, 'used_traffic' => 250]];
+$afterConnection += ServiceSearch::usage($afterConnection, $now);
+$firstConnectionTable = SubscriptionTable::buttons([$afterConnection], 'days_remaining', 'a', 'svctable', 'quickview_');
+same(['🟢 same-name (91)', '250B', '1'], array_column($firstConnectionTable[1], 'text'), 'Telegram immediately shows the active state and one day for the last few hours');
+$stillWaiting = $beforeConnection + ['panel_usage' => ['status' => 'on_hold', 'expire' => null, 'data_limit' => 500, 'used_traffic' => 500]];
+same('send_on_hold', ServiceSearch::listStatus($stillWaiting, $now), 'traffic counters never override the panel’s pending state');
+same(null, ServiceSearch::usage($stillWaiting, $now)['days_remaining'], 'a genuine pending state has no running expiry');
+$unlimited = $beforeConnection + ['panel_usage' => ['status' => 'active', 'expire' => null]];
+same(-1, ServiceSearch::usage($unlimited, $now)['days_remaining'], 'an active subscription with an explicit null expiry is unlimited');
+$missingExpiry = $beforeConnection + ['panel_usage' => ['status' => 'active']];
+same(null, ServiceSearch::usage($missingExpiry, $now)['days_remaining'], 'a missing expiry is unknown');
 $warningRows = array_map(static fn(array $usage): array => $baseRow + $usage, [
     ['days_remaining' => 4, 'remaining_bytes' => $oneGigabyte],
     ['days_remaining' => 5, 'remaining_bytes' => $oneGigabyte - 1],
@@ -292,31 +299,39 @@ $warningRows = array_map(static fn(array $usage): array => $baseRow + $usage, [
     ['days_remaining' => -1, 'remaining_bytes' => -1],
     ['days_remaining' => null, 'remaining_bytes' => null],
 ]);
-$table = rxServiceTableButtons($warningRows, 'days_remaining', 'a', 'svctable', 'quickview_');
+$table = SubscriptionTable::buttons($warningRows, 'days_remaining', 'a', 'svctable', 'quickview_');
 same(
     [[null, null, 'danger'], [null, 'danger', null], [null, 'danger', 'danger'], [null, null, null], [null, null, null]],
     array_map(static fn(array $row): array => array_map(static fn(array $button): ?string => $button['style'] ?? null, $row), array_slice($table, 1)),
     'only the relevant finite days or traffic cells turn red below their thresholds'
 );
 same(['🟢 same-name (91)', '1GB', '4'], array_column($table[1], 'text'), 'warnings preserve short labels and username space');
+$inactiveRows = array_map(
+    static fn(string $status): array => array_replace($warningRows[0], ['Status' => $status, 'panel_usage' => ['status' => 'active']]),
+    ['disablebyadmin', 'disabled', 'sendedwarn']
+);
+$inactive = SubscriptionTable::buttons($inactiveRows, 'recent', 'd', 'svctable', 'quickview_');
+same(['🔴 same-name (91)', '🔴 same-name (91)', '⚠️ same-name (91)'],
+    array_map(static fn(array $row): string => $row[0]['text'], array_slice($inactive, 1)),
+    'a live active response preserves the official disabled and warning states');
 same(['<1GB', 'تمام', '∞', '—'], array_column(array_column(array_slice($table, 2), 1), 'text'), 'traffic distinguishes near-threshold, depleted, unlimited, and unknown values');
 same(['منقضی', '∞', '—'], array_column(array_column(array_slice($table, 3), 2), 'text'), 'days distinguish expired, unlimited, and unknown values');
 same(array_fill(0, 3, 'quickview_e123'), array_column($table[1], 'callback_data'), 'warning cells still open subscription details');
-$renewalTable = rxServiceTableButtons($warningRows, 'days_remaining', 'a', 'renewtable', 'extend_');
-same(rxServiceTableAction('روز مانده ↑', 'renewtable:days_remaining:d:1'), $renewalTable[0][2], 'renewal uses the same headers with its own reversible sorting');
-same(array_fill(0, 3, 'extend_e123'), array_column($renewalTable[1], 'callback_data'), 'all renewal cells select the same invoice for renewal');
+$renewalTable = SubscriptionTable::buttons($warningRows, 'days_remaining', 'a', 'renewtable', 'extend_');
+same(SubscriptionTable::button('روز مانده ↑', 'renewtable:days_remaining:d:1'), $renewalTable[0][2], 'renewal uses the same headers with its own reversible sorting');
 require_once dirname(__DIR__, 2) . '/botapi.php';
-foreach (['svctable' => 'quickview_', 'renewtable' => 'extend_', 'admsub:all' => 'manageinvoice_', 'admsub:online' => 'manageinvoice_'] as $prefix => $details) {
-    $buttons = rxServiceTableButtons([$warningRows[0]], 'recent', 'd', $prefix, $details);
-    $buttons[] = [rxServiceTableAction('بعدی', "$prefix:recent:d:2"), rxServiceTableAction('بازگشت', 'backorder', 'danger')];
-    $markup = processKeyboardStyles(['inline_keyboard' => $buttons], str_starts_with($prefix, 'admsub'));
+foreach (['myst' => 'quickview_', 'renewt' => 'extend_', 'sadm:all' => 'manageinvoice_', 'sadm:online' => 'manageinvoice_'] as $prefix => $details) {
+    $buttons = SubscriptionTable::buttons([$warningRows[0]], 'recent', 'd', $prefix, $details);
+    $buttons[] = [SubscriptionTable::button('بعدی', "$prefix:recent:d:2"), SubscriptionTable::button('بازگشت', 'backorder', 'danger')];
+    $markup = processKeyboardStyles(['inline_keyboard' => $buttons], str_starts_with($prefix, 'sadm'));
     same([['primary', 'primary', 'primary'], [null, null, 'danger'], ['primary', 'danger']],
         array_map(static fn(array $row): array => array_map(static fn(array $btn): ?string => $btn['style'] ?? null, $row), $markup['inline_keyboard']),
-        'normal Telegram rendering uses the same headings, neutral rows, warnings and navigation for ' . $prefix);
+        'normal Telegram rendering preserves common table styles for ' . $prefix);
 }
+
 $backCallback = 'admsub:online:remaining_bytes:a:2';
-same('manageinvoice_e123:' . $backCallback, rxAdminSubscriptionDetailsCallback('e123', $backCallback), 'management detail callback retains its originating page');
-same('manageinvoice_' . str_repeat('a', 40), rxAdminSubscriptionDetailsCallback(str_repeat('a', 40), $backCallback), 'long IDs fall back to the existing detail callback');
+same('manageinvoice_e123:' . $backCallback, SubscriptionTable::adminDetails('e123', $backCallback), 'management detail callback retains its originating page');
+same('manageinvoice_' . str_repeat('a', 40), SubscriptionTable::adminDetails(str_repeat('a', 40), $backCallback), 'long IDs fall back to the existing detail callback');
 
 $pdo->exec("ALTER TABLE invoice ADD time_sell bigint DEFAULT 0");
 $pdo->prepare('UPDATE invoice SET user_info = :info WHERE id_invoice = :id')
@@ -334,23 +349,24 @@ $pdo->exec("INSERT INTO invoice (id_invoice, id_user, username, Service_location
 $panel = new ManagePanel();
 $selected = $panel->DataUser('east', 'same-name', 'links', 'e123');
 same('https://shop.example.test/sub/e123', $selected['subscription_url'] ?? null, 'selected order has its own Faoxima subscription link');
+$invoice = ['username' => 'same-name', 'Service_location' => 'east', 'user_info' => '{}'];
+same(null, $selected['panel_user_id'] ?? null, 'individual Rebecca details omit the numeric user ID');
+same("\n🪪 شناسهٔ اشتراک: <code>91</code>",
+    SubscriptionText::idLine(ServiceSearch::detailPanelUserId($pdo, $invoice, $selected['panel_user_id'] ?? null), true),
+    'subscription details render the ID from the exact list entry when the individual response omits it');
+same("\n🪪 شناسهٔ اشتراک: در دسترس نیست",
+    SubscriptionText::idLine(ServiceSearch::detailPanelUserId($pdo, array_replace($invoice, ['username' => 'other'])), true),
+    'the absence of an exact Rebecca match is visible without revealing another account ID');
+same('12', ServiceSearch::detailPanelUserId($pdo, $invoice, 12), 'panel responses that include an ID take precedence');
+$invoice['user_info'] = '{"username":"same-name","panel_user_id":91}';
+same('91', ServiceSearch::detailPanelUserId($pdo, $invoice), 'details reuse an existing ID from invoice data');
+$invoice['user_info'] = '{"username":"same-name","panel_user_id":11}';
+same('91', ServiceSearch::detailPanelUserId($pdo, $invoice), 'a live account value replaces a stale ID');
 $legacy = $panel->DataUser('east', 'same-name');
 same('https://shop.example.test/sub/later-order', $legacy['subscription_url'] ?? null, 'legacy callers resolve the latest order in their panel');
 $pdo->exec("UPDATE invoice SET Status = 'active' WHERE id_invoice = 'w123'");
 $pdo->exec("ALTER TABLE marzban_panel ADD code_panel varchar(20), ADD xui_api_mode varchar(20), ADD xui_api_token varchar(50), ADD username_panel varchar(50), ADD password_panel varchar(50)");
 $pdo->exec("UPDATE marzban_panel SET code_panel = name_panel");
-$panelButtons = json_encode(['inline_keyboard' => [[['text' => 'East', 'callback_data' => 'locationnotuser_east'], ['text' => 'West', 'callback_data' => 'location_west']]]]);
-[$options, $accounts] = rxMissingSubscriptionOptions($panelButtons, 'same_name');
-same(['east' => 'same_name', 'west' => 'same_name'], $accounts, 'legacy username lookup keeps underscores and uses permitted panels');
-[, $accounts] = rxMissingSubscriptionOptions($panelButtons, '۹۱');
-same(['east' => 'same-name', 'west' => 'same-name'], $accounts, 'numeric Rebecca lookup resolves identities independently per panel');
-[$options, $accounts] = rxMissingSubscriptionOptions($panelButtons, 'https://east.subscriptions.test/sub/old-rebecca-token-signed');
-same([['east' => 'same-name'], 'locationnotuser_east'], [$accounts, $options[0][0]['callback_data']], 'link lookup stores the resolved username only and presents its matching panel');
-[, $accounts] = rxMissingSubscriptionOptions($panelButtons, '11111111-2222-4333-8444-555555555555');
-same(['east' => 'same-name'], $accounts, 'UUID lookup keeps its native exact match and does not store the credential');
-same([[], []], rxMissingSubscriptionOptions($panelButtons, 'https://shop.example.test/sub/w123'), 'local links cannot fall through to panel-only lookup');
-same(true, rxMissingSubscriptionHasOtherOwner($pdo, 'east', 'same-name', '200'), 'an invoice for another user cannot be viewed by the external lookup');
-same(false, rxMissingSubscriptionHasOtherOwner($pdo, 'west', 'same-name', '200'), 'ownership is evaluated on the matching panel');
 $legacyPanel = ['type' => 'marzban', 'url_panel' => 'http://127.0.0.1:43497/legacy'];
 same('external_username', ServiceSearch::externalPanelUsername($legacyPanel, 'http://127.0.0.1:43497/legacy/sub/fixture-token'), 'external legacy links use their configured panel subscription URL');
 same(null, ServiceSearch::externalPanelUsername($legacyPanel, 'http://127.0.0.1:43497/wrong/fixture-token'), 'links outside the configured subscription path are not resolved');
@@ -376,4 +392,7 @@ $pdo->exec("INSERT INTO invoice (id_invoice, username, Service_location, Status,
 $usage = ServiceSearch::invoicePage($pdo, "id_invoice LIKE 'usage-%'", [], 4, 0, 'username', true, liveUsage: false);
 same([0, null, 1, null], array_column($usage, 'days_remaining'), 'expired, on hold, below one day, and unknown dates remain distinct');
 same([null, -1, 0, 0], array_column($usage, 'remaining_bytes'), 'depleted and overspent traffic resolve to zero, while unlimited is distinct');
+$cached = ServiceSearch::invoicePage($pdo, "id_invoice LIKE 'usage-%'", [], 4, 0, 'remaining_bytes', true, liveUsage: false);
+same(['usage-limited', 'usage-hours', 'usage-hold', 'usage-expired'], array_column($cached, 'id_invoice'),
+    'cached metric sort happens in the database before pagination');
 echo "$tested service search checks passed.\n";

@@ -8,8 +8,12 @@ elif locale -a 2>/dev/null | grep -qi '^C\.UTF-8$'; then
     export LC_ALL=C.UTF-8
 fi
 
-readonly FAOXIMA_VERSION="1.2.0"
-readonly FAOXIMA_REPO="Mmd-Amir/Faoxima"
+readonly FAOXIMA_VERSION="1.3.5"
+readonly FAOXIMA_REPO="${FAOXIMA_REPOSITORY:-Mmd-Amir/Faoxima}"
+if [[ ! "$FAOXIMA_REPO" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
+    printf '%s\n' 'FAOXIMA_REPOSITORY must use owner/repository format.' >&2
+    exit 2
+fi
 readonly FAOXIMA_GITHUB="https://github.com/${FAOXIMA_REPO}"
 readonly FAOXIMA_TELEGRAM="https://t.me/faoxima"
 
@@ -24,6 +28,7 @@ fi
 unset _script_dir
 readonly BOT_DIR="$PROJECT_DIR"
 readonly COMPOSE_FILE="${PROJECT_DIR}/docker-compose.yml"
+readonly NGINX_IMAGE="nginx:1.30.8-alpine"
 readonly ENV_FILE="${PROJECT_DIR}/.env"
 readonly ENV_EXAMPLE="${PROJECT_DIR}/.env.example"
 readonly LOG_FILE="/var/log/faoxima_installer.log"
@@ -1282,19 +1287,34 @@ verify_tables_created() {
     local required_tables=(
         user setting admin channels marzban_panel product invoice Payment_report
         textbot shopSetting support_message crypto_wallets processed_updates cron_runtime_state
+        wallet_ledger service_other admin_login_attempt panel_health miniapp_session
     )
     local required_columns=(
         "user:nav_state"
         "user:card_verify_bypass"
+        "user:ui_section"
         "setting:redis_enabled"
         "setting:banner_start_status"
         "invoice:invalidated_at"
+        "invoice:inboundid"
         "Payment_report:atlaspay_order_id"
+        "Payment_report:source"
         "marzban_panel:xui_api_mode"
         "marzban_panel:ip_limit_guard"
         "product:ip_limit"
         "support_message:seen_by_admin"
         "crypto_wallets:verification_mode"
+        "service_other:recheck_after"
+        "admin_login_attempt:client_key"
+        "admin_login_attempt:window_started"
+        "admin_login_attempt:attempts"
+        "panel_health:panel_code"
+        "panel_health:checked_at"
+        "panel_health:successful_at"
+        "panel_health:reachable"
+        "miniapp_session:token_hash"
+        "miniapp_session:user_id"
+        "miniapp_session:expires_at"
     )
 
     local failed=0 table item column exists charset_issues mysql_error
@@ -1633,7 +1653,6 @@ verify_runtime_permissions() {
             fi
         }
         for d in cron cronbot cronbot/.runtime logs; do check "$d"; done
-        for m in re/rx/*/manifest.php; do [ -f "$m" ] && check "${m%/manifest.php}"; done
         [ -d storage/private ] && check storage/private
         check .
         for f in config.php function.php cron/cron.php; do
@@ -2173,7 +2192,6 @@ install_additional_bot() {
     fi
     normalize_source_permissions "$bot_dir" || { ui_err "Runtime permission normalization failed on ${bot_dir}."; return 1; }
 
-    find "${bot_dir}/re/rx" -mindepth 2 -maxdepth 2 \( -name '.compiled.php' -o -name '.compiled.map' \) -delete 2>/dev/null || true
     if [ -f "${bot_dir}/config.php" ]; then
         sed -i -E \
             -e 's/^(\$dbname[[:space:]]*=[[:space:]]*)['"'"'"][^'"'"'"]*['"'"'"](;.*)$/\1'"''"'\2/' \
@@ -2866,28 +2884,32 @@ prepare_update_source_dir() {
     printf '%s' "$extracted_dir"
 }
 
-config_file_get_var() {
+config_file_get_literal() {
     local file="$1" var="$2"
     [ -f "$file" ] || return 1
-    sed -n -E "s|^[[:space:]]*\$${var}[[:space:]]*=[[:space:]]*(['\"])(.*)\1[[:space:]]*;.*$|\2|p" "$file" | head -1
+    sed -n -E "s|^[[:space:]]*\\\$${var}[[:space:]]*=[[:space:]]*((['\"])(.*)\2)[[:space:]]*;.*$|\1|p" "$file" | head -1
+}
+
+config_file_set_literal() {
+    local file="$1" var="$2" literal="$3" escaped
+    [ -f "$file" ] && [ -n "$(config_file_get_literal "$file" "$var")" ] || return 1
+    escaped=${literal//\\/\\\\}
+    escaped=${escaped//&/\\&}
+    escaped=${escaped//|/\\|}
+    sed -i -E "s|^([[:space:]]*\\\$${var}[[:space:]]*=[[:space:]]*)(['\"])(.*)\2([[:space:]]*;.*)$|\1${escaped}\4|" "$file" || return 1
+    [ "$(config_file_get_literal "$file" "$var")" = "$literal" ]
 }
 
 config_file_set_var() {
     local file="$1" var="$2" value="$3"
-    [ -f "$file" ] || return 1
-    local escaped
-    escaped=${value//\\/\\\\}
-    escaped=${escaped//&/\\&}
-    escaped=${escaped//|/\\|}
-    escaped=${escaped//'/\\'}
-    if grep -qE "^[[:space:]]*\$${var}[[:space:]]*=" "$file"; then
-        sed -i -E "s|^([[:space:]]*\$${var}[[:space:]]*=[[:space:]]*)['\"][^'\"]*['\"]([[:space:]]*;.*)$|\1'${escaped}'\2|" "$file" || return 1
-    fi
+    value=${value//\\/\\\\}
+    value=${value//\'/\\\'}
+    config_file_set_literal "$file" "$var" "'$value'"
 }
 
 migrate_runtime_config_values() {
     local old_config="$1" new_config="$2" db_name="$3" db_user="$4" db_pass="$5"
-    local env_file="$6" var value db_host bot_token admin_id domain
+    local env_file="$6" var literal db_host bot_token admin_id domain url_path
 
     db_host=$(file_env_get "$env_file" "DB_HOST" 2>/dev/null)
     [ -z "$db_host" ] && db_host=$(env_get DB_HOST 2>/dev/null)
@@ -2896,19 +2918,75 @@ migrate_runtime_config_values() {
     bot_token=$(file_env_get "$env_file" "TELEGRAM_BOT_TOKEN" 2>/dev/null)
     admin_id=$(file_env_get "$env_file" "TELEGRAM_ADMIN_ID" 2>/dev/null)
     domain=$(file_env_get "$env_file" "DOMAIN" 2>/dev/null)
+    url_path=$(file_env_get "$env_file" "URL_PATH" 2>/dev/null)
 
     config_file_set_var "$new_config" "dbname" "$db_name" || return 1
     config_file_set_var "$new_config" "usernamedb" "$db_user" || return 1
     config_file_set_var "$new_config" "passworddb" "$db_pass" || return 1
     config_file_set_var "$new_config" "dbhost" "$db_host" || return 1
-    [ -n "$bot_token" ] && config_file_set_var "$new_config" "APIKEY" "$bot_token" || true
-    [ -n "$admin_id" ] && config_file_set_var "$new_config" "adminnumber" "$admin_id" || true
-    [ -n "$domain" ] && config_file_set_var "$new_config" "domainhosts" "$(normalize_domain "$domain")" || true
+    if [ -n "$bot_token" ]; then
+        config_file_set_var "$new_config" "APIKEY" "$bot_token" || return 1
+    fi
+    if [ -n "$admin_id" ]; then
+        config_file_set_var "$new_config" "adminnumber" "$admin_id" || return 1
+    fi
+
+    literal=$(config_file_get_literal "$old_config" "domainhosts" 2>/dev/null)
+    if [ -n "$literal" ] && [ "$literal" != "''" ] && [ "$literal" != '""' ]; then
+        config_file_set_literal "$new_config" "domainhosts" "$literal" || return 1
+    elif [ -n "$domain" ]; then
+        domain=$(normalize_domain "$domain")
+        [ -n "$url_path" ] && domain="${domain%/}/${url_path#/}"
+        config_file_set_var "$new_config" "domainhosts" "$domain" || return 1
+    fi
 
     for var in usernamebot redis_host redis_port redis_password redis_database; do
-        value=$(config_file_get_var "$old_config" "$var" 2>/dev/null)
-        [ -n "$value" ] && config_file_set_var "$new_config" "$var" "$value" || true
+        literal=$(config_file_get_literal "$old_config" "$var" 2>/dev/null)
+        if [ -n "$literal" ]; then
+            config_file_set_literal "$new_config" "$var" "$literal" || return 1
+        fi
     done
+}
+
+configured_nginx_image() {
+    dc config nginx | awk '
+        /^  nginx:$/ { in_nginx = 1; next }
+        /^  [^ ]/ { in_nginx = 0 }
+        in_nginx && /^    image: / { print $2; found = 1 }
+        END { if (!found) exit 1 }
+    '
+}
+
+upgrade_nginx_for_bot_update() {
+    local configured_image container_id running_image
+    configured_image=$(configured_nginx_image) || return 1
+
+    # Additional bot updates and older archives can leave the legacy host Compose file in place.
+    case "$configured_image" in
+        nginx:1.27-alpine|nginx:1.27.5-alpine)
+            sed -i -E "s|^([[:space:]]*image:[[:space:]]*)['\"]?${configured_image//./\\.}['\"]?([[:space:]]*(#.*)?)$|\1${NGINX_IMAGE}\2|" "$COMPOSE_FILE" || return 1
+            configured_image=$(configured_nginx_image) || return 1
+            if [ "$configured_image" != "$NGINX_IMAGE" ]; then
+                ui_err "The legacy Nginx image is still configured. Set the nginx service image to ${NGINX_IMAGE} and retry."
+                return 1
+            fi
+            ;;
+        "$NGINX_IMAGE") ;;
+        *) return 0 ;;
+    esac
+
+    container_id=$(dc ps -q --status running nginx) || return 1
+    if [ -n "$container_id" ]; then
+        running_image=$(docker inspect --format '{{.Config.Image}}' "$container_id") || return 1
+        [ "$running_image" != "$NGINX_IMAGE" ] || return 0
+    fi
+
+    ui_action "Upgrading Nginx to ${NGINX_IMAGE}..."
+    dc pull nginx || return 1
+    dc run --rm --no-deps -T nginx nginx -t || return 1
+    dc up -d --no-deps --pull never nginx || return 1
+    dc exec -T nginx nginx -v || return 1
+    ui_ok "Nginx upgraded to ${NGINX_IMAGE}."
 }
 
 update_bot_source() {
@@ -3028,6 +3106,11 @@ update_bot_source() {
     dc restart "$app_service" || { normalize_source_permissions "$code_dir" || true; ui_err "Failed to restart the '${app_service}' container after the update."; return 1; }
     sleep 2
     if ! grant_file_permissions "$app_service"; then
+        return 1
+    fi
+
+    if ! upgrade_nginx_for_bot_update; then
+        ui_err "Nginx upgrade failed. The bot update remains pending; fix the error above and retry."
         return 1
     fi
 

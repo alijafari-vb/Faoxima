@@ -643,10 +643,9 @@
             wrap.appendChild(make('div', 'bp-done__title', opWord() + ' قیمت روی ' + fa(b.updated) + ' محصول با موفقیت اعمال شد.'));
             if (b.replayed) wrap.appendChild(make('div', 'bp-hint', 'این درخواست پیش‌تر ثبت شده بود و دوباره اعمال نشد.'));
             var ul = make('ul', 'bp-done__list');
-            (b.items || []).slice(0, 8).forEach(function (c) {
+            (b.items || []).forEach(function (c) {
                 ul.appendChild(make('li', '', '#' + fa(c.id) + ' ' + c.name + ': ' + money(c.old) + ' ← ' + money(c.new) + ' تومان'));
             });
-            if ((b.items || []).length > 8) ul.appendChild(make('li', '', 'و ' + fa(b.items.length - 8) + ' محصول دیگر'));
             wrap.appendChild(ul);
             var close = make('button', 'btn btn-primary btn-sm', 'بستن و به‌روزرسانی فهرست');
             close.type = 'button';
@@ -793,7 +792,7 @@
             ui.listHead = make('div', 'bp-listhead');
             ui.listHead.setAttribute('aria-hidden', 'true');
             ui.listHead.hidden = true;
-            ['', 'شناسه', 'نام پلن', 'پنل / دسته‌بندی', 'قیمت فعلی', 'قیمت جدید'].forEach(function (t) {
+            ['', 'شناسه', 'نام محصول', 'پنل / دسته‌بندی', 'قیمت فعلی', 'قیمت جدید'].forEach(function (t) {
                 ui.listHead.appendChild(make('span', '', t));
             });
             ui.state = make('div', 'bp-state');

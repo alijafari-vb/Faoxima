@@ -22,7 +22,7 @@ $options = [
     \PDO::ATTR_ERRMODE            => \PDO::ERRMODE_EXCEPTION,
     \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
     \PDO::ATTR_EMULATE_PREPARES   => false,
-    \PDO::ATTR_PERSISTENT         => true,
+    \PDO::ATTR_PERSISTENT         => getenv('FAOXIMA_PDO_PERSISTENT') === '1',
 ];
 if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
     $options[\PDO::MYSQL_ATTR_INIT_COMMAND] = "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, time_zone = '+03:30'";
@@ -161,20 +161,22 @@ if (!function_exists('rx_cleanup_installer')) {
             return true;
         }
 
+        if (is_link($installerDir)) {
+            return @unlink($installerDir);
+        }
+
         $indexFile = $installerDir . DIRECTORY_SEPARATOR . 'index.php';
-        if (is_file($indexFile)) {
-            @chmod($indexFile, 0666);
+        if (is_file($indexFile) && !is_link($indexFile)) {
+            @chmod($indexFile, 0600);
             @file_put_contents($indexFile, "<?php http_response_code(404); exit;\n");
         }
 
-        @chmod($rootDir, 0777);
-        @chmod($installerDir, 0777);
 
         $deleteRecursive = static function (string $dir) use (&$deleteRecursive): bool {
             if (!is_dir($dir)) {
                 return true;
             }
-            @chmod($dir, 0777);
+            @chmod($dir, 0700);
             $items = @scandir($dir);
             if ($items === false) {
                 return false;
@@ -190,7 +192,6 @@ if (!function_exists('rx_cleanup_installer')) {
                 if (function_exists('opcache_invalidate')) {
                     @opcache_invalidate($path, true);
                 }
-                @chmod($path, 0777);
 
                 if (is_dir($path) && !is_link($path)) {
                     if (!$deleteRecursive($path)) {
@@ -201,10 +202,7 @@ if (!function_exists('rx_cleanup_installer')) {
                     }
                 } else {
                     if (!@unlink($path)) {
-                        @chmod($path, 0666);
-                        if (!@unlink($path)) {
-                            $success = false;
-                        }
+                        $success = false;
                     }
                 }
             }
@@ -231,7 +229,7 @@ if (!function_exists('rx_cleanup_installer')) {
         $escapedDir = escapeshellarg($installerDir);
         $shellCmd = strncasecmp(PHP_OS, 'WIN', 3) === 0
             ? "rmdir /s /q {$escapedDir} 2>&1"
-            : "chmod -R 777 {$escapedDir} 2>&1; rm -rf {$escapedDir} 2>&1";
+            : "rm -rf -- {$escapedDir} 2>&1";
 
         if (function_exists('exec')) {
             @exec($shellCmd);

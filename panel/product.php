@@ -1,327 +1,211 @@
 <?php
+
+require_once __DIR__ . '/../src/bootstrap.php';
+
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
-require_once __DIR__ . '/lib/icons.php';
-require_once __DIR__ . '/lib/pagination.php';
 require_once __DIR__ . '/lib/bulk_delete.php';
 require_once __DIR__ . '/lib/search_filter.php';
-require_once __DIR__ . '/lib/compact_badges.php';
 require_once __DIR__ . '/lib/csrf.php';
 require_once __DIR__ . '/lib/ordering.php';
 require_once __DIR__ . '/lib/bulk_price.php';
 require_once __DIR__ . '/../function.php';
-if (!function_exists('xui_fail2ban_status') && is_file(__DIR__ . '/../x-ui_single.php')) {
-    require_once __DIR__ . '/../x-ui_single.php';
-}
 
-$query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-$query->bindParam("username", $_SESSION["user"], PDO::PARAM_STR);
-$query->execute();
-$result = $query->fetch(PDO::FETCH_ASSOC);
-
-if (!isset($_SESSION["user"]) || !$result) {
-    header('Location: login.php');
-    return;
-}
+\Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
 
 if (!(isset($_GET['ajax']) && $_GET['ajax'] === 'fail2ban_check')) {
-    fx_csrf_guard();
+    \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
 }
-$_csrf = fx_csrf_token();
+$_csrf = \Faoxima\Admin\Web\Support\Csrf::fx_csrf_token();
 
-if (isset($_GET['ajax']) && $_GET['ajax'] === 'fail2ban_check') {
+if (($_GET['ajax'] ?? null) === 'fail2ban_check') {
+    \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
     header('Content-Type: application/json; charset=utf-8');
-    $panelName = trim((string)($_GET['panel'] ?? ''));
-    $panelRow = null;
-    if ($panelName !== '') {
-        $stmtF = $pdo->prepare("SELECT * FROM marzban_panel WHERE name_panel = :n LIMIT 1");
-        $stmtF->execute([':n' => $panelName]);
-        $panelRow = $stmtF->fetch(PDO::FETCH_ASSOC) ?: null;
-    }
-    if (!$panelRow || $panelRow['type'] !== 'x-ui_single' || !function_exists('xui_panel_uses_token') || !xui_panel_uses_token($panelRow)) {
-        echo json_encode(['ok' => false, 'message' => 'not_applicable']);
-        exit;
-    }
-    $status = xui_fail2ban_status($panelRow);
-    if (empty($status['status'])) {
-        echo json_encode(['ok' => false, 'message' => 'unreachable']);
-        exit;
-    }
-    $data = $status['data'];
-    $usable = !empty($data['usable']);
-    echo json_encode(['ok' => true, 'usable' => $usable, 'installed' => !empty($data['installed']), 'enabled' => !empty($data['enabled'])]);
+    echo json_encode(\Faoxima\Admin\Web\Pages\ProductPage::fail2ban($pdo, trim((string) ($_GET['panel'] ?? ''))));
     exit;
 }
 
 if (!empty($_POST['action']) && $_POST['action'] === 'bulk_delete') {
+    \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
     $requestedIds = $_POST['ids'] ?? [];
-    $deletedCount = fx_bulk_delete_ids($pdo, 'product', 'id', $requestedIds);
-    fx_bulk_delete_redirect('product.php', count($requestedIds), $deletedCount);
+    $deletedCount = \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_ids($pdo, 'product', 'id', $requestedIds);
+    \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_redirect('product.php', count($requestedIds), $deletedCount);
 }
 
-$prodQ = fx_search_current();
-$prodWhereSql = '1=1';
-$prodParams = [];
-if ($prodQ !== '') {
-    $prodLike = '%' . $prodQ . '%';
-    $prodWhereSql .= ' AND (id LIKE :pq1 OR name_product LIKE :pq2 OR Location LIKE :pq3 OR category LIKE :pq4)';
-    $prodParams[':pq1'] = $prodLike;
-    $prodParams[':pq2'] = $prodLike;
-    $prodParams[':pq3'] = $prodLike;
-    $prodParams[':pq4'] = $prodLike;
-}
-
-$pg = fx_paginate($pdo, "SELECT COUNT(*) FROM product WHERE $prodWhereSql", $prodParams, 5);
-$query = $pdo->prepare("SELECT * FROM product WHERE $prodWhereSql ORDER BY (position = 0) ASC, position ASC, id ASC LIMIT :perPage OFFSET :offset");
-foreach ($prodParams as $k => $v) $query->bindValue($k, $v, PDO::PARAM_STR);
-$query->bindValue(':perPage', $pg['perPage'], PDO::PARAM_INT);
-$query->bindValue(':offset', $pg['offset'], PDO::PARAM_INT);
-$query->execute();
-$listinvoice = $query->fetchAll();
-
-fx_order_ensure_schema($pdo, 'panel');
-fx_order_ensure_schema($pdo, 'category');
-$query = $pdo->prepare("SELECT * FROM marzban_panel ORDER BY (position = 0) ASC, position ASC, id ASC");
-$query->execute();
-$listpanel = $query->fetchAll();
-
-$panelTypeMap = [];
-foreach ($listpanel as $panelRow) {
-    $panelTypeMap[$panelRow['name_panel']] = $panelRow['type'];
-}
-
-$catQuery = $pdo->prepare("SELECT remark FROM category ORDER BY (position = 0) ASC, position ASC, id ASC");
-$catQuery->execute();
-$listcategory = $catQuery->fetchAll(PDO::FETCH_COLUMN);
-
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && array_key_exists('nameproduct', $_POST)) {
-    $nameProduct = is_string($_POST['nameproduct']) ? trim($_POST['nameproduct']) : '';
-    $randomString = bin2hex(random_bytes($nameProduct === '' ? 8 : 2));
-    $userdata['data_limit_reset'] = "no_reset";
-
-    $hidepanel       = "{}";
-    $priceProduct    = $_POST['price_product']    ?? '';
-    $volumeProduct   = $_POST['volume_product']   ?? '';
-    $serviceTime     = $_POST['time_product']     ?? '';
-    $planLabel = rxPlanLabel(['Volume_constraint' => $volumeProduct, 'Service_time' => $serviceTime]);
-    if ($planLabel === null) {
-        echo "<script>alert('حجم یا مدت پلن نامعتبر است'); window.location.href='product.php';</script>";
-        return;
-    }
-    if ($nameProduct === '') {
-        // Invoice lookups still use the stored product name. Distinguish plans with identical limits.
-        $nameProduct = "$planLabel [$randomString]";
-    }
-    if (select('product', '*', 'name_product', $nameProduct, 'count') != 0) {
-        echo "<script>alert('نام پلن از قبل وجود دارد'); window.location.href='product.php';</script>";
-        return;
-    }
-    $agentProduct    = $_POST['agent_product']    ?? '';
-    $agentProduct    = strtolower(trim((string)$agentProduct));
-    if (!in_array($agentProduct, ['f', 'n', 'n2', 'all'], true)) {
-        echo "<script>alert('گروه کاربری نامعتبر است'); window.location.href='product.php';</script>";
-        return;
-    }
-
-    $locationArr = explode(',', (string)($_POST['namepanel_csv'] ?? ''));
-    $locationArr = array_values(array_unique(array_filter(array_map('trim', $locationArr), function ($v) { return $v !== ''; })));
-    if (in_array('/all', $locationArr, true)) $locationArr = ['/all'];
-    $location = implode(',', $locationArr);
-
-    $categoryArr = explode(',', (string)($_POST['cetegory_product_csv'] ?? ''));
-    $newCategory = trim((string)($_POST['cetegory_product_new'] ?? ''));
-    if ($newCategory !== '') $categoryArr[] = $newCategory;
-    $categoryArr = array_values(array_unique(array_filter(array_map('trim', $categoryArr), function ($v) { return $v !== ''; })));
-    $category = implode(',', $categoryArr);
-    foreach ($categoryArr as $catValue) {
-        $catCheck = $pdo->prepare("SELECT COUNT(*) FROM category WHERE remark = :r");
-        $catCheck->execute([':r' => $catValue]);
-        if ((int)$catCheck->fetchColumn() === 0) {
-            $pdo->prepare("INSERT IGNORE INTO category (remark) VALUES (:r)")->execute([':r' => $catValue]);
-        }
-    }
-    $note            = $_POST['note_product']     ?? '';
-    $dataLimitReset  = $userdata['data_limit_reset'];
-
-    $ipLimitRaw = trim((string)($_POST['ip_limit_product'] ?? '0'));
-    if ($ipLimitRaw === '' || !ctype_digit($ipLimitRaw) || (int)$ipLimitRaw > 50) {
-        $ipLimit = '0';
-    } else {
-        $ipLimit = (string)(int)$ipLimitRaw;
-    }
-
-    $hwidLimitRaw = trim((string)($_POST['hwid_limit_product'] ?? '0'));
-    if ($hwidLimitRaw === '' || !ctype_digit($hwidLimitRaw) || (int)$hwidLimitRaw > 50) {
-        $hwidLimit = '0';
-    } else {
-        $hwidLimit = (string)(int)$hwidLimitRaw;
-    }
-
-    $symbolicLimitEnabled = !empty($_POST['symbolic_limit_enabled']) ? '1' : '0';
-    $symbolicLimitUsersRaw = trim((string)($_POST['symbolic_limit_users'] ?? '0'));
-    if ($symbolicLimitUsersRaw === '' || !ctype_digit($symbolicLimitUsersRaw) || (int)$symbolicLimitUsersRaw > 50) {
-        $symbolicLimitUsers = '0';
-    } else {
-        $symbolicLimitUsers = (string)(int)$symbolicLimitUsersRaw;
-    }
-    if ($symbolicLimitEnabled === '1' && (int)$symbolicLimitUsers <= 0) {
-        $symbolicLimitEnabled = '0';
-    }
-
-    $stmt = $pdo->prepare("INSERT IGNORE INTO product (name_product,code_product,price_product,Volume_constraint,Service_time,Location,agent,data_limit_reset,note,category,hide_panel,one_buy_status,ip_limit,hwid_limit,symbolic_limit_enabled,symbolic_limit_users) VALUES (:name_product,:code_product,:price_product,:Volume_constraint,:Service_time,:Location,:agent,:data_limit_reset,:note,:category,:hide_panel,'0',:ip_limit,:hwid_limit,:symbolic_limit_enabled,:symbolic_limit_users)");
-    $stmt->bindParam(':name_product',     $nameProduct, PDO::PARAM_STR);
-    $stmt->bindParam(':code_product',     $randomString);
-    $stmt->bindParam(':price_product',    $priceProduct, PDO::PARAM_STR);
-    $stmt->bindParam(':Volume_constraint',$volumeProduct, PDO::PARAM_STR);
-    $stmt->bindParam(':Service_time',     $serviceTime, PDO::PARAM_STR);
-    $stmt->bindParam(':Location',         $location, PDO::PARAM_STR);
-    $stmt->bindParam(':agent',            $agentProduct, PDO::PARAM_STR);
-    $stmt->bindParam(':data_limit_reset', $dataLimitReset);
-    $stmt->bindParam(':category',         $category, PDO::PARAM_STR);
-    $stmt->bindParam(':note',             $note, PDO::PARAM_STR);
-    $stmt->bindParam(':hide_panel',       $hidepanel);
-    $stmt->bindParam(':ip_limit',         $ipLimit, PDO::PARAM_STR);
-    $stmt->bindParam(':hwid_limit',       $hwidLimit, PDO::PARAM_STR);
-    $stmt->bindParam(':symbolic_limit_enabled', $symbolicLimitEnabled, PDO::PARAM_STR);
-    $stmt->bindParam(':symbolic_limit_users',   $symbolicLimitUsers, PDO::PARAM_STR);
-    $stmt->execute();
-
-    header("Location: product.php");
+if (($_POST['_action'] ?? '') === 'product_delete') {
+    \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
+    \Faoxima\Admin\Web\Pages\ProductPage::delete($pdo, (int) ($_POST['id'] ?? 0));
+    header('Location: product.php');
     exit;
 }
 
-
-if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
-    $stmt = $pdo->prepare("DELETE FROM product WHERE id = :id");
-    $stmt->bindParam(':id', $_GET['removeid']);
-    $stmt->execute();
-    header("Location: product.php");
+[$prodQ, $pg, $listinvoice, $listpanel, $panelTypeMap, $listcategory] = \Faoxima\Admin\Web\Pages\ProductPage::catalog($pdo, $_GET);
+$prodRole = \Faoxima\Admin\Web\Pages\ProductPage::catalogRole($_GET['role'] ?? null);
+$nameProduct = $_POST['nameproduct'] ?? null;
+if (is_string($nameProduct)) {
+    $error = \Faoxima\Admin\Web\Pages\ProductPage::create($pdo, $_POST, $nameProduct);
+    if ($error !== null) {
+        echo $error;
+        return;
+    }
+    header('Location: product.php');
     exit;
 }
 ?>
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت محصولات | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=flat50">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/product-pricing.css?v=1">
     <link rel="stylesheet" href="css/order_modal.css?v=ord1">
     <link rel="stylesheet" href="css/bulk_price.css?v=bp5">
 <script src="js/money-input.js?v=fx1" defer></script>
-<script src="js/theme.js?v=flat50" defer>
+<script src="js/product-pricing.js?v=1" defer></script>
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
-<body>
+<body class="fx-products">
 
 <section id="container">
     <?php include("header.php"); ?>
 
     <section id="main-content">
-        <div class="wrapper fx-page-list">
+        <div class="wrapper fx-page-list fx-page-products">
 
-            <div class="page-head">
+            <div class="page-head product-page-head">
                 <div>
                     <div class="page-head__title">
                         <svg class="svg-icon svg-lg" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11.0287 2.53961C11.6327 2.20402 12.3672 2.20402 12.9713 2.5396L20.4856 6.71425C20.8031 6.89062 21 7.22524 21 7.5884V15.8232C21 16.5495 20.6062 17.2188 19.9713 17.5715L12.9713 21.4604C12.3672 21.796 11.6327 21.796 11.0287 21.4604L4.02871 17.5715C3.39378 17.2188 3 16.5495 3 15.8232V7.5884C3 7.22524 3.19689 6.89062 3.51436 6.71425L11.0287 2.53961Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 4.5L16.5 9.5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 12.3281L9 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7L12 12M12 12L21 7M12 12V21.5" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
                         لیست محصولات
                     </div>
-                    <div class="page-head__sub">مدیریت محصولات و پنل‌های مرزبان</div>
+                    <div class="page-head__sub">قیمت، شرایط فروش و گروه‌های خریدار</div>
                 </div>
+                <?php if ($__hdr_can_manage_subscriptions): ?>
                 <div class="chip-row">
                     <button onclick="openModal('modal-add-product')" class="btn btn-primary btn-sm">
-                        <?php echo icon('plus', 'svg-icon'); ?> افزودن محصول
+                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('plus', 'svg-icon'); ?> افزودن محصول
                     </button>
-                    <button onclick="openModal('modal-move-product')" class="btn btn-soft-purple btn-sm">
-                        <?php echo icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی ردیف
-                    </button>
-                    <button onclick="openModal('modal-move-panel')" class="btn btn-soft-purple btn-sm">
-                        <?php echo icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی پنل‌ها
-                    </button>
-                    <button type="button" data-bp-open="modal-bulk-price" class="btn btn-soft-purple btn-sm">
-                        <?php echo icon('coins', 'svg-icon'); ?> قیمت گروهی
-                    </button>
+                    <details class="product-tools">
+                        <summary class="btn btn-outline btn-sm"><?= \Faoxima\Admin\Web\Support\Icons::icon('sliders') ?> ابزارهای کاتالوگ</summary>
+                        <div>
+                            <button onclick="openModal('modal-move-product')" class="btn btn-soft-purple btn-sm">
+                                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی ردیف
+                            </button>
+                            <button onclick="openModal('modal-move-panel')" class="btn btn-soft-purple btn-sm">
+                                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی پنل‌ها
+                            </button>
+                            <button type="button" data-bp-open="modal-bulk-price" class="btn btn-soft-purple btn-sm">
+                                <?php echo \Faoxima\Admin\Web\Support\Icons::icon('coins', 'svg-icon'); ?> قیمت گروهی
+                            </button>
+                        </div>
+                    </details>
                 </div>
+                <?php endif; ?>
             </div>
 
-            <?php echo fx_bulk_delete_flash_html(); ?>
+            <?php require __DIR__ . '/lib/catalog_nav.php'; ?>
+            <?php echo \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_flash_html(); ?>
 
-            <?php echo fx_search_ui('product.php', $prodQ, [], 'جستجو در شناسه، نام پلن، لوکیشن یا دسته‌بندی…'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('product.php', $prodQ, ['role' => $prodRole], 'نام پلن، شناسه یا دسته‌بندی'); ?>
 
-            <div class="card">
+            <div class="card product-catalog">
+                <div class="product-catalog__head"><h2>کاتالوگ محصولات</h2><span class="product-count"><?= \Faoxima\Admin\Web\Support\Pagination::fx_persian_num((int) $pg['total']) ?> محصول</span></div>
+                <nav class="product-role-filter" aria-label="محصولات قابل عرضه به گروه خریدار">
+                    <?php foreach (['' => 'همهٔ محصولات'] + \Faoxima\Orders\Pricing\PlanPrices::GROUPS as $role => $label):
+                        $roleQuery = array_filter(['q' => $prodQ, 'role' => $role], static fn (string $value): bool => $value !== '');
+                    ?>
+                        <a href="product.php<?= $roleQuery === [] ? '' : '?' . htmlspecialchars(http_build_query($roleQuery), ENT_QUOTES, 'UTF-8') ?>"
+                            <?= $prodRole === $role ? 'aria-current="page"' : '' ?>><?= $label ?></a>
+                    <?php endforeach; ?>
+                </nav>
                 <form method="POST" action="product.php" id="bulk-form">
-                    <?php echo fx_csrf_field(); ?>
+                    <?php echo \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field(); ?>
                     <input type="hidden" name="action" value="bulk_delete">
                     <div class="table-wrap">
                     <table id="productsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" aria-label="انتخاب همه ردیف‌های این صفحه" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
                                 <th>شناسه</th>
                                 <th>نام پلن</th>
-                                <th>قیمت</th>
+                                <th>قیمت و عرضه</th>
                                 <th>حجم (GB)</th>
                                 <th>زمان (روز)</th>
                                 <th>لوکیشن</th>
-                                <th>گروه کاربری</th>
                                 <th>دسته‌بندی</th>
-                                <th>عملیات</th>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th>عملیات</th><?php endif; ?>
                             </tr>
                         </thead>
                         <tbody>
+                        <?php if ($listinvoice === []): ?>
+                            <tr class="mdt-empty-row"><td colspan="<?= $__hdr_can_manage_subscriptions ? 9 : 7 ?>" class="mdt-empty">محصولی با این مشخصات پیدا نشد.</td></tr>
+                        <?php endif; ?>
                         <?php foreach ($listinvoice as $list):
-                            $planName = (string) $list['name_product'];
-                            if (str_ends_with($planName, ' [' . $list['code_product'] . ']')) {
-                                $planName = rxPlanLabel($list) ?? $planName;
-                            }
                             $categoryItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['category'] ?? '')))));
                             $locationItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['Location'] ?? '')))));
-                            $agent_type = 'عادی'; $agent_badge = 'badge-gray';
-                            if ($list['agent'] == 'n')  { $agent_type = 'نماینده';      $agent_badge = 'badge-purple';  }
-                            if ($list['agent'] == 'n2') { $agent_type = 'نماینده ویژه';  $agent_badge = 'badge-warning'; }
+                            $groups = \Faoxima\Orders\Pricing\PlanPrices::audience($list['agent'] ?? null);
+                            $overrides = \Faoxima\Orders\Pricing\PlanPrices::overrides($list);
                         ?>
-                            <tr data-detail-row data-detail-title="<?php echo htmlspecialchars($planName, ENT_QUOTES, 'UTF-8'); ?>">
-                                <td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label></td>
-                                <td data-label="شناسه" data-summary="1"><?php echo $list['id']; ?></td>
-                                <td data-label="نام پلن" data-summary="1"><?php echo htmlspecialchars($planName, ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td data-label="قیمت" data-summary="1"><span class="badge badge-success"><?php echo number_format($list['price_product']); ?></span></td>
-                                <td data-label="حجم (GB)"><span class="badge badge-info"><?php echo ((int)$list['Volume_constraint'] === 0) ? 'نامحدود' : (int)$list['Volume_constraint']; ?></span></td>
-                                <td data-label="زمان (روز)"><span class="badge badge-warning"><?php echo (int)$list['Service_time']; ?></span></td>
+                            <tr data-detail-row data-detail-title="<?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?>">
+                                <?php if ($__hdr_can_manage_subscriptions): ?><td><label class="fx-check-row"><input type="checkbox" name="ids[]" aria-label="انتخاب پلن <?= htmlspecialchars((string) $list['name_product'], ENT_QUOTES, 'UTF-8') ?>" value="<?php echo $list['id']; ?>"></label></td><?php endif; ?>
+                                <td data-label="شناسه" data-summary="1"><bdi class="product-id">#<?php echo (int)$list['id']; ?></bdi></td>
+                                <td data-label="نام پلن" data-summary="1"><span class="product-name"><?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                <td data-label="قیمت و عرضه" data-summary="1" class="product-prices-cell">
+                                    <dl class="product-price-list">
+                                        <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::GROUPS as $role => $label):
+                                            if ($prodRole !== '' && $prodRole !== $role) continue; ?>
+                                            <div>
+                                                <dt><?= $label ?></dt>
+                                                <?php if (in_array($role, $groups, true)): ?>
+                                                    <?php $salePrice = (float) \Faoxima\Orders\Pricing\PlanPrices::forRole($list, $role); ?>
+                                                    <dd><?= $salePrice === 0.0 ? 'رایگان' : '<bdi>' . \Faoxima\Admin\Web\Support\Pagination::fx_persian_num(number_format($salePrice)) . '</bdi><small>تومان</small>' ?><small class="product-price-origin"><?= isset($overrides[$role]) && is_numeric($overrides[$role]) && $overrides[$role] >= 0 ? 'اختصاصی' : 'پایه' ?></small></dd>
+                                                <?php else: ?>
+                                                    <dd class="product-price-list__off">عرضه نمی‌شود</dd>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </dl>
+                                </td>
+                                <td data-label="حجم (GB)"><span class="product-spec"><?php echo ((float)$list['Volume_constraint'] === 0.0) ? 'نامحدود' : htmlspecialchars((string) (float) $list['Volume_constraint'], ENT_QUOTES) . ' گیگ'; ?></span></td>
+                                <td data-label="زمان (روز)"><span class="product-spec"><?= (int) $list['Service_time'] === 0 ? 'نامحدود' : (int) $list['Service_time'] . ' روز' ?></span></td>
                                 <td data-label="لوکیشن">
                                     <?php
                                         $locationBadgesHtml = array_map(function ($locItem) {
-                                            return '<span class="badge badge-cyan">' . htmlspecialchars($locItem === '/all' ? 'تمامی پنل‌ها' : $locItem, ENT_QUOTES, 'UTF-8') . '</span>';
+                                            return '<span class="badge product-location-chip">' . htmlspecialchars($locItem === '/all' ? 'تمامی پنل‌ها' : $locItem, ENT_QUOTES, 'UTF-8') . '</span>';
                                         }, $locationItems);
-                                        echo faoxima_render_compact_badges($locationBadgesHtml);
+                                        echo \Faoxima\Admin\Web\Support\CompactBadges::faoxima_render_compact_badges($locationBadgesHtml);
                                     ?>
                                 </td>
-                                <td data-label="گروه کاربری"><span class="badge <?php echo $agent_badge; ?>"><?php echo $agent_type; ?></span></td>
                                 <td data-label="دسته‌بندی">
                                     <?php
                                         $categoryBadgesHtml = array_map(function ($catItem) {
                                             return '<span class="badge badge-gray">' . htmlspecialchars($catItem, ENT_QUOTES, 'UTF-8') . '</span>';
                                         }, $categoryItems);
-                                        echo faoxima_render_compact_badges($categoryBadgesHtml);
+                                        echo \Faoxima\Admin\Web\Support\CompactBadges::faoxima_render_compact_badges($categoryBadgesHtml);
                                     ?>
                                 </td>
+                                <?php if ($__hdr_can_manage_subscriptions): ?>
                                 <td data-label="عملیات" class="cell-actions">
-                                    <div style="display:inline-flex; gap:6px;">
-                                        <a href="productedit.php?id=<?php echo $list['id']; ?>" class="btn btn-sm btn-soft-info" title="ویرایش">
-                                            <?php echo icon('pen', 'svg-icon'); ?>
+                                    <div class="product-actions">
+                                        <a href="productedit.php?id=<?php echo $list['id']; ?>" class="btn btn-sm btn-soft-info" title="ویرایش" aria-label="ویرایش محصول">
+                                            <?php echo \Faoxima\Admin\Web\Support\Icons::icon('pen', 'svg-icon'); ?>
                                         </a>
-                                        <button type="button" class="btn btn-sm btn-soft-purple" title="کلون"
+                                        <button type="button" class="btn btn-sm btn-soft-purple" title="ساخت کپی" aria-label="ساخت کپی محصول"
                                             onclick="faoximaOpenClone(<?php echo htmlspecialchars(json_encode([
                                                 'name'     => $list['name_product'],
                                                 'price'    => $list['price_product'],
+                                                'role_prices' => \Faoxima\Orders\Pricing\PlanPrices::overrides($list),
                                                 'volume'   => $list['Volume_constraint'],
                                                 'time'     => $list['Service_time'],
                                                 'location' => $list['Location'],
-                                                'agent'    => $list['agent'],
+                                                'groups'   => $groups,
                                                 'category' => $list['category'] ?? '',
                                                 'note'     => $list['note'] ?? '',
                                                 'ip_limit' => $list['ip_limit'] ?? '0',
@@ -329,23 +213,24 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
                                                 'sym_en'   => $list['symbolic_limit_enabled'] ?? '0',
                                                 'sym_us'   => $list['symbolic_limit_users'] ?? '0',
                                             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS), ENT_QUOTES, 'UTF-8'); ?>)">
-                                            <?php echo icon('copy', 'svg-icon'); ?>
+                                            <?php echo \Faoxima\Admin\Web\Support\Icons::icon('copy', 'svg-icon'); ?>
                                         </button>
-                                        <a href="product.php?removeid=<?php echo $list['id']; ?>" class="btn btn-sm btn-soft-danger" title="حذف"
-                                           onclick="return confirm('آیا از حذف این محصول مطمئن هستید؟')">
-                                            <?php echo icon('trash', 'svg-icon'); ?>
-                                        </a>
+                                        <button type="button" class="btn btn-sm btn-soft-danger" title="حذف"
+                                           onclick="faoximaDeleteProduct(<?php echo (int)$list['id']; ?>)">
+                                            <?php echo \Faoxima\Admin\Web\Support\Icons::icon('trash', 'svg-icon'); ?>
+                                        </button>
                                     </div>
                                 </td>
+                                <?php endif; ?>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
                     </table>
-                    <?php echo fx_pager_html($pg['page'], $pg['pages'], $pg['total'], count($listinvoice), 'product.php', ['q' => $prodQ !== '' ? $prodQ : null]); ?>
+                    <?php echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html($pg['page'], $pg['pages'], $pg['total'], count($listinvoice), 'product.php', ['q' => $prodQ !== '' ? $prodQ : null, 'role' => $prodRole !== '' ? $prodRole : null]); ?>
                     </div>
                     <div style="padding:12px 0;">
                         <button type="submit" class="btn btn-soft-danger btn-sm js-bulk-delete-btn" style="display:none;" onclick="return confirm('آیا از حذف محصولات انتخاب‌شده مطمئن هستید؟')">
-                            <?php echo icon('trash', 'svg-icon'); ?> حذف انتخاب‌شده‌ها
+                            <?php echo \Faoxima\Admin\Web\Support\Icons::icon('trash', 'svg-icon'); ?> حذف انتخاب‌شده‌ها
                         </button>
                     </div>
                 </form>
@@ -356,6 +241,7 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
 </section>
 
 
+<?php if ($__hdr_can_manage_subscriptions): ?>
 <div id="modal-add-product" class="modal-overlay">
     <div class="modal-box" style="max-width:560px;">
         <div class="modal-head">
@@ -363,11 +249,24 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
             <button class="modal-close" onclick="closeModal('modal-add-product')">&times;</button>
         </div>
         <form action="product.php" method="POST">
-            <?php echo fx_csrf_field(); ?>
+            <?php echo \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field(); ?>
             <div class="form-group">
                 <label class="form-label">نام پلن</label>
-                <input type="text" name="nameproduct" class="form-control" placeholder="خالی بگذارید تا خودکار ساخته شود">
+                <input type="text" name="nameproduct" class="form-control" placeholder="خالی بگذارید تا از حجم و مدت ساخته شود">
             </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">حجم (گیگابایت)</label>
+                    <input type="number" name="volume_product" class="form-control" min="0" step="any" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">مدت (روز)</label>
+                    <input type="number" name="time_product" class="form-control" min="0" required>
+                </div>
+            </div>
+
+            <?php $pricingProduct = []; $pricingPrefix = 'add'; require __DIR__ . '/lib/product_pricing.php'; ?>
 
             <div class="form-group">
                 <label class="form-label">پنل (موقعیت) <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
@@ -382,6 +281,8 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
                 <input type="hidden" name="namepanel_csv" id="add_product_panel_hidden" data-panel-hidden value="/all">
             </div>
 
+            <details class="product-advanced">
+                <summary>محدودیت‌های اتصال</summary>
             <div class="form-group">
                 <label class="form-label">محدودیت IP</label>
                 <input type="number" name="ip_limit_product" id="add_product_ip_limit" class="form-control" min="0" max="50" step="1" value="0">
@@ -402,32 +303,7 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
                 <input type="number" name="symbolic_limit_users" id="add_product_symbolic_limit_users" class="form-control" min="1" max="50" step="1" value="0" disabled>
                 <small style="color:var(--text-muted)">این گزینه کاملاً نمایشی و مستقل از محدودیت واقعی IP (fail2ban) است و برای هر نوع پنل قابل استفاده است. در صورت فعال بودن، فقط تعداد کاربر تعیین‌شده به کاربر نمایش داده می‌شود و هیچ اطلاعات IP/دستگاه متصل نشان داده نمی‌شود.</small>
             </div>
-
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">قیمت (T)</label>
-                    <input type="text" name="price_product" class="form-control" data-money required>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">حجم (GB)</label>
-                    <input type="number" name="volume_product" class="form-control" required>
-                </div>
-            </div>
-
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">زمان (روز)</label>
-                    <input type="number" name="time_product" class="form-control" required>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">نوع کاربر</label>
-                    <select name="agent_product" class="form-control" required>
-                        <option value="f">کاربر عادی</option>
-                        <option value="n">نماینده</option>
-                        <option value="n2">نماینده پیشرفته</option>
-                    </select>
-                </div>
-            </div>
+            </details>
 
             <div class="form-group">
                 <label class="form-label">دسته‌بندی <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
@@ -451,9 +327,9 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
 </div>
 
 
-<?php echo fx_order_modal_html('product', 'modal-move-product'); ?>
-<?php echo fx_order_modal_html('panel', 'modal-move-panel'); ?>
-<?php echo fx_bp_modal_html('modal-bulk-price'); ?>
+<?php echo \Faoxima\Admin\Web\Support\Ordering::fx_order_modal_html('product', 'modal-move-product'); ?>
+<?php echo \Faoxima\Admin\Web\Support\Ordering::fx_order_modal_html('panel', 'modal-move-panel'); ?>
+<?php echo \Faoxima\Admin\Web\Support\BulkPrice::fx_bp_modal_html('modal-bulk-price'); ?>
 
 
 <div id="modal-clone-product" class="modal-overlay">
@@ -463,11 +339,24 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
             <button class="modal-close" onclick="closeModal('modal-clone-product')">&times;</button>
         </div>
         <form action="product.php" method="POST">
-            <?php echo fx_csrf_field(); ?>
+            <?php echo \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field(); ?>
             <div class="form-group">
                 <label class="form-label">نام پلن</label>
-                <input type="text" name="nameproduct" id="clone_name" class="form-control" placeholder="خالی بگذارید تا خودکار ساخته شود">
+                <input type="text" name="nameproduct" id="clone_name" class="form-control" placeholder="نام پلن را وارد کنید" required>
             </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">حجم (گیگابایت)</label>
+                    <input type="number" name="volume_product" id="clone_volume" class="form-control" min="0" step="any" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">مدت (روز)</label>
+                    <input type="number" name="time_product" id="clone_time" class="form-control" min="0" required>
+                </div>
+            </div>
+
+            <?php $pricingProduct = []; $pricingPrefix = 'clone'; require __DIR__ . '/lib/product_pricing.php'; ?>
 
             <div class="form-group">
                 <label class="form-label">پنل (موقعیت) <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
@@ -482,6 +371,8 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
                 <input type="hidden" name="namepanel_csv" id="clone_product_panel_hidden" data-panel-hidden value="/all">
             </div>
 
+            <details class="product-advanced">
+                <summary>محدودیت‌های اتصال</summary>
             <div class="form-group">
                 <label class="form-label">محدودیت IP</label>
                 <input type="number" name="ip_limit_product" id="clone_product_ip_limit" class="form-control" min="0" max="50" step="1" value="0">
@@ -501,32 +392,7 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
                 </label>
                 <input type="number" name="symbolic_limit_users" id="clone_product_symbolic_limit_users" class="form-control" min="1" max="50" step="1" value="0" disabled>
             </div>
-
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">قیمت (T)</label>
-                    <input type="text" name="price_product" id="clone_price" class="form-control" data-money required>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">حجم (GB)</label>
-                    <input type="number" name="volume_product" id="clone_volume" class="form-control" required>
-                </div>
-            </div>
-
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">زمان (روز)</label>
-                    <input type="number" name="time_product" id="clone_time" class="form-control" required>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">نوع کاربر</label>
-                    <select name="agent_product" id="clone_agent" class="form-control" required>
-                        <option value="f">کاربر عادی</option>
-                        <option value="n">نماینده</option>
-                        <option value="n2">نماینده پیشرفته</option>
-                    </select>
-                </div>
-            </div>
+            </details>
 
             <div class="form-group">
                 <label class="form-label">دسته‌بندی <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
@@ -548,10 +414,25 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
         </form>
     </div>
 </div>
+<form id="product-delete-form" method="POST" action="product.php" style="display:none;">
+    <?php echo \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field(); ?>
+    <input type="hidden" name="_action" value="product_delete">
+    <input type="hidden" name="id" value="">
+</form>
+<script>
+function faoximaDeleteProduct(id) {
+    if (!confirm('آیا از حذف این محصول مطمئن هستید؟')) return false;
+    var form = document.getElementById('product-delete-form');
+    if (!form) return false;
+    form.querySelector('input[name="id"]').value = String(id);
+    form.submit();
+    return false;
+}
+</script>
 <script src="js/bulk-select.js?v=fx2"></script>
 <script src="js/compact-badges.js?v=fx1"></script>
 <script src="js/order_modal.js?v=ord1"></script>
-<script src="js/bulk_price.js?v=bp4"></script>
+<script src="js/bulk_price.js?v=results-bp4"></script>
 <script>
   var faoximaPanelTypeMap = <?php echo json_encode($panelTypeMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
   function faoximaToggleAll(master, formId) {
@@ -625,8 +506,13 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
   faoximaBindChipPicker('[data-panel-picker]', '.chip[data-panel-chip]', faoximaPanelPickerSync);
 
   function faoximaOpenClone(p) {
-    document.getElementById('clone_name').value = '';
-    document.getElementById('clone_price').value = window.FaoximaMoneyInput ? window.FaoximaMoneyInput.format(p.price) : p.price;
+    document.getElementById('clone_name').value = p.name;
+    document.getElementById('clone_price_f').value = window.FaoximaMoneyInput ? window.FaoximaMoneyInput.format(p.price) : p.price;
+    for (var role of ['n', 'n2']) {
+      var roleInput = document.getElementById('clone_price_' + role);
+      var rolePrice = p.role_prices?.[role];
+      roleInput.value = rolePrice == null ? '' : (window.FaoximaMoneyInput ? window.FaoximaMoneyInput.format(rolePrice) : rolePrice);
+    }
     document.getElementById('clone_volume').value = p.volume;
     document.getElementById('clone_time').value = p.time;
     document.getElementById('clone_note').value = p.note;
@@ -643,12 +529,10 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
       var locValues = String(p.location || '').split(',').map(function (v) { return v.trim(); }).filter(function (v) { return v !== ''; });
       faoximaPanelPickerSetSelected(locPicker, locValues);
     }
-    var agentSel = document.getElementById('clone_agent');
-    if (agentSel) {
-      for (var j = 0; j < agentSel.options.length; j++) {
-        if (agentSel.options[j].value === p.agent) { agentSel.selectedIndex = j; break; }
-      }
-    }
+    document.querySelectorAll('#clone_pricing input[type="checkbox"]').forEach(input => {
+      input.checked = p.groups.includes(input.value);
+    });
+    document.getElementById('clone_price_f').dispatchEvent(new Event('input', { bubbles: true }));
     var catPicker = document.getElementById('clone_product_category_picker');
     var catInput = document.getElementById('clone_category_custom');
     if (catPicker) {
@@ -713,5 +597,6 @@ if (isset($_GET['removeid']) && $_GET['removeid'] !== '') {
     }
   }
 </script>
+<?php endif; ?>
 </body>
 </html>

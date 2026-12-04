@@ -251,6 +251,39 @@ if (!function_exists('rxSafeAddIndex')) {
     }
 }
 
+if (!function_exists('rxSafeAddCompositeIndex')) {
+    function rxSafeAddCompositeIndex($connection, $tableName, $indexName, array $columnNames, array $columnPrefixes = [])
+    {
+        $tableName = preg_replace('/[^A-Za-z0-9_]/', '', (string) $tableName);
+        $indexName = preg_replace('/[^A-Za-z0-9_]/', '', (string) $indexName);
+        $columnNames = array_map(function ($columnName) {
+            return preg_replace('/[^A-Za-z0-9_]/', '', (string) $columnName);
+        }, $columnNames);
+        if ($tableName === '' || $indexName === '' || empty($columnNames)) {
+            return;
+        }
+        foreach ($columnNames as $columnName) {
+            if ($columnName === '' || !rxTableColumnExists($connection, $tableName, $columnName)) {
+                return;
+            }
+        }
+        try {
+            $safeIndex = method_exists($connection, 'real_escape_string') ? $connection->real_escape_string($indexName) : $indexName;
+            $existing = $connection->query("SHOW INDEX FROM `{$tableName}` WHERE Key_name = '{$safeIndex}'");
+            if ($existing && isset($existing->num_rows) && $existing->num_rows > 0) {
+                return;
+            }
+            $colSpec = implode(', ', array_map(function ($columnName) use ($columnPrefixes) {
+                $prefix = isset($columnPrefixes[$columnName]) ? (int) $columnPrefixes[$columnName] : 0;
+                return $prefix > 0 ? "`{$columnName}`({$prefix})" : "`{$columnName}`";
+            }, $columnNames));
+            $connection->query("ALTER TABLE `{$tableName}` ADD INDEX `{$indexName}` ({$colSpec})");
+        } catch (Throwable $e) {
+            error_log("[table.php] rxSafeAddCompositeIndex {$tableName}.{$indexName}: " . $e->getMessage());
+        }
+    }
+}
+
 if (!function_exists('rxSafeAddUniqueIndex')) {
     function rxSafeAddUniqueIndex($connection, $tableName, $indexName, array $columnNames, array $columnPrefixes = [])
     {
@@ -334,7 +367,7 @@ if (!function_exists('ensureMarzbanGuardFieldsMigrated')) {
         ];
 
         foreach ($guardColumns as [$field, $default, $datatype]) {
-            addFieldToTable("marzban_panel", $field, $default, $datatype);
+            \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", $field, $default, $datatype);
         }
     }
 }
@@ -354,7 +387,7 @@ if (!function_exists('ensureRebeccaPanelFieldsMigrated')) {
         ];
 
         foreach ($rebeccaColumns as [$field, $default, $datatype]) {
-            addFieldToTable("marzban_panel", $field, $default, $datatype);
+            \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", $field, $default, $datatype);
         }
     }
 }
@@ -413,37 +446,37 @@ try {
         $stmt->execute();
     }
     {
-        addFieldToTable($tableName, 'token', null, "VARCHAR(100)");
-        addFieldToTable($tableName, 'status_cron', "1", "VARCHAR(20)");
-        addFieldToTable($tableName, 'expire', NULL, "VARCHAR(100)");
-        addFieldToTable($tableName, 'limitchangeloc', '0', "VARCHAR(50)");
-        addFieldToTable($tableName, 'bottype', '0', "TEXT");
-        addFieldToTable($tableName, 'score', '0', "INT");
-        addFieldToTable($tableName, 'checkstatus', '0', "VARCHAR(50)");
-        addFieldToTable($tableName, 'joinchannel', '0', "VARCHAR(100)");
-        addFieldToTable($tableName, 'maxbuyagent', '0');
-        addFieldToTable($tableName, 'agent', 'f');
-        addFieldToTable($tableName, 'verify', '1');
-        addFieldToTable($tableName, 'register', 'none');
-        addFieldToTable($tableName, 'auth_exempt', '0', "varchar(20)");
-        addFieldToTable($tableName, 'namecustom', 'none');
-        addFieldToTable($tableName, 'number_username', '100');
-        addFieldToTable($tableName, 'cardpayment', '1');
-        addFieldToTable($tableName, 'card_verify_bypass', '0', 'TINYINT(1)');
-        addFieldToTable($tableName, 'affiliatescount', '0');
-        addFieldToTable($tableName, 'affiliates', '0');
-        addFieldToTable($tableName, 'message_count', '0');
-        addFieldToTable($tableName, 'last_message_time', '0');
-        addFieldToTable($tableName, 'Processing_value_four', '');
-        addFieldToTable($tableName, 'username', 'none');
-        addFieldToTable($tableName, 'Processing_value', 'none');
-        addFieldToTable($tableName, 'number', 'none');
-        addFieldToTable($tableName, 'pagenumber', '');
-        addFieldToTable($tableName, 'codeInvitation', null);
-        addFieldToTable($tableName, 'pricediscount', "0");
-        addFieldToTable($tableName, 'hide_mini_app_instruction', '0', "VARCHAR(20)");
-        addFieldToTable($tableName, 'Processing_value_price', null, "VARCHAR(100)");
-        addFieldToTable($tableName, 'last_seen_notification_id', null, "INT");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'token', null, "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'status_cron', "1", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'expire', NULL, "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'limitchangeloc', '0', "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'bottype', '0', "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'score', '0', "INT");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'checkstatus', '0', "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'joinchannel', '0', "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'maxbuyagent', '0');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'agent', 'f');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'verify', '1');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'register', 'none');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'auth_exempt', '0', "varchar(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'namecustom', 'none');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'number_username', '100');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'cardpayment', '1');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'card_verify_bypass', '0', 'TINYINT(1)');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'affiliatescount', '0');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'affiliates', '0');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'message_count', '0');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'last_message_time', '0');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'Processing_value_four', '');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'username', 'none');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'Processing_value', 'none');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'number', 'none');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'pagenumber', '');
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'codeInvitation', null);
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'pricediscount', "0");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'hide_mini_app_instruction', '0', "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'Processing_value_price', null, "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'last_seen_notification_id', null, "INT");
         rxSafeModifyColumn($connect, $tableName, 'limit_usertest', 'INT NOT NULL DEFAULT 1', 'int', false, '1');
         rxSafeModifyColumn($connect, $tableName, 'roll_Status', 'BOOL NOT NULL DEFAULT 0', 'tinyint(1)', false, '0');
         rxSafeModifyColumn($connect, $tableName, 'username', "VARCHAR(500) NOT NULL DEFAULT ''", 'varchar(500)', false, '', 'utf8mb4_unicode_ci');
@@ -468,14 +501,14 @@ try {
         rxSafeModifyColumn($connect, $tableName, 'cardpayment', "VARCHAR(100) NOT NULL DEFAULT '1'", 'varchar(100)', false, '1', 'utf8mb4_unicode_ci');
 
 
-        addFieldToTable($tableName, 'antispam_window_start', '0', "VARCHAR(20)");
-        addFieldToTable($tableName, 'antispam_window_count', '0', "VARCHAR(20)");
-        addFieldToTable($tableName, 'antispam_muted_until', '0', "VARCHAR(20)");
-        addFieldToTable($tableName, 'step_stack', '[]', "TEXT");
-        addFieldToTable($tableName, 'nav_state', 'home', "VARCHAR(64)");
-        addFieldToTable($tableName, 'reply_kb_cleared', '0', "VARCHAR(1)");
-        addFieldToTable($tableName, 'reply_kb_cleanup_msg_id', '0', "VARCHAR(20)");
-        addFieldToTable($tableName, 'source', null, "VARCHAR(64) NULL");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'antispam_window_start', '0', "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'antispam_window_count', '0', "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'antispam_muted_until', '0', "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'step_stack', '[]', "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'nav_state', 'home', "VARCHAR(64)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'reply_kb_cleared', '0', "VARCHAR(1)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'reply_kb_cleanup_msg_id', '0', "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable($tableName, 'source', null, "VARCHAR(64) NULL");
     }
 } catch (PDOException $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -502,9 +535,9 @@ try {
         ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci");
         $stmt->execute();
     } else {
-        addFieldToTable("help", "category", null, "TEXT");
-        addFieldToTable("help", "app_title", null, "VARCHAR(255)");
-        addFieldToTable("help", "app_link", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("help", "category", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("help", "app_title", null, "VARCHAR(255)");
+        \Faoxima\Core\Database\Db::addFieldToTable("help", "app_link", null, "TEXT");
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -637,27 +670,27 @@ try {
         $stmt = $pdo->prepare("INSERT INTO setting (Bot_Status,roll_Status,get_number,limit_usertest_all,iran_number,NotUser,affiliatesstatus,affiliatespercentage,removedayc,showcard,statuscategory,numbercount,statusnewuser,statusagentrequest,volumewarn,inlinebtnmain,verifystart,statussupportpv,statusnamecustom,statuscategorygenral,agentreqprice,cronvolumere,bulkbuy,on_hold_day,verifybucodeuser,scorestatus,Lottery_prize,wheelـluck,wheelـluck_price,iplogin,daywarn,categoryhelp,linkappstatus,languageen,languageru,wheelagent,Lotteryagent,statusfirstwheel,statuslimitchangeloc,limitnumber,Debtsettlement,Dice,keyboardmain,statusnoteforf,statuscopycart,timeauto_not_verify,status_keyboard_config,cron_status) VALUES ('botstatuson','rolleon','offAuthenticationphone','1','offAuthenticationiran','offnotuser','offaffiliates','0','0','1','offcategory','0','onnewuser','onrequestagent','2','offinline','offverify','offpvsupport','offnamecustom','offcategorys','0','5','onbulk','4','offverify','0','$DATAAWARD','0','0','0','2','0','0','0','0','1','1','0','0','$limitlist','1','0','$keyboardmain','1','0','4','1','$status_cron')");
         $stmt->execute();
     } else {
-        addFieldToTable("setting", "cron_status", $status_cron, "TEXT");
-        addFieldToTable("setting", "status_keyboard_config", "1", "varchar(20)");
-        addFieldToTable("setting", "statusnoteforf", "1", "varchar(20)");
-        addFieldToTable("setting", "timeauto_not_verify", "4", "varchar(20)");
-        addFieldToTable("setting", "statuscopycart", "0", "varchar(20)");
-        addFieldToTable("setting", "keyboardmain", $keyboardmain, "TEXT");
-        addFieldToTable("setting", "Dice", '0', "varchar(45)");
-        addFieldToTable("setting", "Debtsettlement", '1', "varchar(45)");
-        addFieldToTable("setting", "limitnumber", $limitlist, "varchar(200)");
-        addFieldToTable("setting", "statuslimitchangeloc", "0", "varchar(45)");
-        addFieldToTable("setting", "statusfirstwheel", "0", "varchar(45)");
-        addFieldToTable("setting", "Lotteryagent", "1", "varchar(45)");
-        addFieldToTable("setting", "wheelagent", "1", "varchar(45)");
-        addFieldToTable("setting", "languageru", "0", "varchar(45)");
-        addFieldToTable("setting", "languageen", "0", "varchar(45)");
-        addFieldToTable("setting", "linkappstatus", "0", "varchar(45)");
-        addFieldToTable("setting", "categoryhelp", "0", "varchar(45)");
-        addFieldToTable("setting", "daywarn", "2", "varchar(45)");
-        addFieldToTable("setting", "btn_status_extned", "0", "varchar(45)");
-        addFieldToTable("setting", "auth_scope", "all", "varchar(20)");
-        addFieldToTable("setting", "iplogin", "[]", "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "cron_status", $status_cron, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "status_keyboard_config", "1", "varchar(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statusnoteforf", "1", "varchar(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "timeauto_not_verify", "4", "varchar(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statuscopycart", "0", "varchar(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "keyboardmain", $keyboardmain, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "Dice", '0', "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "Debtsettlement", '1', "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "limitnumber", $limitlist, "varchar(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statuslimitchangeloc", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statusfirstwheel", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "Lotteryagent", "1", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "wheelagent", "1", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "languageru", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "languageen", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "linkappstatus", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "categoryhelp", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "daywarn", "2", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "btn_status_extned", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "auth_scope", "all", "varchar(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "iplogin", "[]", "TEXT");
         $stmt_ip = $pdo->prepare("SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'setting' AND COLUMN_NAME = 'iplogin'");
         $stmt_ip->execute();
         $ip_col_type = $stmt_ip->fetchColumn();
@@ -674,68 +707,67 @@ try {
             }
             echo "iplogin column migrated to TEXT ✅<br>";
         }
-        addFieldToTable("setting", "wheelـluck_price", "0", "varchar(45)");
-        addFieldToTable("setting", "wheelـluck", "0", "varchar(45)");
-        addFieldToTable("setting", "Lottery_prize", $DATAAWARD, "TEXT");
-        addFieldToTable("setting", "scorestatus", "0", "VARCHAR(100)");
-        addFieldToTable("setting", "verifybucodeuser", "offverify", "VARCHAR(100)");
-        addFieldToTable("setting", "on_hold_day", "4", "VARCHAR(100)");
-        addFieldToTable("setting", "bulkbuy", "onbulk", "VARCHAR(100)");
-        addFieldToTable("setting", "statuscategorygenral", "offcategorys", "VARCHAR(100)");
-        addFieldToTable("setting", "cronvolumere", "5", "VARCHAR(100)");
-        addFieldToTable("setting", "agentreqprice", "0", "VARCHAR(100)");
-        addFieldToTable("setting", "statusnamecustom", "offnamecustom", "VARCHAR(100)");
-        addFieldToTable("setting", "id_support", "0", "VARCHAR(100)");
-        addFieldToTable("setting", "statussupportpv", "offpvsupport", "VARCHAR(100)");
-        addFieldToTable("setting", "affiliatespercentage", "0", "VARCHAR(600)");
-        addFieldToTable("setting", "inlinebtnmain", "offinline", "VARCHAR(200)");
-        addFieldToTable("setting", "auto_remove_reply_keyboard", "on", "VARCHAR(20)");
-        addFieldToTable("setting", "user_rich_buttons_enabled", "off", "VARCHAR(20)");
-        addFieldToTable("setting", "user_rich_sections", null, "TEXT");
-        addFieldToTable("user", "ui_section", null, "VARCHAR(24)");
-        addFieldToTable("setting", "volumewarn", "2", "VARCHAR(200)");
-        addFieldToTable("setting", "statusagentrequest", "onrequestagent", "VARCHAR(600)");
-        addFieldToTable("setting", "statusnewuser", "onnewuser", "VARCHAR(600)");
-        addFieldToTable("setting", "numbercount", "0", "VARCHAR(600)");
-        addFieldToTable("setting", "statuscategory", "offcategory", "VARCHAR(600)");
-        addFieldToTable("setting", "showcard", "1", "VARCHAR(200)");
-        addFieldToTable("setting", "removedayc", "1", "VARCHAR(200)");
-        addFieldToTable("setting", "affiliatesstatus", "offaffiliates", "VARCHAR(600)");
-        addFieldToTable("setting", "NotUser", "offnotuser", "VARCHAR(200)");
-        addFieldToTable("setting", "iran_number", "offAuthenticationiran", "VARCHAR(200)");
-        addFieldToTable("setting", "get_number", "onAuthenticationphone", "VARCHAR(200)");
-        addFieldToTable("setting", "limit_usertest_all", "1", "VARCHAR(200)");
-        addFieldToTable("setting", "Channel_Report", "0", "VARCHAR(200)");
-        addFieldToTable("setting", "Bot_Status", "botstatuson", "VARCHAR(200)");
-        addFieldToTable("setting", "roll_Status", "rolleon", "VARCHAR(200)");
-        addFieldToTable("setting", "verifystart", "offverify", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "wheelـluck_price", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "wheelـluck", "0", "varchar(45)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "Lottery_prize", $DATAAWARD, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "scorestatus", "0", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "verifybucodeuser", "offverify", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "on_hold_day", "4", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "bulkbuy", "onbulk", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statuscategorygenral", "offcategorys", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "cronvolumere", "5", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "agentreqprice", "0", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statusnamecustom", "offnamecustom", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "id_support", "0", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statussupportpv", "offpvsupport", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "affiliatespercentage", "0", "VARCHAR(600)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "inlinebtnmain", "offinline", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "auto_remove_reply_keyboard", "on", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "user_rich_buttons_enabled", "off", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "user_rich_sections", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "volumewarn", "2", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statusagentrequest", "onrequestagent", "VARCHAR(600)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statusnewuser", "onnewuser", "VARCHAR(600)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "numbercount", "0", "VARCHAR(600)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "statuscategory", "offcategory", "VARCHAR(600)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "showcard", "1", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "removedayc", "1", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "affiliatesstatus", "offaffiliates", "VARCHAR(600)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "NotUser", "offnotuser", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "iran_number", "offAuthenticationiran", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "get_number", "onAuthenticationphone", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "limit_usertest_all", "1", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "Channel_Report", "0", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "Bot_Status", "botstatuson", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "roll_Status", "rolleon", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "verifystart", "offverify", "VARCHAR(200)");
 
-        addFieldToTable("setting", "premium_emoji_status", "0", "VARCHAR(20)");
-        addFieldToTable("setting", "keyboard_styles_all", "{}", "TEXT");
-        addFieldToTable("setting", "account_keyboard_layout", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "premium_emoji_status", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "keyboard_styles_all", "{}", "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "account_keyboard_layout", null, "TEXT");
 
 
-        addFieldToTable("setting", "antispam_status", "0", "VARCHAR(20)");
-        addFieldToTable("setting", "antispam_msg_count", "5", "VARCHAR(20)");
-        addFieldToTable("setting", "antispam_seconds", "3", "VARCHAR(20)");
-        addFieldToTable("setting", "antispam_mute_seconds", "5", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "antispam_status", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "antispam_msg_count", "5", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "antispam_seconds", "3", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "antispam_mute_seconds", "5", "VARCHAR(20)");
 
-        addFieldToTable("setting", "proxy_telegram_status", "0", "VARCHAR(20)");
-        addFieldToTable("setting", "proxy_telegram_url", "", "VARCHAR(500)");
-        addFieldToTable("setting", "proxy_panel_status", "0", "VARCHAR(20)");
-        addFieldToTable("setting", "proxy_panel_url", "", "VARCHAR(500)");
-        addFieldToTable("setting", "card_verify_status", "offcardverify", "VARCHAR(20)");
-        addFieldToTable("setting", "card_verify_scope", "all", "VARCHAR(20)");
-        addFieldToTable("setting", "card_verify_min_amount", "0", "VARCHAR(20)");
-        addFieldToTable("setting", "receipt_topic_reporting", "1", "VARCHAR(20)");
-        addFieldToTable("setting", "subscription_link_button", "1", "VARCHAR(20)");
-        addFieldToTable("setting", "PublicLog_Channel", "", "VARCHAR(600)");
-        addFieldToTable("setting", "PublicLog_Status", "0", "VARCHAR(20)");
-        addFieldToTable("setting", "PublicLog_NewSub", "1", "VARCHAR(20)");
-        addFieldToTable("setting", "PublicLog_Renewal", "1", "VARCHAR(20)");
-        addFieldToTable("setting", "PublicLog_VolumeTopup", "1", "VARCHAR(20)");
-        addFieldToTable("setting", "PublicLog_TimeExtra", "1", "VARCHAR(20)");
-        addFieldToTable("setting", "PublicLog_WalletDeposit", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "proxy_telegram_status", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "proxy_telegram_url", "", "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "proxy_panel_status", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "proxy_panel_url", "", "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "card_verify_status", "offcardverify", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "card_verify_scope", "all", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "card_verify_min_amount", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "receipt_topic_reporting", "1", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "subscription_link_button", "1", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "PublicLog_Channel", "", "VARCHAR(600)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "PublicLog_Status", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "PublicLog_NewSub", "1", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "PublicLog_Renewal", "1", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "PublicLog_VolumeTopup", "1", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "PublicLog_TimeExtra", "1", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("setting", "PublicLog_WalletDeposit", "0", "VARCHAR(20)");
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -759,7 +791,7 @@ try {
         last_ticket_seen INT(11) NULL DEFAULT 0,
         ad_modal_hidden_until INT(11) NULL DEFAULT 0)");
         $stmt->execute();
-        $randomString = bin2hex(random_bytes(5));
+        $randomString = bin2hex(random_bytes(16));
 
 
         $stmt = $pdo->prepare("INSERT INTO admin (id_admin, rule, username, password, password_hash) VALUES (:id, :rule, :username, :password, :password_hash)");
@@ -767,17 +799,17 @@ try {
             ':id'            => (string) $adminnumber,
             ':rule'          => 'administrator',
             ':username'      => 'admin',
-            ':password'      => $randomString,
+            ':password'      => '',
             ':password_hash' => password_hash($randomString, PASSWORD_DEFAULT),
         ]);
     } else {
-        addFieldToTable("admin", "rule", "administrator", "VARCHAR(200)");
-        addFieldToTable("admin", "username", null, "VARCHAR(200)");
-        addFieldToTable("admin", "password", null, "VARCHAR(200)");
-        addFieldToTable("admin", "password_hash", null, "VARCHAR(255)");
-        addFieldToTable("admin", "iplogin", null, "VARCHAR(1000)");
-        addFieldToTable("admin", "last_ticket_seen", "0", "INT(11)");
-        addFieldToTable("admin", "ad_modal_hidden_until", "0", "INT(11)");
+        \Faoxima\Core\Database\Db::addFieldToTable("admin", "rule", "administrator", "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("admin", "username", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("admin", "password", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("admin", "password_hash", null, "VARCHAR(255)");
+        \Faoxima\Core\Database\Db::addFieldToTable("admin", "iplogin", null, "VARCHAR(1000)");
+        \Faoxima\Core\Database\Db::addFieldToTable("admin", "last_ticket_seen", "0", "INT(11)");
+        \Faoxima\Core\Database\Db::addFieldToTable("admin", "ad_modal_hidden_until", "0", "INT(11)");
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -809,9 +841,9 @@ try {
                 }
             }
         }
-        addFieldToTable("channels", "remark", null, "VARCHAR(200)");
-        addFieldToTable("channels", "linkjoin", null, "VARCHAR(200)");
-        addFieldToTable("channels", "link", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("channels", "remark", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("channels", "linkjoin", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("channels", "link", null, "VARCHAR(200)");
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -841,6 +873,7 @@ try {
         agent varchar(200) NULL,
         sublink varchar(500) NULL,
         config varchar(500) NULL,
+        auto_file varchar(20) NULL DEFAULT 'offautofile',
         MethodUsername varchar(700) NULL,
         TestAccount varchar(100) NULL,
         limit_panel varchar(100) NULL,
@@ -860,6 +893,7 @@ try {
         priceextravolume TEXT NULL,
         pricecustomvolume TEXT NULL,
         pricecustomtime TEXT NULL,
+        custom_duration_pricing TEXT NULL,
         priceextratime TEXT NULL,
         mainvolume TEXT NULL,
         maxvolume TEXT NULL,
@@ -919,77 +953,78 @@ try {
             'n2' => "365"
         ));
         $panelPositionColumnExisted = rxTableColumnExists($connect, "marzban_panel", "position");
-        addFieldToTable("marzban_panel", "position", null, "INT(11) NOT NULL DEFAULT 0");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "position", null, "INT(11) NOT NULL DEFAULT 0");
         if (!$panelPositionColumnExisted) {
             $connect->query("SET @fx_pos := 0");
             $connect->query("UPDATE marzban_panel SET position = (@fx_pos := @fx_pos + 1) ORDER BY id ASC");
         }
-        addFieldToTable("marzban_panel", "on_hold_test", "1", "VARCHAR(60)");
-        addFieldToTable("marzban_panel", "version_panel", "0", "VARCHAR(60)");
-        addFieldToTable("marzban_panel", "proxies", null, "TEXT");
-        addFieldToTable("marzban_panel", "inbounds", null, "TEXT");
-        addFieldToTable("marzban_panel", "api_key", null, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "on_hold_test", "1", "VARCHAR(60)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "version_panel", "0", "VARCHAR(60)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "proxies", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "inbounds", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "api_key", null, "VARCHAR(500)");
         $pasarguardAuthModeColumnExisted = rxTableColumnExists($connect, "marzban_panel", "pasarguard_auth_mode");
-        addFieldToTable("marzban_panel", "pasarguard_auth_mode", "api_key", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "pasarguard_auth_mode", "api_key", "VARCHAR(20)");
         if (!$pasarguardAuthModeColumnExisted) {
             $connect->query("UPDATE marzban_panel SET pasarguard_auth_mode = 'api_key' WHERE type = 'pasarguard'");
         }
-        addFieldToTable("marzban_panel", "xui_api_token", null, "VARCHAR(1000)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "xui_api_token", null, "VARCHAR(1000)");
         $xuiApiModeColumnExisted = rxTableColumnExists($connect, "marzban_panel", "xui_api_mode");
-        addFieldToTable("marzban_panel", "xui_api_mode", "legacy", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "xui_api_mode", "legacy", "VARCHAR(20)");
         if (!$xuiApiModeColumnExisted) {
             $connect->query("UPDATE marzban_panel SET xui_api_mode = 'token' WHERE type = 'x-ui_single' AND xui_api_token IS NOT NULL AND xui_api_token <> '' AND xui_api_mode = 'legacy'");
         }
-        addFieldToTable("marzban_panel", "xui_monitor_state", null, "TEXT");
-        addFieldToTable("marzban_panel", "ip_limit_guard", "offipguard", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "xui_monitor_state", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "ip_limit_guard", "offipguard", "VARCHAR(20)");
         rxSafeModifyColumn($connect, "marzban_panel", "ip_limit_guard", "VARCHAR(20) NULL DEFAULT 'offipguard'", "varchar(20)", true, "offipguard", "utf8mb4_unicode_ci");
-        addFieldToTable("marzban_panel", "customvolume", $VALUE, "TEXT");
-        addFieldToTable("marzban_panel", "subvip", "offsubvip", "VARCHAR(60)");
-        addFieldToTable("marzban_panel", "changeloc", "offchangeloc", "VARCHAR(60)");
-        addFieldToTable("marzban_panel", "hide_user", null, "TEXT");
-        addFieldToTable("marzban_panel", "guard_service_ids", null, "TEXT");
-        addFieldToTable("marzban_panel", "guard_note", null, "TEXT");
-        addFieldToTable("marzban_panel", "guard_auto_delete_days", 0, "INT(11)");
-        addFieldToTable("marzban_panel", "guard_auto_renewals", null, "TEXT");
-        addFieldToTable("marzban_panel", "guard_version", 'v1', "VARCHAR(10)");
-        addFieldToTable("marzban_panel", "status_extend", "on_extend", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "code_panel", null, "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "priceextravolume", $valueprice, "VARCHAR(500)");
-        addFieldToTable("marzban_panel", "pricecustomvolume", $valueprice, "VARCHAR(500)");
-        addFieldToTable("marzban_panel", "pricecustomtime", $valueprice, "VARCHAR(500)");
-        addFieldToTable("marzban_panel", "priceextratime", $valueprice, "VARCHAR(500)");
-        addFieldToTable("marzban_panel", "priceChangeloc", "0", "VARCHAR(100)");
-        addFieldToTable("marzban_panel", "mainvolume", $valuemain, "VARCHAR(500)");
-        addFieldToTable("marzban_panel", "maxvolume", $valuemax, "VARCHAR(500)");
-        addFieldToTable("marzban_panel", "maintime", $valuemain, "VARCHAR(500)");
-        addFieldToTable("marzban_panel", "maxtime", $valuemax_time, "VARCHAR(500)");
-        addFieldToTable("marzban_panel", "MethodUsername", "آیدی عددی + حروف و عدد رندوم", "VARCHAR(100)");
-        addFieldToTable("marzban_panel", "datelogin", null, "TEXT");
-        addFieldToTable("marzban_panel", "val_usertest", "100", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "time_usertest", "1", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "secret_code", null, "VARCHAR(200)");
-        addFieldToTable("marzban_panel", "inboundstatus", "offinbounddisable", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "inbound_deactive", "0", "VARCHAR(100)");
-        addFieldToTable("marzban_panel", "agent", "all", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "inboundid", "1", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "linksubx", null, "VARCHAR(200)");
-        addFieldToTable("marzban_panel", "conecton", "offconecton", "VARCHAR(100)");
-        addFieldToTable("marzban_panel", "type", "marzban", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "Methodextend", "ریست حجم و زمان", "VARCHAR(100)");
-        addFieldToTable("marzban_panel", "namecustom", "vpn", "VARCHAR(100)");
-        addFieldToTable("marzban_panel", "limit_panel", "unlimted", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "TestAccount", "ONTestAccount", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "status", "active", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "sublink", "onsublink", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "config", "offconfig", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "national_net_status", "off_national_net", "VARCHAR(50)");
-        addFieldToTable("marzban_panel", "stock_source_panel", null, "VARCHAR(191)");
-        addFieldToTable("marzban_panel", "remna_api_token", null, "VARCHAR(2000)");
-        addFieldToTable("marzban_panel", "remna_squad", null, "VARCHAR(200)");
-        addFieldToTable("marzban_panel", "remna_revoke", "off", "VARCHAR(20)");
-        addFieldToTable("marzban_panel", "remna_server_picker", "off", "VARCHAR(20)");
-        addFieldToTable("marzban_panel", "remna_usage_btn", "on", "VARCHAR(20)");
-        addFieldToTable("marzban_panel", "rebecca_service_id", null, "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "customvolume", $VALUE, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "subvip", "offsubvip", "VARCHAR(60)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "changeloc", "offchangeloc", "VARCHAR(60)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "hide_user", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "guard_service_ids", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "guard_note", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "guard_auto_delete_days", 0, "INT(11)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "guard_auto_renewals", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "guard_version", 'v1', "VARCHAR(10)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "status_extend", "on_extend", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "code_panel", null, "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "priceextravolume", $valueprice, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "pricecustomvolume", $valueprice, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "pricecustomtime", $valueprice, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "priceextratime", $valueprice, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "priceChangeloc", "0", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "mainvolume", $valuemain, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "maxvolume", $valuemax, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "maintime", $valuemain, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "maxtime", $valuemax_time, "VARCHAR(500)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "MethodUsername", "آیدی عددی + حروف و عدد رندوم", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "datelogin", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "val_usertest", "100", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "time_usertest", "1", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "secret_code", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "inboundstatus", "offinbounddisable", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "inbound_deactive", "0", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "agent", "all", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "inboundid", "1", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "linksubx", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "conecton", "offconecton", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "type", "marzban", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "Methodextend", "ریست حجم و زمان", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "namecustom", "vpn", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "limit_panel", "unlimted", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "TestAccount", "ONTestAccount", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "status", "active", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "sublink", "onsublink", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "config", "offconfig", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "auto_file", "offautofile", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "national_net_status", "off_national_net", "VARCHAR(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "stock_source_panel", null, "VARCHAR(191)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "remna_api_token", null, "VARCHAR(2000)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "remna_squad", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "remna_revoke", "off", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "remna_server_picker", "off", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "remna_usage_btn", "on", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("marzban_panel", "rebecca_service_id", null, "VARCHAR(100)");
     }
     ensureMarzbanGuardFieldsMigrated();
     ensureRebeccaPanelFieldsMigrated();
@@ -1047,6 +1082,47 @@ try {
 }
 
 try {
+    $connect->query("CREATE TABLE IF NOT EXISTS jovadpanel_configs (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        code_panel VARCHAR(100) NOT NULL,
+        name_panel VARCHAR(191) NOT NULL,
+        username VARCHAR(191) NOT NULL,
+        id_invoice VARCHAR(191) NULL,
+        remote_id VARCHAR(191) NULL,
+        label VARCHAR(64) NOT NULL,
+        sub_url TEXT NULL,
+        proto VARCHAR(32) NULL,
+        status VARCHAR(32) NULL,
+        renewal_state MEDIUMTEXT NULL,
+        created_at INT UNSIGNED NOT NULL DEFAULT 0,
+        updated_at INT UNSIGNED NOT NULL DEFAULT 0,
+        UNIQUE KEY uq_jovad_service (code_panel, username),
+        KEY idx_jovad_remote (code_panel, remote_id),
+        KEY idx_jovad_label (code_panel, label)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    \Faoxima\Core\Database\Db::addFieldToTable("jovadpanel_configs", "renewal_state", null, "MEDIUMTEXT");
+    $connect->query("CREATE TABLE IF NOT EXISTS jovadpanel_orders (
+        id_invoice VARCHAR(191) NOT NULL PRIMARY KEY,
+        code_panel VARCHAR(100) NOT NULL,
+        username VARCHAR(191) NOT NULL,
+        kind VARCHAR(16) NOT NULL DEFAULT 'unlimited',
+        devices INT NOT NULL DEFAULT 0,
+        days INT NOT NULL DEFAULT 0,
+        channels VARCHAR(64) NULL,
+        channel_source VARCHAR(20) NULL,
+        created_at INT UNSIGNED NOT NULL DEFAULT 0,
+        updated_at INT UNSIGNED NOT NULL DEFAULT 0,
+        KEY idx_jovad_order_panel (code_panel, username)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    \Faoxima\Core\Database\Db::addFieldToTable("jovadpanel_orders", "channels", null, "VARCHAR(64)");
+    \Faoxima\Core\Database\Db::addFieldToTable("jovadpanel_orders", "channel_source", null, "VARCHAR(20)");
+    rxSafeAddColumn($connect, "marzban_panel", "jovad_devices", "VARCHAR(20) NULL");
+    rxSafeAddColumn($connect, "marzban_panel", "jovad_channels", "VARCHAR(64) NULL");
+} catch (Exception $e) {
+    error_log('[jovadpanel-migrate] ' . $e->getMessage());
+}
+
+try {
     $connect->query("CREATE TABLE IF NOT EXISTS fx_rate_cache (
         pair VARCHAR(20) NOT NULL PRIMARY KEY,
         rate DECIMAL(18,4) NOT NULL,
@@ -1074,6 +1150,7 @@ try {
     rxSafeAddColumn($connect, "fx_rate_cache", "last_event", "VARCHAR(500) NULL");
     rxSafeAddColumn($connect, "fx_rate_cache", "stale_notified_at", "INT UNSIGNED NOT NULL DEFAULT 0");
     rxSafeAddColumn($connect, "marzban_panel", "fx_pricing_config", "TEXT NULL");
+    rxSafeAddColumn($connect, "marzban_panel", "custom_duration_pricing", "TEXT NULL");
     rxSafeAddColumn($connect, "invoice", "pricing_snapshot", "TEXT NULL");
 } catch (Exception $e) {
     error_log('[fx-pricing-migrate] ' . $e->getMessage());
@@ -1102,14 +1179,14 @@ try {
             error_log("[table.php] table remnawave_users: " . mysqli_error($connect));
         }
     } else {
-        addFieldToTable("remnawave_users", "panel_uuid", null, "VARCHAR(200)");
-        addFieldToTable("remnawave_users", "short_uuid", null, "VARCHAR(200)");
-        addFieldToTable("remnawave_users", "subscription_url", null, "VARCHAR(2000)");
-        addFieldToTable("remnawave_users", "name_panel", null, "VARCHAR(2000)");
-        addFieldToTable("remnawave_users", "status", "active", "VARCHAR(100)");
-        addFieldToTable("remnawave_users", "created_at", null, "VARCHAR(20)");
-        addFieldToTable("remnawave_users", "remna_tier", "", "VARCHAR(40)");
-        addFieldToTable("remnawave_users", "panel_user_id", null, "VARCHAR(40)");
+        \Faoxima\Core\Database\Db::addFieldToTable("remnawave_users", "panel_uuid", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("remnawave_users", "short_uuid", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("remnawave_users", "subscription_url", null, "VARCHAR(2000)");
+        \Faoxima\Core\Database\Db::addFieldToTable("remnawave_users", "name_panel", null, "VARCHAR(2000)");
+        \Faoxima\Core\Database\Db::addFieldToTable("remnawave_users", "status", "active", "VARCHAR(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("remnawave_users", "created_at", null, "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("remnawave_users", "remna_tier", "", "VARCHAR(40)");
+        \Faoxima\Core\Database\Db::addFieldToTable("remnawave_users", "panel_user_id", null, "VARCHAR(40)");
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -1183,6 +1260,7 @@ try {
         code_product varchar(200)  NULL,
         name_product varchar(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
         price_product varchar(2000) NULL,
+        role_prices TEXT NULL,
         Volume_constraint varchar(2000) NULL,
         Location varchar(500) NULL,
         Service_time varchar(200) NULL,
@@ -1204,21 +1282,22 @@ try {
             error_log("[table.php] table product: " . mysqli_error($connect));
         }
     } else {
-        addFieldToTable("product", "one_buy_status", "0", "VARCHAR(20)");
-        addFieldToTable("product", "Location", null, "VARCHAR(200)");
-        addFieldToTable("product", "inbounds", null, "TEXT");
-        addFieldToTable("product", "proxies", null, "TEXT");
-        addFieldToTable("product", "category", null, "varchar(200)");
-        addFieldToTable("product", "note", '', "TEXT");
-        addFieldToTable("product", "hide_panel", '{}', "TEXT");
-        addFieldToTable("product", "data_limit_reset", "no_reset", "varchar(100)");
-        addFieldToTable("product", "agent", "f", "varchar(50)");
-        addFieldToTable("product", "code_product", null, "varchar(50)");
-        addFieldToTable("product", "position", "0", "INT(11)");
-        addFieldToTable("product", "ip_limit", "0", "VARCHAR(20)");
-        addFieldToTable("product", "hwid_limit", "0", "VARCHAR(20)");
-        addFieldToTable("product", "symbolic_limit_enabled", "0", "VARCHAR(20)");
-        addFieldToTable("product", "symbolic_limit_users", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "one_buy_status", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "role_prices", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "Location", null, "VARCHAR(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "inbounds", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "proxies", null, "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "category", null, "varchar(200)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "note", '', "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "hide_panel", '{}', "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "data_limit_reset", "no_reset", "varchar(100)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "agent", "f", "varchar(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "code_product", null, "varchar(50)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "position", "0", "INT(11)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "ip_limit", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "hwid_limit", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "symbolic_limit_enabled", "0", "VARCHAR(20)");
+        \Faoxima\Core\Database\Db::addFieldToTable("product", "symbolic_limit_users", "0", "VARCHAR(20)");
         $__prodLocCol = $connect->query("SHOW FULL COLUMNS FROM product LIKE 'Location'");
         $__prodLocRow = $__prodLocCol ? $__prodLocCol->fetch_assoc() : null;
         if ($__prodLocRow && strpos((string)($__prodLocRow['Type'] ?? ''), '500') === false) {
@@ -1364,20 +1443,22 @@ try {
         bottype varchar(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
         message_id INT NULL,
         id_invoice varchar(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
+        source varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
         card_photo_file_id varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
         card_last4 varchar(4) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
         report_chat_id varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
         report_message_id INT NULL,
         report_thread_id INT NULL,
         private_receipt_targets TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
-        direct_payment_done TINYINT(1) NULL)
+        direct_payment_done TINYINT(1) NULL,
+        KEY idx_paymentreport_source (source))
         ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         if (!$result) {
             error_log("[table.php] table Payment_report: " . mysqli_error($connect));
         }
     } else {
-        ensureTableUtf8mb4('Payment_report');
-        addFieldToTable("Payment_report", "message_id", null, "INT");
+        \Faoxima\Core\Database\Db::ensureTableUtf8mb4('Payment_report');
+        \Faoxima\Core\Database\Db::addFieldToTable("Payment_report", "message_id", null, "INT");
         $Check_filde = $connect->query("SHOW COLUMNS FROM Payment_report LIKE 'Payment_Method'");
         if (mysqli_num_rows($Check_filde) != 1) {
             $connect->query("ALTER TABLE Payment_report ADD Payment_Method VARCHAR(200)");
@@ -1402,9 +1483,9 @@ try {
         $Check_filde = $connect->query("SHOW COLUMNS FROM Payment_report LIKE 'source'");
         if (mysqli_num_rows($Check_filde) != 1) {
             $connect->query("ALTER TABLE Payment_report ADD source VARCHAR(20) NULL");
-            $connect->query("ALTER TABLE Payment_report ADD INDEX idx_paymentreport_source (source)");
             echo "The source field was added ✅";
         }
+        rxSafeAddIndex($connect, "Payment_report", "idx_paymentreport_source", "source");
         $Check_filde = $connect->query("SHOW COLUMNS FROM Payment_report LIKE 'card_photo_file_id'");
         if (mysqli_num_rows($Check_filde) != 1) {
             $connect->query("ALTER TABLE Payment_report ADD card_photo_file_id VARCHAR(500) NULL");
@@ -1519,14 +1600,14 @@ try {
 
 1- به اطلاعیه هایی که داخل کانال گذاشته می شود حتما توجه کنید.
 2- در صورتی که اطلاعیه ای در مورد قطعی در کانال گذاشته نشده به اکانت پشتیبانی پیام دهید
-3- اشتراک‌ها را از طریق پیامک ارسال نکنید برای ارسال پیامک می توانید از طریق ایمیل ارسال کنید.
+3- سرویس ها را از طریق پیامک ارسال نکنید برای ارسال پیامک می توانید از طریق ایمیل ارسال کنید.
     ";
     $text_dec_fq = "
  💡 سوالات متداول ⁉️
 
 1️⃣ فیلترشکن شما آیپی ثابته؟ میتونم برای صرافی های ارز دیجیتال استفاده کنم؟
 
-✅ به دلیل وضعیت نت و محدودیت های کشور اشتراک ما مناسب ترید نیست و فقط لوکیشن‌ ثابته.
+✅ به دلیل وضعیت نت و محدودیت های کشور سرویس ما مناسب ترید نیست و فقط لوکیشن‌ ثابته.
 
 2️⃣ اگه قبل از منقضی شدن اکانت، تمدیدش کنم روزهای باقی مانده می سوزد؟
 
@@ -1534,11 +1615,11 @@ try {
 
 3️⃣ اگه به یک اکانت بیشتر از حد مجاز متصل شیم چه اتفاقی میافته؟
 
-✅ در این صورت حجم اشتراک شما زود تمام خواهد شد.
+✅ در این صورت حجم سرویس شما زود تمام خواهد شد.
 
 4️⃣ فیلترشکن شما از چه نوعیه؟
 
-✅ فیلترشکن های ما v2ray است و پروتکل‌های مختلفی رو ساپورت میکنیم تا حتی تو دورانی که اینترنت اختلال داره بدون مشکل و افت سرعت بتونید از اشتراکتون استفاده کنید.
+✅ فیلترشکن های ما v2ray است و پروتکل‌های مختلفی رو ساپورت میکنیم تا حتی تو دورانی که اینترنت اختلال داره بدون مشکل و افت سرعت بتونید از سرویستون استفاده کنید.
 
 5️⃣ فیلترشکن از کدوم کشور است؟
 
@@ -1554,7 +1635,7 @@ try {
 
 8️⃣ فیلترشکن شما تضمینی هست که همیشه مواقع متصل بشه؟
 
-✅ به دلیل قابل پیش‌بینی نبودن وضعیت نت کشور، امکان دادن تضمین نیست فقط می‌تونیم تضمین کنیم که تمام تلاشمون رو برای ارائه اشتراک هر چه بهتر انجام بدیم.
+✅ به دلیل قابل پیش‌بینی نبودن وضعیت نت کشور، امکان دادن تضمین نیست فقط می‌تونیم تضمین کنیم که تمام تلاشمون رو برای ارائه سرویس هر چه بهتر انجام بدیم.
 
 9️⃣ امکان بازگشت وجه دارید؟
 
@@ -1566,10 +1647,11 @@ try {
 از طریق دکمه زیر وارد کانال شده و عضو شوید
 پس از عضویت دکمه بررسی عضویت را کلیک کنید";
     $text_invoice = "📇 پیش فاکتور شما:
-👤 نام کاربری:  {username}
-📆 مدت اعتبار: {Service_time}
+👤 نام اشتراک: {username}
+🔐 پلن انتخابی: {name_product}
+📆 مدت اعتبار: {Service_time} روز
 💶 قیمت:  {price} تومان
-👥 حجم اکانت: {Volume}
+👥 حجم اکانت: {Volume} گیگ
 🗒 یادداشت محصول : {note}
 💵 موجودی کیف پول شما : {userBalance}
 
@@ -1583,7 +1665,7 @@ try {
 📱 شماره تماس :{phone}
 ⌚️زمان ثبت نام : {register_date}
 💰 موجودی: {balance} تومان
-🛒 تعداد اشتراک‌های خریداری شده : {order_count} عدد
+🛒 تعداد سرویس های خریداری شده : {order_count} عدد
 📑 تعداد فاکتور های پرداخت شده :  : {payment_count} عدد
 🤝 تعداد زیر مجموعه های شما : {affiliate_count} نفر
 🔖 گروه کاربری : {group}
@@ -1600,20 +1682,20 @@ try {
 💢 حجم باقی مانده : {remaining} ({percent}%)
 
 📅 تاریخ اتمام : {expire_date} ({days_left})";
-    $text_service_detail_previous = "🗂 نام پلن : {product}
-📊وضعیت اشتراک : {status}
-🌍 موقعیت اشتراک :{location}
+    $text_service_detail_previous = "🗂 نام سرویس : {product}
+📊وضعیت سرویس : {status}
+🌍 موقعیت سرویس :{location}
 
 🔋 ترافیک : {traffic}
 📥 حجم مصرفی : {used}
 💢 حجم باقی مانده : {remaining} ({percent}%)
 
 📅 تاریخ اتمام : {expire_date} ({days_left})
-🆔 شناسهٔ اشتراک : <code>{username}</code>";
-    $text_service_detail_legacy = "📊وضعیت اشتراک : {status}
-👤 نام اشتراک : <code>{username}</code>
-🌍 موقعیت اشتراک :{location}
-🗂 نام پلن :{product}
+🆔 شناسه سرویس : <code>{username}</code>";
+    $text_service_detail_legacy = "📊وضعیت سرویس : {status}
+👤 نام سرویس : <code>{username}</code>
+🌍 موقعیت سرویس :{location}
+🗂 نام محصول :{product}
 
 🔋 ترافیک : {traffic}
 📥 حجم مصرفی : {used}
@@ -1624,7 +1706,7 @@ try {
 
 👤 نام اشتراک : {username}
 🌿 نام پلن:  {name_service}
-‏🇺🇳 لوکیشن: {location}
+‏🇺🇳 موقعیت اشتراک: {location}
 ⏳ مدت زمان: {day}  روز
 🗜 حجم اشتراک:  {volume} گیگابایت
 
@@ -1634,7 +1716,7 @@ try {
 
 👤 نام اشتراک : {username}
 🌿 نام پلن:  {name_service}
-‏🇺🇳 لوکیشن: {location}
+‏🇺🇳 موقعیت اشتراک: {location}
 ⏳ مدت زمان: {day}  روز
 🗜 حجم اشتراک:  {volume} گیگابایت
 
@@ -1643,7 +1725,7 @@ try {
 
 👤 نام اشتراک : {username}
 🌿 نام پلن:  {name_service}
-‏🇺🇳 لوکیشن: {location}
+‏🇺🇳 موقعیت اشتراک: {location}
 
  اطلاعات اشتراک :
 {connection_links}
@@ -1652,16 +1734,16 @@ try {
 
 👤 نام اشتراک : {username}
 🌿 نام پلن:  {name_service}
-‏🇺🇳 لوکیشن: {location}
+‏🇺🇳 موقعیت اشتراک: {location}
 ⏳ مدت زمان: {day}  ساعت
 🗜 حجم اشتراک:  {volume} مگابایت
 
 {connection_links}
 🧑‍🦯 شما میتوانید شیوه اتصال را  با فشردن دکمه زیر و انتخاب سیستم عامل خود را دریافت کنید";
     $textconfigtest = "با سلام خدمت شما کاربر گرامی
-اشتراک تست شما با نام کاربری {username} به پایان رسیده است
-امیدواریم تجربه‌ی خوبی از آسودگی و سرعت اشتراکتون داشته باشین. در صورتی که از اشتراک‌ تست خودتون راضی بودین، میتونید اشتراک اختصاصی خودتون رو تهیه کنید و از داشتن اینترنت آزاد با نهایت کیفیت لذت ببرید😉🔥
-🛍 برای تهیه اشتراک با کیفیت می توانید از دکمه زیر استفاده نمایید";
+سرویس تست شما با نام کاربری {username} به پایان رسیده است
+امیدواریم تجربه‌ی خوبی از آسودگی و سرعت سرویستون داشته باشین. در صورتی که از سرویس‌ تست خودتون راضی بودین، میتونید سرویس اختصاصی خودتون رو تهیه کنید و از داشتن اینترنت آزاد با نهایت کیفیت لذت ببرید😉🔥
+🛍 برای تهیه سرویس با کیفیت می توانید از دکمه زیر استفاده نمایید";
     $textcart = "برای افزایش موجودی، مبلغ <code>{price}</code>  تومان  را به شماره‌ی حساب زیر واریز کنید 👇🏻
 
         ====================
@@ -1718,6 +1800,8 @@ try {
         ['mowpayment', '💸 پرداخت با ارز دیجیتال'],
         ['zarinpal', '🟡 زرین پال'],
         ['tonpay', '💠 تون‌پی'],
+        ['rialit', '💚 ریالیت'],
+        ['tetraminator', '💎 تترامیناتور'],
         ['cubepay', '🟦 کیوب‌پی'],
         ['blupal', '💙 بلوپال'],
         ['variza', '💳 واریزا'],
@@ -1725,10 +1809,10 @@ try {
         ['atlaspay', '🌐 اطلس‌پی'],
         ['tetrapay', '🔷 تتراپی'],
         ['textafterpay', $textafterpay],
-        ['dyn_purchase_subscription_link_line', '🔗 لینک اتصال: {link}'],
+        ['dyn_purchase_subscription_link_line', "🔗 لینک اشتراک:\n{link}"],
         ['textaftertext', $textaftertext],
         ['textmanual', $textmanual],
-        ['textselectlocation', '📌 موقعیت اشتراک را انتخاب نمایید.'],
+        ['textselectlocation', '📌 موقعیت سرویس را انتخاب نمایید.'],
         ['crontest', $textconfigtest],
         ['textpaymentnotverify', 'درگاه ریالی'],
         ['textrequestagent', '👨‍💻 درخواست نمایندگی'],
@@ -1741,46 +1825,46 @@ try {
         ['text_extend', '♻️ تمدید اشتراک'],
         ['text_wgdashboard', $text_wgdashboard],
         ['text_miniapp_button', '🚀 Open Mini App'],
-        ['miniapp_suggest_1', "کاربر گرامی، برای خرید، تمدید و مدیریت اشتراک‌های خود لطفاً از مینی‌اپ اختصاصی ربات استفاده کنید.\n\n✨ مزایای استفاده از مینی‌اپ:\n• رابط کاربری مدرن و بسیار ساده\n• سرعت بسیار بالا در خرید و تحویل اشتراک\n• مدیریت کامل و لحظه‌ای اکانت‌ها\n• پرداخت امن و آسان\n\n👇 جهت ورود روی دکمه زیر کلیک کنید:"],
+        ['miniapp_suggest_1', "کاربر گرامی، برای خرید، تمدید و مدیریت سرویس‌های خود لطفاً از مینی‌اپ اختصاصی ربات استفاده کنید.\n\n✨ مزایای استفاده از مینی‌اپ:\n• رابط کاربری مدرن و بسیار ساده\n• سرعت بسیار بالا در خرید و تحویل سرویس\n• مدیریت کامل و لحظه‌ای اکانت‌ها\n• پرداخت امن و آسان\n\n👇 جهت ورود روی دکمه زیر کلیک کنید:"],
         ['dyn_errors_verification_failed', '❌ خطایی در تایید انجام شده است لطفا مراحل پرداخت را مجددا انجام دهید'],
         ['dyn_errors_restart_process', '❌ مراحل خرید را مجددا از اول انجام دهید'],
         ['dyn_errors_concurrency_insufficient_stock', '❌ موجودی کافی نیست (تلاش هم‌زمان شناسایی شد). یک بار دیگر تلاش کنید.'],
-        ['dyn_errors_panel_connection_error', '❌ سامانه استعلام اشتراک مورد نظر درحال حاضر در دسترس نیست.'],
+        ['dyn_errors_panel_connection_error', '❌ سامانه استعلام سرویس مورد نظر درحال حاضر در دسترس نیست.'],
         ['dyn_errors_button_disabled', '❌ این دکمه غیرفعال می باشد'],
         ['dyn_errors_feature_unavailable', '❌ این قابلیت درحال حاضر در دسترس نیست.'],
         ['dyn_errors_feature_unavailable_short', '❌ این قابلیت در دسترس نیست.'],
         ['dyn_errors_feature_currently_unavailable_nodot', '❌ این قابلیت درحال حاضر در دسترس نیست'],
         ['dyn_errors_renewal_failed_restart', '❌ تمدید با خطا مواجه گردید مراحل تمدید را مجددا انجام دهید.'],
-        ['dyn_errors_renewal_support_error', '❌خطایی در تمدید اشتراک رخ داده با پشتیبانی در ارتباط باشید'],
+        ['dyn_errors_renewal_support_error', '❌خطایی در تمدید سرویس رخ داده با پشتیبانی در ارتباط باشید'],
         ['dyn_errors_renewal_stock_empty', '❌ موجودی انبار برای این محصول تمام شده است. مبلغی از حساب شما کسر نشد.'],
         ['dyn_errors_purchase_info_incomplete', '❌ اطلاعات خرید کامل نیست؛ لطفا مراحل خرید را مجددا انجام دهید.'],
         ['dyn_errors_panel_not_found', '❌ پنل انتخاب‌شده یافت نشد؛ لطفا مراحل خرید را مجددا انجام دهید.'],
         ['dyn_errors_panel_unavailable_choose_other', '❌ این پنل در دسترس نیست لطفا از پنل دیگری خرید را انجام دهید.'],
-        ['dyn_errors_extra_volume_purchase_error', '❌خطایی در خرید حجم اضافه اشتراک رخ داده با پشتیبانی در ارتباط باشید'],
+        ['dyn_errors_extra_volume_purchase_error', '❌خطایی در خرید حجم اضافه سرویس رخ داده با پشتیبانی در ارتباط باشید'],
         ['dyn_errors_location_change_limit_reached', '❌ محدودیت تغییر لوکیشن شما به پایان رسیده است'],
         ['dyn_errors_min_max_deposit_amount', '❌ حداقل مبلغ واریزی این روش پرداخت باید %s و حداکثر %s تومان باشد'],
         ['dyn_errors_stock_depleted_no_charge', '❌ موجودی انبار برای این محصول تمام شده است. مبلغی کسر نشد.'],
         ['dyn_errors_stock_extend_success', '✅ تمدید انباری انجام شد و موجودی انبار یک عدد کم شد.'],
         ['dyn_errors_invalid_subscription_link', '❌ لینک اشتراک نامعتبر است'],
-        ['dyn_errors_service_found_count', '🛍 %s عدد اشتراک یافت برای مشاهده و مدیریت اشتراک روی یکی از اشتراک‌ها کلیک کنید'],
-        ['dyn_errors_service_not_found', '❌ اشتراک مورد نظر پیدا نشد.'],
+        ['dyn_errors_service_found_count', '🛍 %s عدد سرویس یافت برای مشاهده و مدیریت سرویس روی یکی از سرویس ها کلیک کنید'],
+        ['dyn_errors_service_not_found', '❌ سرویس مورد نظر پیدا نشد.'],
         ['dyn_errors_view_account_unavailable', '❌ امکان مشاهده اطلاعات اکانت درحال حاضر وجود ندارد'],
         ['dyn_errors_qr_unavailable', '❌ امکان دریافت QR Code در حال حاضر وجود ندارد.'],
-        ['dyn_errors_service_deleted', '📌 اشتراک با موفقیت حذف شد'],
+        ['dyn_errors_service_deleted', '📌 سرویس با موفقیت حذف شد'],
         ['dyn_errors_config_read_error', '❌  خطا در خواندن اطلاعات کانفیگ با پشتیبانی در ارتباط باشید.'],
         ['dyn_errors_panel_unavailable_dot', '❌ پنل در دسترس نیست.'],
         ['dyn_errors_config_read_from_panel_error', '❌ خطا در خواندن کانفیگ از پنل.'],
         ['dyn_errors_usage_stats_failed', '❌ دریافت آمار مصرف ناموفق بود.'],
         ['dyn_errors_server_list_failed', '❌ دریافت لیست سرورها ناموفق بود.'],
-        ['dyn_errors_not_connected_change_status', '❌ هنوز به کانفیگ متصل نشده اید و امکان تغییر وضعیت اشتراک وجود ندارد. بعد از متصل شدن به کانفیگ می توانید از این قابلیت استفاده نمایید.'],
+        ['dyn_errors_not_connected_change_status', '❌ هنوز به کانفیگ متصل نشده اید و امکان تغییر وضعیت سرویس وجود ندارد. بعد از متصل شدن به کانفیگ می توانید از این قابلیت استفاده نمایید.'],
         ['dyn_errors_extend_unavailable_panel', '❌ امکان تمدید در این پنل وجود ندارد'],
-        ['dyn_errors_not_connected_extend', '❌ هنوز به اشتراک متصل نشده اید برای تمدید اشتراک ابتدا به اشتراک متصل شوید سپس اقدام به تمدید کنید'],
+        ['dyn_errors_not_connected_extend', '❌ هنوز به سرویس متصل نشده اید برای تمدید سرویس ابتدا به سرویس متصل شوید سپس اقدام به تمدید کنید'],
         ['dyn_errors_extend_current_plan_unavailable', '❌ امکان تمدید با پلن فعلی وجود ندارد  مراحل را از اول طی کرده و یک پلن دیگر انتخاب نمایید.'],
         ['dyn_errors_extend_restart_process', '❌ خطایی رخ داده است مراحل تمدید را از اول انجام دهید.'],
         ['dyn_errors_exclusive_discount_conflict', '❌ شما تخفیف اختصاصی دارید و امکان استفاده از کد تخفیف وجود ندارد.'],
         ['dyn_errors_discount_expired', '❌ زمان کد تخفیف به پایان رسیده است.'],
         ['dyn_errors_discount_applied', '🤩 کد تخفیف شما درست بود و تخفیف %s روی فاکتور شما اعمال شد.'],
-        ['dyn_errors_link_change_service_disabled', '❌ اشتراک غیرفعال است و امکان تعویض لینک برای اشتراک وجود ندارد.'],
+        ['dyn_errors_link_change_service_disabled', '❌ سرویس غیرفعال است و امکان تعویض لینک برای سرویس وجود ندارد.'],
         ['dyn_errors_extra_volume_unavailable_panel', '❌ امکان خرید حجم اضافه در این پنل وجود ندارد'],
         ['dyn_errors_extra_volume_restart_process', '❌ مراحل خرید حجم اضافه را مجددا انجام دهید'],
         ['dyn_errors_purchase_failed_restart', '❌ خرید با خطا مواجه گردید مراحل را مجدد انجام دهید.'],
@@ -1788,18 +1872,18 @@ try {
         ['dyn_errors_generic_restart_process', '❌ خطایی رخ داده است لطفا مراحل مجددا انجام دهید'],
         ['dyn_errors_restart_buy_process_short', '❌ لطفا مراحل خرید را مجددا انجام دهید'],
         ['dyn_errors_transfer_panel_unavailable', '❌ امکان انتقال به پنل وجود ندارد.'],
-        ['dyn_errors_transfer_unused_config_only', '❌ کانفیگ شما در وضعیت استفاده نشده است و امکان انتقال موقعیت اشتراک وجود ندارد.'],
+        ['dyn_errors_transfer_unused_config_only', '❌ کانفیگ شما در وضعیت استفاده نشده است و امکان انتقال موقعیت سرویس وجود ندارد.'],
         ['dyn_errors_removal_request_thanks', '✅ با تشکر از ثبت درخواست ،درخواست شما  ارسال شده و درحال بررسی توسط پشتیبانی می باشد.'],
         ['dyn_errors_extra_time_unavailable_panel', '❌ امکان خرید زمان اضافه در این پنل وجود ندارد'],
         ['dyn_errors_extra_time_restart_process', '❌ مراحل خرید زمان اضافه را مجددا انجام دهید'],
-        ['dyn_errors_service_removed', '📌 اشتراک از لیست شما حذف شد'],
-        ['dyn_errors_service_removal_unavailable', '❌ امکان حذف اشتراک وجود ندارد.'],
-        ['dyn_errors_removal_reason_prompt', '📌 دلیل حذف اشتراک خود را ارسال کنید.'],
-        ['dyn_errors_test_service_unavailable', '📌 اشتراک تست در حال حاضر در دسترس نیست .'],
+        ['dyn_errors_service_removed', '📌 سرویس از لیست شما حذف شد'],
+        ['dyn_errors_service_removal_unavailable', '❌ امکان حذف سرویس وجود ندارد.'],
+        ['dyn_errors_removal_reason_prompt', '📌 دلیل حذف سرویس خود را ارسال کنید.'],
+        ['dyn_errors_test_service_unavailable', '📌 سرویس تست در حال حاضر در دسترس نیست .'],
         ['dyn_errors_min_bulk_purchase_balance', '❌ برای خرید انبوه باید حداقل %s تومان موجودی داشته باشید.'],
         ['dyn_errors_section_disabled', '❌ این بخش در حال غیرفعال می باشد'],
         ['dyn_errors_discount_code_not_applicable', '❌ امکان خرید با این کد کد تخفیف وجود ندارد'],
-        ['dyn_errors_stock_low_purchase_blocked', '❌ موجودی این اشتراک به پایان رسیده لطفا اشتراکی دیگر را خریداری کنید.'],
+        ['dyn_errors_stock_low_purchase_blocked', '❌ موجودی این سرویس به پایان رسیده لطفا سرویسی دیگر را خریداری کنید.'],
         ['dyn_referral_welcome_alert', "<b>🎉 خوش آمدی!</b>\n\nشما با دعوت <b>@%s</b> وارد ربات شدی و به عنوان زیرمجموعه ثبت شدی ✅\n\nبرای دریافت هدیه عضویت:\n🔘 به منوی <b>زیرمجموعه‌گیری</b> برو\n🔘 دکمه <b>🎁 هدیه عضویت</b> را بزن\n\nبا این کار، هم خودت و هم معرفت هدیه می‌گیرید! 💰"],
         ['dyn_referral_inviter_reward_alert', "<b>🎉 یک زیرمجموعه جدید!</b>\n\nکاربر <b>@%s</b> با لینک دعوت شما وارد ربات شد ✅\n\nبا خریدهای این کاربر، <b>سهم هدیه شما</b> به حسابت واریز می‌شه 🔥"],
         ['dyn_referral_commission_credited', '🎁 مبلغ %s به موجودی شما از طرف زیر مجموعه با شناسه کاربری %s اضافه گردید.'],
@@ -1881,19 +1965,19 @@ try {
         ['dyn_errors_purchase_or_payment_restart', '❌ خطایی رخ داده است لطفا مراحل خرید یا پرداخت  را مجدد انجام دهید'],
         ['dyn_errors_data_fetch_restart', '❌ خطایی در هنگام دریافت اطلاعات رخ داده است لطفا مراحل را از اول انجام دهید'],
         ['dyn_errors_single_photo_only', '❌  فقط مجاز به ارسال یک تصویر هستید'],
-        ['dyn_admin_notify_new_purchase_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید اشتراک جدید\n\n<blockquote>نام اشتراک : {service_username}</blockquote>\n<blockquote>نام پلن : {product_name}</blockquote>\n<blockquote>حجم محصول : {volume} گیگ</blockquote>\n<blockquote>زمان محصول : {service_time} روز</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
-        ['dyn_admin_notify_extend_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nتمدید\n<blockquote>نام اشتراک : {service_username}</blockquote>\n<blockquote>نام پلن : {product_name}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
-        ['dyn_admin_notify_extra_volume_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید حجم اضافه\n<blockquote>نام اشتراک : {service_username}</blockquote>\n<blockquote>حجم خریداری شده  : {volumes}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
-        ['dyn_admin_notify_extra_time_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید زمان اضافه\n<blockquote>نام اشتراک : {service_username}</blockquote>\n<blockquote>تعداد روز خریداری شده  : {days}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
+        ['dyn_admin_notify_new_purchase_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید سرویس جدید\n\n<blockquote>نام کاربری سرویس : {service_username}</blockquote>\n<blockquote>نام محصول : {product_name}</blockquote>\n<blockquote>حجم محصول : {volume} گیگ</blockquote>\n<blockquote>زمان محصول : {service_time} روز</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
+        ['dyn_admin_notify_extend_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nتمدید\n<blockquote>نام کاربری سرویس : {service_username}</blockquote>\n<blockquote>نام محصول : {product_name}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
+        ['dyn_admin_notify_extra_volume_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید حجم اضافه\n<blockquote>نام کاربری سرویس : {service_username}</blockquote>\n<blockquote>حجم خریداری شده  : {volumes}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
+        ['dyn_admin_notify_extra_time_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید زمان اضافه\n<blockquote>نام کاربری سرویس : {service_username}</blockquote>\n<blockquote>تعداد روز خریداری شده  : {days}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
         ['dyn_admin_notify_wallet_topup_tpl', "⭕️ یک پرداخت جدید انجام شده است .\nافزایش موجودی\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💵 تعداد کل پرداختی های کاربر : {payment_count} عدد</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\nتوضیحات: {caption} {text}\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
-        ['dyn_admin_notify_cart_new_purchase_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید اشتراک جدید\n<blockquote>نام اشتراک  : {service_username}</blockquote>\n<blockquote>نام پلن : {product_name}</blockquote>\n<blockquote>حجم محصول : {volume} گیگ</blockquote>\n<blockquote>زمان محصول : {service_time} روز</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
-        ['dyn_admin_notify_cart_extend_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nتمدید\n<blockquote>نام اشتراک : {service_username}</blockquote>\n<blockquote>نام پلن : {product_name}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
-        ['dyn_admin_notify_cart_extra_volume_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید حجم اضافه\n<blockquote>نام اشتراک : {service_username}</blockquote>\n<blockquote>حجم خریداری شده  : {volumes}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
-        ['dyn_admin_notify_cart_extra_time_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید زمان اضافه\n<blockquote>نام اشتراک : {service_username}</blockquote>\n<blockquote>تعداد روز خریداری شده  : {days}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
+        ['dyn_admin_notify_cart_new_purchase_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید سرویس جدید\n<blockquote>نام کاربری سرویس  : {service_username}</blockquote>\n<blockquote>نام محصول : {product_name}</blockquote>\n<blockquote>حجم محصول : {volume} گیگ</blockquote>\n<blockquote>زمان محصول : {service_time} روز</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
+        ['dyn_admin_notify_cart_extend_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nتمدید\n<blockquote>نام کاربری سرویس : {service_username}</blockquote>\n<blockquote>نام محصول : {product_name}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
+        ['dyn_admin_notify_cart_extra_volume_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید حجم اضافه\n<blockquote>نام کاربری سرویس : {service_username}</blockquote>\n<blockquote>حجم خریداری شده  : {volumes}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
+        ['dyn_admin_notify_cart_extra_time_tpl', "⭕️ یک پرداخت جدید انجام شده است .\n\n⭕️⭕️⭕️⭕️⭕️\nخرید زمان اضافه\n<blockquote>نام کاربری سرویس : {service_username}</blockquote>\n<blockquote>تعداد روز خریداری شده  : {days}</blockquote>\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
         ['dyn_admin_notify_cart_wallet_topup_tpl', "⭕️ یک پرداخت جدید انجام شده است .\nافزایش موجودی\n<blockquote>👤 نام اکانت کاربر : {first_name}</blockquote>\n<blockquote>👤 شناسه کاربر:  <a href = \"tg://user?id={from_id}\">{from_id}</a></blockquote>\n<blockquote>💸 موجودی فعلی کاربر : {format_balance} تومان</blockquote>\n<blockquote>🛒 کد پیگیری پرداخت: {order_id}</blockquote>\n<blockquote>⚜️ نام کاربری: @{username}</blockquote>\n<blockquote>💸 مبلغ پرداختی: {format_price_cart} تومان</blockquote>\n\n✍️ در صورت درست بودن رسید پرداخت را تایید نمایید."],
-        ['dyn_cart_receipt_extend_sent', '🚀 رسید شما ارسال و پس از بررسی اشتراک شما تمدید خواهد شد'],
-        ['dyn_cart_receipt_extra_volume_sent', '🚀 رسید شما ارسال و پس از بررسی  به اشتراک شما حجم اضافه خواهد شد.'],
-        ['dyn_cart_receipt_extra_time_sent', '🚀 رسید شما ارسال و پس از بررسی به اشتراک شما زمان اضافه خواهد شد'],
+        ['dyn_cart_receipt_extend_sent', '🚀 رسید شما ارسال و پس از بررسی سرویس شما تمدید خواهد شد'],
+        ['dyn_cart_receipt_extra_volume_sent', '🚀 رسید شما ارسال و پس از بررسی  به سرویس شما حجم اضافه خواهد شد.'],
+        ['dyn_cart_receipt_extra_time_sent', '🚀 رسید شما ارسال و پس از بررسی به سرویس شما زمان اضافه خواهد شد'],
         ['dyn_receipt_payment_receipt_caption', '🧾 رسید پرداخت'],
         ['dyn_purchase_panel_not_found', 'پنل انتخابی موجود نیست.'],
         ['dyn_purchase_panel_disabled', 'پنل انتخابی درحال حاضر فعال نیست'],
@@ -1921,10 +2005,10 @@ try {
         ['dyn_purchase_affiliate_commission_user_tpl', "🎁  پرداخت پورسانت\n\nمبلغ {amount} تومان به حساب شما از طرف زیر مجموعه تان به کیف پول شما واریز گردید"],
         ['dyn_purchase_affiliate_commission_report_tpl', "\nمبلغ {amount} به کاربر {affiliate_id} برای پورسانت از کاربر {user_id} واریز گردید\nتایم : {when}"],
         ['dyn_purchase_first_buy_flag', '📌 خرید اول کاربر'],
-        ['dyn_purchase_report_channel_tpl', "📣 جزئیات ساخت اکانت در مینی اپ ثبت شد .\n\n{first_buy}\n▫️آیدی عددی کاربر : <code>{user_id}</code>\n▫️نام کاربری کاربر :@{username}\n▫️نام اشتراک :{config_username}\n▫️موقعیت اشتراک : {panel_name}\n▫️نام پلن :{product_name}\n▫️زمان خریداری شده :{service_time} روز\n▫️حجم خریداری شده : {volume} GB\n▫️موجودی قبل خرید : {balance_before} تومان\n▫️موجودی بعد خرید : {balance_after} تومان\n▫️کد پیگیری: {order_id}\n▫️نوع کاربر : {agent}\n▫️شماره تلفن کاربر : {phone}\n▫️قیمت محصول : {price} تومان\n▫️زمان خرید : {when}"],
+        ['dyn_purchase_report_channel_tpl', "📣 جزئیات ساخت اکانت در مینی اپ ثبت شد .\n\n{first_buy}\n▫️آیدی عددی کاربر : <code>{user_id}</code>\n▫️نام کاربری کاربر :@{username}\n▫️نام کاربری کانفیگ :{config_username}\n▫️موقعیت سرویس : {panel_name}\n▫️نام محصول :{product_name}\n▫️زمان خریداری شده :{service_time} روز\n▫️حجم خریداری شده : {volume} GB\n▫️موجودی قبل خرید : {balance_before} تومان\n▫️موجودی بعد خرید : {balance_after} تومان\n▫️کد پیگیری: {order_id}\n▫️نوع کاربر : {agent}\n▫️شماره تلفن کاربر : {phone}\n▫️قیمت محصول : {price} تومان\n▫️زمان خرید : {when}"],
         ['dyn_paymentinit_amount_out_of_range', '❌ مبلغ باید بین {min} و {max} تومان باشد'],
         ['dyn_paymentinit_pending_request_exists', '⏳ یک درخواست پرداخت در انتظار بررسی دارید. لطفاً ابتدا آن را تکمیل یا لغو کنید.'],
-        ['dyn_paymentinit_renew_service_not_found', '❌ اشتراکی برای تمدید با این نام کاربری پیدا نشد.'],
+        ['dyn_paymentinit_renew_service_not_found', '❌ سرویسی برای تمدید با این نام کاربری پیدا نشد.'],
         ['dyn_paymentinit_renew_steps_incomplete', '❌ مراحل تمدید کامل نشده است. لطفاً تمدید را از ابتدا انجام دهید.'],
         ['dyn_paymentinit_unpaid_invoice_not_found', '❌ فاکتور خرید ناتمامی برای این نام کاربری پیدا نشد.'],
         ['dyn_paymentinit_discount_zeroes_charge', '❌ این کد برای شارژ قابل استفاده نیست (مبلغ پرداختی صفر می‌شود).'],
@@ -1968,7 +2052,7 @@ try {
         ['dyn_serviceaction_label_change_location', '📍 درخواست تغییر موقعیت'],
         ['dyn_serviceaction_transfer_target_required', 'شناسه کاربر مقصد را وارد کنید.'],
         ['dyn_serviceaction_transfer_target_must_be_numeric', 'شناسه کاربر باید عدد باشد.'],
-        ['dyn_serviceaction_transfer_cannot_self', 'نمی‌توانید اشتراک را به خودتان انتقال دهید.'],
+        ['dyn_serviceaction_transfer_cannot_self', 'نمی‌توانید سرویس را به خودتان انتقال دهید.'],
         ['dyn_serviceaction_transfer_target_block_tpl', '👤 کاربر مقصد: <code>{target}</code>'],
         ['dyn_serviceaction_refund_reason_block_tpl', '📝 توضیح کاربر: {reason}'],
         ['dyn_serviceaction_miniapp_outdated', '⚠️ نسخهٔ مینی‌اپ شما قدیمی است. لطفاً صفحه را بازنشانی کنید (Pull-to-refresh یا بستن و باز کردن مینی‌اپ).'],
@@ -1978,8 +2062,8 @@ try {
         ['dyn_serviceaction_user_line_tpl', '👤 کاربر: <a href="tg://user?id={user_id}">{user_full}</a>{username_part}'],
         ['dyn_serviceaction_user_id_line_tpl', '🪪 شناسه عددی: <code>{user_id}</code>'],
         ['dyn_serviceaction_product_line_tpl', '🛍 محصول: {product}'],
-        ['dyn_serviceaction_service_username_line_tpl', '👤 نام اشتراک: <code>{username}</code>'],
-        ['dyn_serviceaction_location_line_tpl', '🌍 موقعیت اشتراک: {location}'],
+        ['dyn_serviceaction_service_username_line_tpl', '👤 نام کاربری سرویس: <code>{username}</code>'],
+        ['dyn_serviceaction_location_line_tpl', '🌍 موقعیت سرویس: {location}'],
         ['dyn_serviceaction_invoice_id_line_tpl', '🆔 کد فاکتور: <code>{invoice_id}</code>'],
         ['dyn_serviceaction_time_line_tpl', '🕒 زمان: {when}'],
         ['dyn_serviceaction_manage_user_in_bot_btn', '⚙️ مدیریت کاربر در ربات'],
@@ -1987,14 +2071,14 @@ try {
         ['dyn_serviceaction_refund_manual_btn', '✋ بازگشت دستی (تعیین مبلغ)'],
         ['dyn_serviceaction_admin_delivery_failed', '❌ ارسال درخواست به ادمین ناموفق بود. لطفاً دوباره تلاش کنید.'],
         ['dyn_serviceaction_request_sent_success', '✅ درخواست شما برای ادمین ارسال شد. ادمین پس از بررسی، با شما تماس می‌گیرد.'],
-        ['dyn_serviceaction_incomplete_service_info', '❌ اطلاعات اشتراک ناقص است.'],
-        ['dyn_serviceaction_service_panel_not_found', '❌ پنل اشتراک پیدا نشد.'],
+        ['dyn_serviceaction_incomplete_service_info', '❌ اطلاعات سرویس ناقص است.'],
+        ['dyn_serviceaction_service_panel_not_found', '❌ پنل سرویس پیدا نشد.'],
         ['dyn_serviceaction_changelink_unavailable', '❌ امکان تغییر لینک روی این سرور فعال نیست.'],
         ['dyn_serviceaction_changelink_error_retry', '❌ خطایی در تغییر لینک رخ داد. لطفاً دوباره تلاش کنید.'],
         ['dyn_serviceaction_changelink_error_short', '❌ خطایی در تغییر لینک رخ داد.'],
-        ['dyn_serviceaction_changelink_report_tpl', "📣 جزئیات تغییر لینک از مینی‌اپ ثبت شد .\n▫️آیدی عددی کاربر : <code>{user_id}</code>\n▫️نام کاربری کاربر :@{username}\n▫️نام اشتراک :{config_username}\n▫️نام کاربر : {first_name}\n▫️موقعیت اشتراک : {panel_name}\n▫️نوع کاربر : {agent}\n▫️زمان تغییر لینک : {when}"],
-        ['dyn_serviceaction_changelink_success', '✅ لینک اشتراک شما با موفقیت تغییر کرد.'],
-        ['dyn_serviceaction_current_panel_not_found', '❌ پنل فعلی اشتراک پیدا نشد.'],
+        ['dyn_serviceaction_changelink_report_tpl', "📣 جزئیات تغییر لینک از مینی‌اپ ثبت شد .\n▫️آیدی عددی کاربر : <code>{user_id}</code>\n▫️نام کاربری کاربر :@{username}\n▫️نام کاربری کانفیگ :{config_username}\n▫️نام کاربر : {first_name}\n▫️موقعیت سرویس : {panel_name}\n▫️نوع کاربر : {agent}\n▫️زمان تغییر لینک : {when}"],
+        ['dyn_serviceaction_changelink_success', '✅ لینک سرویس شما با موفقیت تغییر کرد.'],
+        ['dyn_serviceaction_current_panel_not_found', '❌ پنل فعلی سرویس پیدا نشد.'],
         ['dyn_serviceaction_new_location_not_found', '❌ موقعیت جدید پیدا نشد.'],
         ['dyn_serviceaction_changeloc_unavailable_for_target', '❌ این قابلیت برای موقعیت مقصد در دسترس نیست.'],
         ['dyn_serviceaction_no_other_location', '❌ موقعیت دیگری برای انتقال وجود ندارد.'],
@@ -2002,70 +2086,70 @@ try {
         ['dyn_serviceaction_changeloc_limit_reached', '❌ محدودیت تغییر لوکیشن شما به پایان رسیده است.'],
         ['dyn_serviceaction_transfer_to_panel_unavailable', '❌ امکان انتقال به این پنل وجود ندارد.'],
         ['dyn_serviceaction_config_on_hold_no_transfer', '❌ کانفیگ شما در وضعیت استفاده‌نشده است و امکان انتقال موقعیت وجود ندارد.'],
-        ['dyn_serviceaction_status_forbids_transfer', '❌ وضعیت اشتراک فعلی اجازه انتقال نمی‌دهد.'],
+        ['dyn_serviceaction_status_forbids_transfer', '❌ وضعیت سرویس فعلی اجازه انتقال نمی‌دهد.'],
         ['dyn_serviceaction_purchase_limit_exhausted', '❌ مبلغ مجاز خرید شما به اتمام رسیده است.'],
         ['dyn_serviceaction_insufficient_balance_changeloc', '❌ موجودی کیف پول شما برای انتقال موقعیت کافی نیست. لطفاً ابتدا کیف پول را شارژ کنید.'],
-        ['dyn_serviceaction_changeloc_ledger_debit_note', 'تغییر موقعیت اشتراک'],
+        ['dyn_serviceaction_changeloc_ledger_debit_note', 'تغییر موقعیت سرویس'],
         ['dyn_serviceaction_changeloc_refund_note', 'بازگشت وجه به دلیل خطای تغییر موقعیت'],
         ['dyn_serviceaction_changeloc_generic_error', '❌ خطایی هنگام تغییر موقعیت رخ داد. با پشتیبانی در ارتباط باشید.'],
-        ['dyn_serviceaction_changeloc_report_tpl', "📍 تغییر موقعیت اشتراک (از مینی‌اپ)\n\n▫️آیدی عددی کاربر : <code>{user_id}</code>\n▫️نام کاربری کاربر : @{username}\n▫️نام اشتراک : {config_username}\n▫️پنل قدیم : {old_panel}\n▫️پنل جدید : {new_panel}\n▫️موجودی کاربر : {balance} تومان\n▫️زمان : {when}"],
-        ['dyn_serviceaction_changeloc_success_tpl', '✅ موقعیت اشتراک شما با موفقیت به «{panel_name}» تغییر کرد.'],
+        ['dyn_serviceaction_changeloc_report_tpl', "📍 تغییر موقعیت سرویس (از مینی‌اپ)\n\n▫️آیدی عددی کاربر : <code>{user_id}</code>\n▫️نام کاربری کاربر : @{username}\n▫️نام کاربری کانفیگ : {config_username}\n▫️پنل قدیم : {old_panel}\n▫️پنل جدید : {new_panel}\n▫️موجودی کاربر : {balance} تومان\n▫️زمان : {when}"],
+        ['dyn_serviceaction_changeloc_success_tpl', '✅ موقعیت سرویس شما با موفقیت به «{panel_name}» تغییر کرد.'],
         ['dyn_renewconfirm_status_invalid_restart', '❌ تمدید با خطا مواجه گردید مراحل تمدید را مجددا انجام دهید.'],
         ['dyn_renewconfirm_extend_unavailable_panel', '❌ امکان تمدید در این پنل وجود ندارد'],
         ['dyn_renewconfirm_error_restart', '❌ خطایی رخ داده است مراحل تمدید را از اول انجام دهید.'],
         ['dyn_renewconfirm_insufficient_balance', '❌ موجودی کیف پول شما کافی نیست. لطفاً ابتدا کیف پول را شارژ کنید.'],
         ['dyn_renewconfirm_request_save_failed', '❌ خطا در ثبت درخواست تمدید. لطفاً دوباره تلاش کنید.'],
         ['dyn_renewconfirm_insufficient_balance_pay_shortfall', 'موجودی کیف پول کافی نیست. لطفاً مبلغ کسری را پرداخت کنید.'],
-        ['dyn_renewconfirm_ledger_debit_note', 'تمدید اشتراک'],
+        ['dyn_renewconfirm_ledger_debit_note', 'تمدید سرویس'],
         ['dyn_renewconfirm_stock_refund_note', 'بازگشت وجه به دلیل خطای انبار'],
         ['dyn_renewconfirm_stock_depleted', '❌ موجودی انبار برای این محصول تمام شده است. مبلغی کسر نشد.'],
-        ['dyn_renewconfirm_national_stock_report_tpl', "✅ <b>تمدید اشتراک (انبار شبکه‌ملی)</b>\n▫️آیدی کاربر : {user_id}\n▫️نام اشتراک : {username}\n▫️محصول : {product_name}\n▫️حجم : {volume} گیگ\n▫️زمان : {service_time} روز\n▫️مبلغ : {price} تومان\n▫️پنل : {panel_name}"],
-        ['dyn_renewconfirm_national_stock_success', '✅ تمدید اشتراک از انبار شبکه‌ملی با موفقیت انجام شد.'],
-        ['dyn_renewconfirm_extend_refund_note', 'بازگشت وجه به دلیل خطای تمدید اشتراک'],
-        ['dyn_renewconfirm_extend_error', '❌ خطایی در تمدید اشتراک رخ داده با پشتیبانی در ارتباط باشید'],
-        ['dyn_renewconfirm_extend_failed_report_tpl', "خطای تمدید اشتراک\n<blockquote>نام پنل : {panel_name}</blockquote>\n<blockquote>نام اشتراک : {username}</blockquote>\n<blockquote>دلیل خطا : {reason}</blockquote>"],
+        ['dyn_renewconfirm_national_stock_report_tpl', "✅ <b>تمدید سرویس (انبار شبکه‌ملی)</b>\n▫️آیدی کاربر : {user_id}\n▫️نام کاربری سرویس : {username}\n▫️محصول : {product_name}\n▫️حجم : {volume} گیگ\n▫️زمان : {service_time} روز\n▫️مبلغ : {price} تومان\n▫️پنل : {panel_name}"],
+        ['dyn_renewconfirm_national_stock_success', '✅ تمدید سرویس از انبار شبکه‌ملی با موفقیت انجام شد.'],
+        ['dyn_renewconfirm_extend_refund_note', 'بازگشت وجه به دلیل خطای تمدید سرویس'],
+        ['dyn_renewconfirm_extend_error', '❌ خطایی در تمدید سرویس رخ داده با پشتیبانی در ارتباط باشید'],
+        ['dyn_renewconfirm_extend_failed_report_tpl', "خطای تمدید سرویس\n<blockquote>نام پنل : {panel_name}</blockquote>\n<blockquote>نام کاربری سرویس : {username}</blockquote>\n<blockquote>دلیل خطا : {reason}</blockquote>"],
         ['dyn_renewconfirm_manual_stock_empty', '❌ موجودی انبار برای این محصول تمام شده است. مبلغی از حساب شما کسر نشد.'],
         ['dyn_renewconfirm_invalid_volume_range_tpl', '❌ حجم نامعتبر است (بین {min} و {max} گیگابایت)'],
         ['dyn_renewconfirm_invalid_time_range_tpl', '❌ زمان نامعتبر است (بین {min} و {max} روز)'],
         ['dyn_renewconfirm_custom_service_name', '⚙️ سرویس دلخواه'],
-        ['dyn_renewconfirm_report_tpl', "✅ <b>تمدید اشتراک</b>\n▫️آیدی کاربر : {user_id}\n▫️نام اشتراک : {username}\n▫️محصول : {product_name}\n▫️حجم : {volume} گیگ\n▫️زمان : {service_time} روز\n▫️مبلغ : {price} تومان\n▫️پنل : {panel_name}"],
-        ['dyn_renewconfirm_success', '✅ اشتراک شما با موفقیت تمدید شد.'],
+        ['dyn_renewconfirm_report_tpl', "✅ <b>تمدید سرویس</b>\n▫️آیدی کاربر : {user_id}\n▫️نام کاربری سرویس : {username}\n▫️محصول : {product_name}\n▫️حجم : {volume} گیگ\n▫️زمان : {service_time} روز\n▫️مبلغ : {price} تومان\n▫️پنل : {panel_name}"],
+        ['dyn_renewconfirm_success', '✅ سرویس شما با موفقیت تمدید شد.'],
         ['dyn_renewconfirm_manage_user_btn', '👤 مدیریت کاربر'],
-        ['dyn_testaccount_service_unavailable', '📌 اشتراک تست در حال حاضر در دسترس نیست.'],
+        ['dyn_testaccount_service_unavailable', '📌 سرویس تست در حال حاضر در دسترس نیست.'],
         ['dyn_testaccount_limit_reached', '❌ سقف دریافت اکانت تست شما به پایان رسیده است.'],
-        ['dyn_testaccount_location_unavailable', '❌ اشتراک تست برای این موقعیت در دسترس نیست.'],
+        ['dyn_testaccount_location_unavailable', '❌ سرویس تست برای این موقعیت در دسترس نیست.'],
         ['dyn_testaccount_username_required', 'لطفاً یک نام کاربری وارد کنید.'],
         ['dyn_testaccount_username_invalid', 'نام کاربری معتبر نیست.'],
-        ['dyn_testaccount_manualsale_stock_depleted', '❌ موجودی این اشتراک به پایان رسیده.'],
+        ['dyn_testaccount_manualsale_stock_depleted', '❌ موجودی این سرویس به پایان رسیده.'],
         ['dyn_testaccount_create_failed_report_tpl', "⭕️ یک کاربر قصد دریافت اکانت تست از مینی‌اپ داشت که ساخت کانفیگ با خطا مواجه شده\n<blockquote>✍️ دلیل خطا :</blockquote>\n<blockquote>{reason}</blockquote>\n<blockquote>آیدی کابر : {user_id}</blockquote>\n<blockquote>نام کاربری کاربر : @{username}</blockquote>\n<blockquote>نام پنل : {panel_name}</blockquote>"],
         ['dyn_testaccount_create_failed_customer', '❌ خطایی در ساخت اکانت تست رخ داد. با پشتیبانی تماس بگیرید.'],
-        ['dyn_testaccount_default_template', "✅ اکانت تست شما ساخته شد\n\n👤 نام اشتراک : {username}\n🌿 نام پلن : {name_service}\n🇺🇳 لوکیشن : {location}\n⏳ مدت زمان: {day}\n🗜 حجم بسته: {volume}"],
+        ['dyn_testaccount_default_template', "✅ اکانت تست شما ساخته شد\n\n👤 نام کاربری : {username}\n🌿 نام سرویس : {name_service}\n🇺🇳 لوکیشن : {location}\n⏳ مدت زمان: {day}\n🗜 حجم بسته: {volume}"],
         ['dyn_testaccount_product_name', 'سرویس تست'],
         ['dyn_testaccount_minimal_template', "✅ اکانت تست شما ساخته شد\n\n👤 نام کاربری : <code>{username}</code>"],
         ['dyn_testaccount_delivery_failed', '❌ اکانت تست ساخته شد اما ارسال آن به تلگرام ناموفق بود. لطفاً ربات را استارت کنید و دوباره تلاش کنید.'],
-        ['dyn_testaccount_report_tpl', "🧪 دریافت اکانت تست از مینی‌اپ\n\n▫️آیدی عددی کاربر : <code>{user_id}</code>\n▫️نام کاربری کاربر :@{username}\n▫️نام اشتراک :{config_username}\n▫️موقعیت اشتراک : {panel_name}"],
+        ['dyn_testaccount_report_tpl', "🧪 دریافت اکانت تست از مینی‌اپ\n\n▫️آیدی عددی کاربر : <code>{user_id}</code>\n▫️نام کاربری کاربر :@{username}\n▫️نام کاربری کانفیگ :{config_username}\n▫️موقعیت سرویس : {panel_name}"],
         ['dyn_serviceextra_unit_day', 'روز'],
         ['dyn_serviceextra_unit_gigabyte', 'گیگابایت'],
         ['dyn_serviceextra_amount_min_tpl', '❌ مقدار باید حداقل {min} باشد'],
         ['dyn_serviceextra_amount_max_tpl', '❌ مقدار باید حداکثر {max} باشد'],
         ['dyn_serviceextra_ledger_debit_time', 'خرید زمان اضافه'],
         ['dyn_serviceextra_ledger_debit_volume', 'خرید حجم اضافه'],
-        ['dyn_serviceextra_refund_note', 'بازگشت وجه به دلیل خطا در اشتراک اضافه'],
+        ['dyn_serviceextra_refund_note', 'بازگشت وجه به دلیل خطا در سرویس اضافه'],
         ['dyn_serviceextra_error_title_time', 'خطای خرید زمان اضافه'],
         ['dyn_serviceextra_error_title_volume', 'خطای خرید حجم اضافه'],
-        ['dyn_serviceextra_error_report_tpl', "{error_title}\nنام پنل : {panel_name}\nنام اشتراک : {username}\nدلیل خطا : {reason}"],
+        ['dyn_serviceextra_error_report_tpl', "{error_title}\nنام پنل : {panel_name}\nنام کاربری سرویس : {username}\nدلیل خطا : {reason}"],
         ['dyn_serviceextra_generic_error_time', '❌ خطایی در خرید زمان اضافه رخ داده با پشتیبانی در ارتباط باشید'],
         ['dyn_serviceextra_generic_error_volume', '❌ خطایی در خرید حجم اضافه رخ داده با پشتیبانی در ارتباط باشید'],
-        ['dyn_serviceextra_success_time_tpl', '✅ {amount} روز به اشتراک شما اضافه شد.'],
-        ['dyn_serviceextra_success_volume_tpl', '✅ {amount} گیگابایت به اشتراک شما اضافه شد.'],
+        ['dyn_serviceextra_success_time_tpl', '✅ {amount} روز به سرویس شما اضافه شد.'],
+        ['dyn_serviceextra_success_volume_tpl', '✅ {amount} گیگابایت به سرویس شما اضافه شد.'],
         ['dyn_serviceextra_status_invalid_restart', '❌ خرید با خطا مواجه گردید مراحل را مجدد انجام دهید.'],
         ['dyn_serviceextra_time_unavailable_panel', '❌ امکان خرید زمان اضافه در این پنل وجود ندارد'],
         ['dyn_serviceextra_volume_unavailable_panel', '❌ امکان خرید حجم اضافه در این پنل وجود ندارد'],
         ['dyn_serviceextra_feature_unavailable', '❌ این قابلیت درحال حاضر در دسترس نیست'],
-        ['dyn_serviceextra_test_service_unavailable', '❌ این قابلیت برای اشتراک تست در دسترس نیست'],
+        ['dyn_serviceextra_test_service_unavailable', '❌ این قابلیت برای سرویس تست در دسترس نیست'],
         ['dyn_serviceextra_tariff_not_configured', '❌ تعرفه خرید اضافه روی این پنل تنظیم نشده است.'],
-        ['dyn_gift_all_done', '📌 عملیات برای تمامی اشتراک‌های درخواستی انجام شد.'],
-        ['dyn_gift_error_report_tpl', "خطای اضافه شدن هدیه حجم\n<blockquote>نام پنل : {panel_name}</blockquote>\n<blockquote>نام اشتراک : {username}</blockquote>\n<blockquote>دلیل خطا : {reason}</blockquote>"],
+        ['dyn_gift_all_done', '📌 عملیات برای تمامی سرویس های درخواستی انجام شد.'],
+        ['dyn_gift_error_report_tpl', "خطای اضافه شدن هدیه حجم\n<blockquote>نام پنل : {panel_name}</blockquote>\n<blockquote>نام کاربری سرویس : {username}</blockquote>\n<blockquote>دلیل خطا : {reason}</blockquote>"],
         ['dyn_gift_failed_users_suffix_tpl', "\n⚠️ کاربران با خطای اعمال هدیه:\n{list}"],
         ['dyn_uptime_api_access_error_tpl', "⚠️ خطای دسترسی API\n\nتوکن API پنل «{panel_name}» معتبر نیست یا دسترسی آن غیرفعال شده است.\nلطفاً اطلاعات اتصال پنل را بررسی و توکن جدید ثبت کنید."],
         ['dyn_uptime_api_access_restored_tpl', '✅ دسترسی API پنل «{panel_name}» دوباره برقرار شد.'],
@@ -2085,51 +2169,49 @@ try {
         ['dyn_panel_user_unblocked_notice', "✳️ حساب کاربری شما از مسدودی خارج شد ✳️\nاکنون میتوانید از ربات استفاده کنید "],
         ['dyn_panel_user_balance_added_tpl', '💎 کاربر عزیز مبلغ {amount} T به موجودی کیف پول تان اضافه گردید.'],
         ['dyn_panel_user_admin_message_tpl', "📥 یک پیام از مدیریت برای شما ارسال شد.\n\nمتن پیام : {message}"],
-        ['dyn_cron_volume_warning_tpl', "با سلام خدمت شما کاربر گرامی 👋\n🚨 از حجم اشتراک «{plan}» شما تنها {volume} باقی مانده است (شناسهٔ اشتراک: {username}). لطفاً در صورت تمایل برای خرید حجم اضافه و یا تمدید اشتراکتون از طریق بخش «{purchased_services}» اقدام بفرمایین"],
-        ['dyn_cron_volume_warning_report_tpl', "📌 اطلاعیه کرون حجم\n\nنام اشتراک :‌ <code>{username}</code>\nوضعیت اشتراک : {status}\nحجم باقی مانده : {volume}"],
-        ['dyn_cron_time_warning_tpl', "با سلام خدمت شما کاربر گرامی 👋\n📌 از مهلت زمانی اشتراک «{plan}» شما فقط {days_display} روز باقی مانده است (شناسهٔ اشتراک: {username}). لطفاً در صورت تمایل برای تمدید این اشتراک، از طریق بخش «{purchased_services}» اقدام بفرمایین. با تشکر از همراهی شما"],
-        ['dyn_cron_time_warning_report_tpl', "📌 اطلاعیه کرون زمان\n\nنام اشتراک :‌ <code>{username}</code>\nوضعیت اشتراک : {status}\nتعداد روز باقی مانده ‌:‌{days}"],
-        ['dyn_cron_removal_notice_tpl', "📌 کاربر گرامی بدلیل عدم تمدید، اشتراک {username} از لیست اشتراک‌های شما حذف گردید\n\n🌟 جهت تهیه اشتراک جدید از بخش خرید اشتراک اقدام فرمایید"],
-        ['dyn_cron_removal_report_tpl', "📌 اطلاعیه کرون حذف\n\nنام اشتراک :‌ <code>{username}</code>\nوضعیت اشتراک : {status}\nتعداد روز باقی مانده ‌:‌{days}\nحجم باقی مانده : {volume}"],
-        ['dyn_cron_removal_volume_notice_tpl', "📌 کاربر گرامی بدلیل عدم تمدید، اشتراک {username} از لیست اشتراک‌های شما حذف گردید\n\n🌟 جهت تهیه اشتراک جدید از بخش خرید اشتراک اقدام فرمایید"],
-        ['dyn_cron_removal_volume_report_tpl', "📌  اطلاعیه کرون حذف حجم \nنام اشتراک : {username} \n وضعیت اشتراک : {status} \nتعداد روز باقی مانده :{days} \n حجم باقی مانده : {volume}\nآخرین اتصال کاربر : {last_online}"],
-        ['dyn_cron_extend_service_btn', '💊 تمدید اشتراک'],
+        ['dyn_cron_volume_warning_tpl', "با سلام خدمت شما کاربر گرامی 👋\n🚨 از حجم سرویس «{plan}» شما تنها {volume} باقی مانده است (شناسه سرویس: {username}). لطفاً در صورت تمایل برای خرید حجم اضافه و یا تمدید سرویستون از طریق بخش «{purchased_services}» اقدام بفرمایین"],
+        ['dyn_cron_volume_warning_report_tpl', "📌 اطلاعیه کرون حجم\n\nنام کاربری سرویس :‌ <code>{username}</code>\nوضعیت سرویس : {status}\nحجم باقی مانده : {volume}"],
+        ['dyn_cron_time_warning_tpl', "با سلام خدمت شما کاربر گرامی 👋\n📌 از مهلت زمانی سرویس «{plan}» شما فقط {days_display} روز باقی مانده است (شناسه سرویس: {username}). لطفاً در صورت تمایل برای تمدید این سرویس، از طریق بخش «{purchased_services}» اقدام بفرمایین. با تشکر از همراهی شما"],
+        ['dyn_cron_time_warning_report_tpl', "📌 اطلاعیه کرون زمان\n\nنام کاربری سرویس :‌ <code>{username}</code>\nوضعیت سرویس : {status}\nتعداد روز باقی مانده ‌:‌{days}"],
+        ['dyn_cron_removal_notice_tpl', "📌 کاربر گرامی بدلیل عدم تمدید، سرویس {username} از لیست سرویس های شما حذف گردید\n\n🌟 جهت تهیه سرویس جدید از بخش خرید سرویس اقدام فرمایید"],
+        ['dyn_cron_removal_report_tpl', "📌 اطلاعیه کرون حذف\n\nنام کاربری سرویس :‌ <code>{username}</code>\nوضعیت سرویس : {status}\nتعداد روز باقی مانده ‌:‌{days}\nحجم باقی مانده : {volume}"],
+        ['dyn_cron_removal_volume_notice_tpl', "📌 کاربر گرامی بدلیل عدم تمدید، سرویس {username} از لیست سرویس های شما حذف گردید\n\n🌟 جهت تهیه سرویس جدید از بخش خرید سرویس اقدام فرمایید"],
+        ['dyn_cron_removal_volume_report_tpl', "📌  اطلاعیه کرون حذف حجم \nنام کاربری سرویس : {username} \n وضعیت سرویس : {status} \nتعداد روز باقی مانده :{days} \n حجم باقی مانده : {volume}\nآخرین اتصال کاربر : {last_online}"],
+        ['dyn_cron_extend_service_btn', '💊 تمدید سرویس'],
         ['dyn_public_log_btn_label', '🛒 خرید خدمات از ربات'],
-        ['dyn_public_broadcast_new_sub_tpl', "✅ گزارش خرید #سفارش_جدید\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 اشتراک : {amount}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}"],
-        ['dyn_public_broadcast_renewal_tpl', "✅ گزارش تمدید #تمدید_اشتراک\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 اشتراک : {amount}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}"],
+        ['dyn_public_broadcast_new_sub_tpl', "✅ گزارش خرید #سفارش_جدید\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 سرویس : {amount}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}"],
+        ['dyn_public_broadcast_renewal_tpl', "✅ گزارش تمدید #تمدید_سرویس\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 سرویس : {amount}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}"],
         ['dyn_public_broadcast_volume_topup_tpl', "✅ گزارش خرید #خرید_حجم\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>📦 مقدار : {amount} گیگابایت</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}"],
         ['dyn_public_broadcast_time_extra_tpl', "✅ گزارش خرید #خرید_زمان\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>📦 مقدار : {amount} روز</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}"],
         ['dyn_public_broadcast_wallet_deposit_tpl', "✅ گزارش تراکنش #شارژ_کیف_پول\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>📦 مقدار : {amount} تومان</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}"],
-        ['dyn_renewconfirm_queued_success', "✅ اشتراک خریداری شده رزرو شد و به محض پایان اشتراک فعلی فعال می‌گردد."],
-        ['dyn_queued_renewal_activated_tpl', "با سلام خدمت شما کاربر گرامی 👋\n✅ رزرو اشتراک اشتراک {username} فعال شد و حجم و زمان اشتراک شما تمدید گردید."],
-        ['dyn_errors_queued_renewal_exists', "❌ یک رزرو اشتراک برای این اشتراک در انتظار فعال‌سازی است. مبلغی از حساب شما کسر نشد."]
+        ['dyn_renewconfirm_queued_success', "✅ سرویس خریداری شده رزرو شد و به محض پایان سرویس فعلی فعال می‌گردد."],
+        ['dyn_queued_renewal_activated_tpl', "با سلام خدمت شما کاربر گرامی 👋\n✅ رزرو اشتراک سرویس {username} فعال شد و حجم و زمان سرویس شما تمدید گردید."],
+        ['dyn_errors_queued_renewal_exists', "❌ یک رزرو اشتراک برای این سرویس در انتظار فعال‌سازی است. مبلغی از حساب شما کسر نشد."]
     ];
-    if (function_exists('rxRenewalTextDefaults')) {
-        foreach (rxRenewalTextDefaults() as $rxRenewalTextKey => $rxRenewalTextValue) {
+    if (method_exists(\Faoxima\Services\Renewal\RenewalText::class, 'rxRenewalTextDefaults')) {
+        foreach (\Faoxima\Services\Renewal\RenewalText::rxRenewalTextDefaults() as $rxRenewalTextKey => $rxRenewalTextValue) {
             $insertQueries[] = ['dyn_renewal_' . $rxRenewalTextKey, $rxRenewalTextValue];
         }
     }
-    $rxTonpayTemplatesFile = __DIR__ . '/re/rx/function/tonpay_templates.php';
-    if (is_file($rxTonpayTemplatesFile)) {
-        require_once $rxTonpayTemplatesFile;
-        foreach (tonpayTemplateDefaults() as $rxTonpayTemplateKey => $rxTonpayTemplateValue) {
+    if (method_exists(\Faoxima\Payments\Gateways\Tonpay\Templates::class, 'tonpayTemplateDefaults')) {
+        foreach (\Faoxima\Payments\Gateways\Tonpay\Templates::tonpayTemplateDefaults() as $rxTonpayTemplateKey => $rxTonpayTemplateValue) {
             $insertQueries[] = [$rxTonpayTemplateKey, $rxTonpayTemplateValue];
         }
         if ($table_exists) {
-            $rxTonpayWarningNew = $connect->real_escape_string(tonpayTemplateDefaults()['dyn_tonpay_amount_warning']);
-            $rxTonpayWarningOld = $connect->real_escape_string(tonpayLegacyAmountWarningDefault());
+            $rxTonpayWarningNew = $connect->real_escape_string(\Faoxima\Payments\Gateways\Tonpay\Templates::tonpayTemplateDefaults()['dyn_tonpay_amount_warning']);
+            $rxTonpayWarningOld = $connect->real_escape_string(\Faoxima\Payments\Gateways\Tonpay\Templates::tonpayLegacyAmountWarningDefault());
             $connect->query("UPDATE textbot SET text = '$rxTonpayWarningNew' WHERE id_text = 'dyn_tonpay_amount_warning' AND text = '$rxTonpayWarningOld'");
             $connect->query("UPDATE textbot SET text = REPLACE(text, '<b>پرداخت کارت‌به‌کارت (تون‌پی)</b>', '<b>{gateway_title}</b>') WHERE id_text IN ('dyn_tonpay_invoice_tpl', 'dyn_tonpay_progress_tpl')");
         }
     }
     $rxCronWarningUpgrades = [
         'dyn_cron_volume_warning_tpl' => [
-            "با سلام خدمت شما کاربر گرامی 👋\n🚨 از حجم اشتراک {username} تنها {volume} باقی مانده است. لطفاً در صورت تمایل برای خرید حجم اضافه و یا تمدید اشتراکتون از طریق بخش «{purchased_services}» اقدام بفرمایین",
-            "با سلام خدمت شما کاربر گرامی 👋\n🚨 از حجم اشتراک «{plan}» شما تنها {volume} باقی مانده است (شناسهٔ اشتراک: {username}). لطفاً در صورت تمایل برای خرید حجم اضافه و یا تمدید اشتراکتون از طریق بخش «{purchased_services}» اقدام بفرمایین",
+            "با سلام خدمت شما کاربر گرامی 👋\n🚨 از حجم سرویس {username} تنها {volume} باقی مانده است. لطفاً در صورت تمایل برای خرید حجم اضافه و یا تمدید سرویستون از طریق بخش «{purchased_services}» اقدام بفرمایین",
+            "با سلام خدمت شما کاربر گرامی 👋\n🚨 از حجم سرویس «{plan}» شما تنها {volume} باقی مانده است (شناسه سرویس: {username}). لطفاً در صورت تمایل برای خرید حجم اضافه و یا تمدید سرویستون از طریق بخش «{purchased_services}» اقدام بفرمایین",
         ],
         'dyn_cron_time_warning_tpl' => [
-            "با سلام خدمت شما کاربر گرامی 👋\n📌 از مهلت زمانی استفاده از اشتراک {username} فقط {days} روز باقی مانده است. لطفاً در صورت تمایل برای تمدید این اشتراک، از طریق بخش «{purchased_services}» اقدام بفرمایین. با تشکر از همراهی شما",
-            "با سلام خدمت شما کاربر گرامی 👋\n📌 از مهلت زمانی اشتراک «{plan}» شما فقط {days_display} روز باقی مانده است (شناسهٔ اشتراک: {username}). لطفاً در صورت تمایل برای تمدید این اشتراک، از طریق بخش «{purchased_services}» اقدام بفرمایین. با تشکر از همراهی شما",
+            "با سلام خدمت شما کاربر گرامی 👋\n📌 از مهلت زمانی استفاده از سرویس {username} فقط {days} روز باقی مانده است. لطفاً در صورت تمایل برای تمدید این سرویس، از طریق بخش «{purchased_services}» اقدام بفرمایین. با تشکر از همراهی شما",
+            "با سلام خدمت شما کاربر گرامی 👋\n📌 از مهلت زمانی سرویس «{plan}» شما فقط {days_display} روز باقی مانده است (شناسه سرویس: {username}). لطفاً در صورت تمایل برای تمدید این سرویس، از طریق بخش «{purchased_services}» اقدام بفرمایین. با تشکر از همراهی شما",
         ],
     ];
     if ($table_exists) {
@@ -2182,12 +2264,12 @@ try {
 
         $rxPublicLogDefaults = [
             'dyn_public_broadcast_new_sub_tpl' => [
-                "✅ گزارش خرید #سفارش_جدید\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 اشتراک : {amount}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}",
-                ["📣 خرید اشتراک جدید\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 اشتراک : {amount}</blockquote>\n<blockquote>⏰ زمان : {when}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>"],
+                "✅ گزارش خرید #سفارش_جدید\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 سرویس : {amount}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}",
+                ["📣 خرید اشتراک جدید\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 سرویس : {amount}</blockquote>\n<blockquote>⏰ زمان : {when}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>"],
             ],
             'dyn_public_broadcast_renewal_tpl' => [
-                "✅ گزارش تمدید #تمدید_اشتراک\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 اشتراک : {amount}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}",
-                ["🔄 تمدید اشتراک\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 اشتراک : {amount}</blockquote>\n<blockquote>⏰ زمان : {when}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>"],
+                "✅ گزارش تمدید #تمدید_سرویس\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 سرویس : {amount}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}",
+                ["🔄 تمدید سرویس\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>🖥️ پنل : {panel_name}</blockquote>\n<blockquote>🏷️ دسته‌بندی : {category}</blockquote>\n<blockquote>📦 سرویس : {amount}</blockquote>\n<blockquote>⏰ زمان : {when}</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>"],
             ],
             'dyn_public_broadcast_volume_topup_tpl' => [
                 "✅ گزارش خرید #خرید_حجم\n\n<blockquote>👤 آیدی کاربر : <code>{user_id}</code></blockquote>\n<blockquote>📦 مقدار : {amount} گیگابایت</blockquote>\n<blockquote>💰 مبلغ پرداختی : {price} تومان</blockquote>\n\n📅 : {date} - ⏰ : {time}",
@@ -2329,6 +2411,25 @@ try {
         ['helptonpay', '2'],
         ['tonpay_payment_mode', 'bot'],
         ['tonpay_custom_api_key', ''],
+        ['statusrialit', 'offrialit'],
+        ['apirialit', ''],
+        ['chashbackrialit', '0'],
+        ['minbalancerialit', 50000],
+        ['maxbalancerialit', 10000000],
+        ['helprialit', '2'],
+        ['rialit_trusted_ips', '3.123.103.100'],
+        ['rialit_trusted_proxies', ''],
+        ['rialit_webhook_url', ''],
+        ['rialit_webhook_status', 'not_configured'],
+        ['rialit_webhook_checked_at', '0'],
+        ['rialit_webhook_last_action', ''],
+        ['rialit_webhook_last_message', ''],
+        ['statustetraminator', 'offtetraminator'],
+        ['apitetraminator', ''],
+        ['chashbacktetraminator', '0'],
+        ['minbalancetetraminator', 50000],
+        ['maxbalancetetraminator', 10000000],
+        ['helptetraminator', '2'],
         ['statuscubepay', 'offcubepay'],
         ['apicubepay', ''],
         ['chashbackcubepay', '0'],
@@ -2367,6 +2468,8 @@ try {
         ['chashbackcart_target', 'all'],
         ['chashbackiranpay2_target', 'all'],
         ['chashbacktonpay_target', 'all'],
+        ['chashbackrialit_target', 'all'],
+        ['chashbacktetraminator_target', 'all'],
         ['chashbackcubepay_target', 'all'],
         ['chashbackblupal_target', 'all'],
         ['chashbackvariza_target', 'all'],
@@ -2565,6 +2668,12 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 } catch (Exception $e) {
     error_log('[discount-migrate] ' . $e->getMessage());
+}
+
+try {
+    $connect->query(\Faoxima\Admin\Reporting\Statistics::rx_stats_sales_history_schema());
+} catch (Exception $e) {
+    error_log('[invoice-sales-history-migrate] ' . $e->getMessage());
 }
 
 try {
@@ -2771,8 +2880,8 @@ try {
 }
 
 try {
-    if (rxTableColumnExists($connect, 'marzban_panel', 'shop_features') && function_exists('panel_features_snapshot_json')) {
-        $rxShopFeaturesSnapshot = panel_features_snapshot_json();
+    if (rxTableColumnExists($connect, 'marzban_panel', 'shop_features') && method_exists(\Faoxima\Services\Panels\PanelFeatures::class, 'panel_features_snapshot_json')) {
+        $rxShopFeaturesSnapshot = \Faoxima\Services\Panels\PanelFeatures::panel_features_snapshot_json();
         if (is_string($rxShopFeaturesSnapshot) && $rxShopFeaturesSnapshot !== '') {
             $rxSnapshotEscaped = $connect->real_escape_string($rxShopFeaturesSnapshot);
             $rxPanelsResult = $connect->query("SELECT code_panel, shop_features FROM marzban_panel");
@@ -2803,11 +2912,23 @@ try {
         id_user varchar(500)  NOT NULL,
         username varchar(1000)  NOT NULL,
         description TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci  NOT NULL,
-        status varchar(1000)  NOT NULL)
+        status varchar(1000)  NOT NULL,
+        id_invoice VARCHAR(200) NULL,
+        resolved_at VARCHAR(20) NULL,
+        refund_amount BIGINT UNSIGNED NULL,
+        panel_user_id VARCHAR(20) NULL,
+        notified_at BIGINT UNSIGNED NULL,
+        requested_at BIGINT UNSIGNED NULL,
+        request_kind VARCHAR(12) NOT NULL DEFAULT 'refund',
+        decided_by VARCHAR(200) NULL,
+        decision_reason VARCHAR(500) NULL,
+        INDEX idx_cancel_invoice (id_invoice, id))
         ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci");
         if (!$result) {
             error_log("[table.php] table cancel_service: " . mysqli_error($connect));
         }
+    } else {
+        \Faoxima\Services\Fulfillment\SubscriptionRefunds::ensureSchema($pdo);
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -2856,19 +2977,29 @@ try {
     $table_exists = ($result->num_rows > 0);
 
     if (!$table_exists) {
-        $result = $connect->query(rx_rn_queued_table_ddl());
+        $result = $connect->query(\Faoxima\Services\Renewal\ReservationStore::queuedTableDdl());
         if (!$result) {
             error_log("[table.php] table queued_renewal: " . mysqli_error($connect));
         }
     } else {
         rxSafeAddIndex($connect, "queued_renewal", "idx_queued_renewal_username_status", "username", 191);
     }
-    if (!rx_rn_ensure_schema()) {
-        error_log("[table.php] renewal schema migration failed");
-    }
-} catch (Exception $e) {
-    error_log('[panels] ' . $e->getMessage());
+} catch (Throwable $e) {
+    error_log('[table.php] queued_renewal: ' . $e->getMessage());
 }
+$rxRenewalIdentifierProblems = [];
+$rxRenewalIdentifierMigrationProblems = \Faoxima\Services\Renewal\ReservationStore::ensureIdentifierColumns($pdo);
+if ($rxRenewalIdentifierMigrationProblems !== []) {
+    error_log('[table.php] renewal identifier schema migration failed: ' . implode('; ', $rxRenewalIdentifierMigrationProblems));
+}
+if (!\Faoxima\Services\Renewal\ReservationStore::ensureSchema($pdo)) {
+    error_log('[table.php] renewal schema migration failed');
+}
+$rxRenewalIdentifierProblems = \Faoxima\Services\Renewal\ReservationStore::identifierSchemaProblems($pdo);
+if ($rxRenewalIdentifierProblems !== []) {
+    error_log('[table.php] renewal identifier schema verification failed: ' . implode('; ', $rxRenewalIdentifierProblems));
+}
+
 try {
     $result = $connect->query("SHOW TABLES LIKE 'card_number'");
     $table_exists = ($result->num_rows > 0);
@@ -2978,7 +3109,7 @@ try {
             error_log("[table.php] table Requestagent: " . mysqli_error($connect));
         }
     } else {
-        ensureTableUtf8mb4('Requestagent');
+        \Faoxima\Core\Database\Db::ensureTableUtf8mb4('Requestagent');
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -3083,7 +3214,7 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci");
         $stmt->execute();
     } else {
-        addFieldToTable("support_message", "result", "0", "TEXT");
+        \Faoxima\Core\Database\Db::addFieldToTable("support_message", "result", "0", "TEXT");
     }
 } catch (PDOException $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -3151,7 +3282,7 @@ try {
             error_log("[table.php] table botsaz: " . mysqli_error($connect));
         }
     } else {
-        addFieldToTable("botsaz", "hide_panel", "{}", "JSON");
+        \Faoxima\Core\Database\Db::addFieldToTable("botsaz", "hide_panel", "{}", "JSON");
     }
 } catch (Exception $e) {
     error_log('[panels] ' . $e->getMessage());
@@ -3210,7 +3341,7 @@ try {
         }
     } else {
         $categoryPositionColumnExisted = rxTableColumnExists($connect, "category", "position");
-        addFieldToTable("category", "position", null, "INT(11) NOT NULL DEFAULT 0");
+        \Faoxima\Core\Database\Db::addFieldToTable("category", "position", null, "INT(11) NOT NULL DEFAULT 0");
         if (!$categoryPositionColumnExisted) {
             $connect->query("SET @fx_pos := 0");
             $connect->query("UPDATE category SET position = (@fx_pos := @fx_pos + 1) ORDER BY id ASC");
@@ -3241,7 +3372,7 @@ try {
 
 
 try {
-    $paySettingRow = select("PaySetting", "ValuePay", "NamePay", "maxbalance", "select");
+    $paySettingRow = \Faoxima\Core\Database\Db::select("PaySetting", "ValuePay", "NamePay", "maxbalance", "select");
     $paySettingValue = is_array($paySettingRow) && isset($paySettingRow['ValuePay']) ? $paySettingRow['ValuePay'] : null;
     $balancemain = is_string($paySettingValue) ? json_decode($paySettingValue, true) : null;
     if (!is_array($balancemain) || !isset($balancemain['f'])) {
@@ -3255,8 +3386,8 @@ try {
             "n" => "20000",
             "n2" => "20000",
         ));
-        update("PaySetting", "ValuePay", $value, "NamePay", "maxbalance");
-        update("PaySetting", "ValuePay", $valuemain, "NamePay", "minbalance");
+        \Faoxima\Core\Database\Db::update("PaySetting", "ValuePay", $value, "NamePay", "maxbalance");
+        \Faoxima\Core\Database\Db::update("PaySetting", "ValuePay", $valuemain, "NamePay", "minbalance");
     }
     $connect->query("ALTER TABLE `invoice` CHANGE `Volume` `Volume` VARCHAR(200)");
     $connect->query("ALTER TABLE `invoice` CHANGE `price_product` `price_product` VARCHAR(200)");
@@ -3288,7 +3419,7 @@ try {
 $hookParams = [
     'url' => "https://$domainhosts/index.php",
 ];
-$secretTok = function_exists('getTelegramExpectedSecretToken') ? getTelegramExpectedSecretToken() : '';
+$secretTok = method_exists(\Faoxima\Telegram\Support\Transport::class, 'getTelegramExpectedSecretToken') ? \Faoxima\Telegram\Support\Transport::getTelegramExpectedSecretToken() : '';
 if ($secretTok !== '') {
     $hookParams['secret_token'] = $secretTok;
 }
@@ -3443,6 +3574,7 @@ try {
 
 
     rxSafeAddColumn($connect, "Payment_report", "crypto_currency",        "VARCHAR(20) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "crypto_verification_mode", "VARCHAR(10) NULL");
     rxSafeAddColumn($connect, "Payment_report", "crypto_network",         "VARCHAR(20) NULL");
     rxSafeAddColumn($connect, "Payment_report", "crypto_amount",          "DECIMAL(30,9) NULL");
     rxSafeAddColumn($connect, "Payment_report", "crypto_wallet_to",       "VARCHAR(255) NULL");
@@ -3472,6 +3604,39 @@ try {
     rxSafeAddColumn($connect, "Payment_report", "tonpay_local_state", "VARCHAR(24) NULL");
     rxSafeAddColumn($connect, "Payment_report", "tonpay_card_changed_at", "BIGINT NULL");
     rxSafeAddColumn($connect, "Payment_report", "tonpay_change_card_exhausted", "TINYINT(1) NOT NULL DEFAULT 0");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_show_change_card", "TINYINT(1) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_change_card_cooldown_seconds", "INT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_remaining_amount", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_remaining_invoice_id", "VARCHAR(64) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_remaining_card_number", "VARCHAR(40) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_remaining_card_holder", "VARCHAR(120) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_remaining_receipt_received", "TINYINT(1) NOT NULL DEFAULT 0");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_remaining_receipt_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_refund_amount", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_refund_pending", "TINYINT(1) NOT NULL DEFAULT 0");
+    rxSafeAddColumn($connect, "Payment_report", "tonpay_refund_card_submitted_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_token", "VARCHAR(64) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_status", "VARCHAR(20) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_payer_id", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_payer_amount", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_payer_fee", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_created_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_last_checked_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_local_state", "VARCHAR(32) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_abandoned_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_paid_at", "VARCHAR(40) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "rialit_reference", "VARCHAR(64) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_pay_id", "VARCHAR(64) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_callback_token", "VARCHAR(64) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_payment_url", "VARCHAR(500) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_status", "VARCHAR(32) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_amount", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_created_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_last_checked_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_webhook_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_confirmed_at", "BIGINT NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_local_state", "VARCHAR(32) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "tetraminator_abandoned_at", "BIGINT NULL");
     rxSafeAddColumn($connect, "Payment_report", "cubepay_authority",      "VARCHAR(64) NULL");
     rxSafeAddColumn($connect, "Payment_report", "cubepay_payment_link",   "VARCHAR(500) NULL");
     rxSafeAddColumn($connect, "Payment_report", "cubepay_method",         "VARCHAR(20) NULL");
@@ -3480,6 +3645,7 @@ try {
     rxSafeAddColumn($connect, "Payment_report", "atlaspay_order_id",      "VARCHAR(64) NULL");
     rxSafeAddColumn($connect, "Payment_report", "atlaspay_tracking_code", "VARCHAR(64) NULL");
     rxSafeAddColumn($connect, "Payment_report", "atlaspay_payment_url",   "VARCHAR(500) NULL");
+    rxSafeAddColumn($connect, "Payment_report", "atlaspay_receipt_url",   "VARCHAR(500) NULL");
     rxSafeAddColumn($connect, "Payment_report", "atlaspay_gateway_mode", "VARCHAR(10) NULL");
     rxSafeAddColumn($connect, "Payment_report", "atlaspay_total_amount", "BIGINT NULL");
     rxSafeAddColumn($connect, "Payment_report", "atlaspay_card_number", "VARCHAR(40) NULL");
@@ -3529,6 +3695,34 @@ try {
             @$connect->query("ALTER TABLE Payment_report ADD INDEX idx_pr_atlaspay_order (atlaspay_order_id)");
         }
     } catch (Throwable $e) {  }
+
+    rxSafeAddUniqueIndex($connect, "Payment_report", "uniq_pr_rialit_token", ["rialit_token"]);
+    rxSafeAddIndex($connect, "Payment_report", "idx_pr_rialit_created", "rialit_created_at");
+    rxSafeAddUniqueIndex($connect, "Payment_report", "uniq_pr_tetraminator_pay_id", ["tetraminator_pay_id"]);
+    rxSafeAddUniqueIndex($connect, "Payment_report", "uniq_pr_tetraminator_cb", ["tetraminator_callback_token"]);
+    rxSafeAddIndex($connect, "Payment_report", "idx_pr_tetraminator_created", "tetraminator_created_at");
+
+    try {
+        $connect->query("CREATE TABLE IF NOT EXISTS rialit_webhook_event (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            event_id VARCHAR(64) NOT NULL,
+            event_type VARCHAR(40) NOT NULL DEFAULT '',
+            token VARCHAR(64) NULL,
+            order_id VARCHAR(64) NULL,
+            payload MEDIUMTEXT NULL,
+            state VARCHAR(20) NOT NULL DEFAULT 'pending',
+            attempts INT NOT NULL DEFAULT 0,
+            next_attempt_at BIGINT NOT NULL DEFAULT 0,
+            last_error VARCHAR(255) NULL,
+            received_at BIGINT NOT NULL DEFAULT 0,
+            processed_at BIGINT NULL,
+            UNIQUE KEY uniq_rialit_event (event_id),
+            KEY idx_rialit_event_state (state, next_attempt_at),
+            KEY idx_rialit_event_order (order_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    } catch (Throwable $e) {
+        error_log('[table.php] rialit_webhook_event create: ' . $e->getMessage());
+    }
 
     try {
         $haveSrcIdx = $connect->query("SHOW INDEX FROM Payment_report WHERE Key_name = 'idx_pr_source_user'");
@@ -3592,7 +3786,14 @@ try {
     }
 
     try {
-        $connect->query("CREATE TABLE IF NOT EXISTS wallet_ledger (
+        $rxWalletHasPdo = isset($pdo) && $pdo instanceof PDO;
+        if ($rxWalletHasPdo && method_exists(\Faoxima\Payments\Fulfillment\FulfillmentRuntime::class, 'rx_pf_wallet_ready')) {
+            if (!\Faoxima\Payments\Fulfillment\FulfillmentRuntime::rx_pf_wallet_ready()) {
+                throw new RuntimeException('wallet_ledger schema reconciliation failed; inspect PAYMENT_FULFILLMENT_WALLET_SCHEMA_FAILED');
+            }
+            $rxWalletSchemaError = '';
+        } elseif (!$rxWalletHasPdo || !method_exists(\Faoxima\Payments\Fulfillment\FulfillmentRuntime::class, 'rx_pf_wallet_ready')) {
+            $connect->query("CREATE TABLE IF NOT EXISTS wallet_ledger (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             id_user VARCHAR(200) NOT NULL,
             direction ENUM('credit','debit') NOT NULL,
@@ -3608,17 +3809,14 @@ try {
             INDEX idx_wl_order (id_order),
             INDEX idx_wl_category (category)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-    } catch (Throwable $e) {
-        error_log('[table.php] wallet_ledger create: ' . $e->getMessage());
-    }
-
-    try {
-        $haveWlKey = $connect->query("SHOW COLUMNS FROM wallet_ledger LIKE 'fulfillment_key'");
-        if ($haveWlKey && $haveWlKey->num_rows === 0) {
-            $connect->query("ALTER TABLE wallet_ledger ADD COLUMN fulfillment_key VARCHAR(191) NULL, ADD UNIQUE KEY uniq_wl_fulfillment_key (fulfillment_key)");
+            $haveWlKey = $connect->query("SHOW COLUMNS FROM wallet_ledger LIKE 'fulfillment_key'");
+            if ($haveWlKey && $haveWlKey->num_rows === 0) {
+                $connect->query("ALTER TABLE wallet_ledger ADD COLUMN fulfillment_key VARCHAR(191) NULL, ADD UNIQUE KEY uniq_wl_fulfillment_key (fulfillment_key)");
+            }
         }
     } catch (Throwable $e) {
-        error_log('[table.php] wallet_ledger fulfillment_key: ' . $e->getMessage());
+        $rxWalletSchemaError = $e->getMessage();
+        error_log('[table.php] wallet_ledger create: ' . $e->getMessage());
     }
 
     try {
@@ -3650,8 +3848,8 @@ try {
     }
 
     try {
-        if (function_exists('rx_sbv_ddl')) {
-            foreach (rx_sbv_ddl() as $sbvTable => $sbvDdl) {
+        if (is_callable([\Faoxima\Payments\Receipts\Settings::class, 'ddl'])) {
+            foreach (\Faoxima\Payments\Receipts\Settings::ddl() as $sbvTable => $sbvDdl) {
                 if (!$connect->query($sbvDdl)) {
                     error_log('[table.php] ' . $sbvTable . ' create: ' . mysqli_error($connect));
                 }
@@ -3829,38 +4027,38 @@ try {
 
 
 try {
-    addFieldToTable("setting", "premium_emoji_status", "0", "VARCHAR(20)");
-    addFieldToTable("setting", "keyboard_styles_all", "{}", "TEXT");
-    addFieldToTable("setting", "account_keyboard_layout", null, "TEXT");
-    addFieldToTable("setting", "forced_miniapp_mode", "0", "VARCHAR(20)");
-    addFieldToTable("setting", "miniapp_ticket_mode", "0", "VARCHAR(20)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "premium_emoji_status", "0", "VARCHAR(20)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "keyboard_styles_all", "{}", "TEXT");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "account_keyboard_layout", null, "TEXT");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "forced_miniapp_mode", "0", "VARCHAR(20)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "miniapp_ticket_mode", "0", "VARCHAR(20)");
 } catch (Exception $e) {
     file_put_contents('error_log', '[table.php setting kb cols] ' . $e->getMessage() . "\n", FILE_APPEND);
 }
 
 try {
-    addFieldToTable("setting", "redis_enabled", "0", "VARCHAR(20)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "redis_enabled", "0", "VARCHAR(20)");
 } catch (Exception $e) {
     file_put_contents('error_log', '[table.php setting redis_enabled] ' . $e->getMessage() . "\n", FILE_APPEND);
 }
 
 try {
-    addFieldToTable("setting", "banner_start_status", "0", "VARCHAR(20)");
-    addFieldToTable("setting", "banner_start_file_id", "", "VARCHAR(255)");
-    addFieldToTable("setting", "banner_cart_status", "0", "VARCHAR(20)");
-    addFieldToTable("setting", "banner_cart_file_id", "", "VARCHAR(255)");
-    addFieldToTable("setting", "banner_buy_status", "0", "VARCHAR(20)");
-    addFieldToTable("setting", "banner_buy_file_id", "", "VARCHAR(255)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "banner_start_status", "0", "VARCHAR(20)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "banner_start_file_id", "", "VARCHAR(255)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "banner_cart_status", "0", "VARCHAR(20)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "banner_cart_file_id", "", "VARCHAR(255)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "banner_buy_status", "0", "VARCHAR(20)");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "banner_buy_file_id", "", "VARCHAR(255)");
 } catch (Exception $e) {
     file_put_contents('error_log', '[table.php setting banner cols] ' . $e->getMessage() . "\n", FILE_APPEND);
 }
 
 try {
-    addFieldToTable("setting", "start_media_status", "0", "VARCHAR(20) NULL DEFAULT '0'");
-    addFieldToTable("setting", "start_media_type", "", "VARCHAR(32) NULL DEFAULT ''");
-    addFieldToTable("setting", "start_media_file_id", "", "VARCHAR(512) NULL DEFAULT ''");
-    addFieldToTable("setting", "start_media_text", "", "VARCHAR(255) NULL DEFAULT ''");
-    addFieldToTable("setting", "start_media_entities", null, "TEXT NULL");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "start_media_status", "0", "VARCHAR(20) NULL DEFAULT '0'");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "start_media_type", "", "VARCHAR(32) NULL DEFAULT ''");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "start_media_file_id", "", "VARCHAR(512) NULL DEFAULT ''");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "start_media_text", "", "VARCHAR(255) NULL DEFAULT ''");
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "start_media_entities", null, "TEXT NULL");
 } catch (Exception $e) {
     file_put_contents('error_log', '[table.php setting start media cols] ' . $e->getMessage() . "\n", FILE_APPEND);
 }
@@ -3879,6 +4077,70 @@ try {
 }
 
 try {
+    \Faoxima\Core\Database\Db::addFieldToTable("setting", "config_file_custom_status", "0", "VARCHAR(20) NULL DEFAULT '0'");
+} catch (Throwable $e) {
+    file_put_contents('error_log', '[table.php setting config file naming col] ' . $e->getMessage() . "\n", FILE_APPEND);
+}
+
+try {
+    $connect->query("CREATE TABLE IF NOT EXISTS config_file_rule (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        panel_ref VARCHAR(191) NOT NULL DEFAULT '',
+        panel_code VARCHAR(100) NOT NULL DEFAULT '',
+        panel_name VARCHAR(191) NOT NULL DEFAULT '',
+        panel_type VARCHAR(50) NOT NULL DEFAULT '',
+        source VARCHAR(32) NOT NULL DEFAULT '',
+        source_service VARCHAR(191) NOT NULL DEFAULT '',
+        match_key VARCHAR(191) NOT NULL DEFAULT '',
+        match_label VARCHAR(255) NOT NULL DEFAULT '',
+        match_basis VARCHAR(20) NOT NULL DEFAULT '',
+        file_ext VARCHAR(20) NOT NULL DEFAULT '',
+        custom_filename VARCHAR(191) NOT NULL DEFAULT '',
+        custom_caption VARCHAR(1024) NOT NULL DEFAULT '',
+        is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+        created_at INT UNSIGNED NOT NULL DEFAULT 0,
+        updated_at INT UNSIGNED NOT NULL DEFAULT 0,
+        UNIQUE KEY uq_cfr_target (panel_ref, source, match_key),
+        KEY idx_cfr_panel (panel_ref)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+} catch (Throwable $e) {
+    file_put_contents('error_log', '[table.php config file rule table] ' . $e->getMessage() . "\n", FILE_APPEND);
+}
+
+try {
+    $connect->query("CREATE TABLE IF NOT EXISTS auto_file_delivery (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        id_invoice VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+        file_key CHAR(64) NOT NULL,
+        status VARCHAR(16) NOT NULL DEFAULT 'failed',
+        detail VARCHAR(500) NOT NULL DEFAULT '',
+        attempts INT UNSIGNED NOT NULL DEFAULT 0,
+        created_at INT UNSIGNED NOT NULL DEFAULT 0,
+        updated_at INT UNSIGNED NOT NULL DEFAULT 0,
+        UNIQUE KEY uniq_afd_invoice_file (id_invoice, file_key),
+        KEY idx_afd_invoice_status (id_invoice, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+} catch (Throwable $e) {
+    file_put_contents('error_log', '[table.php auto file delivery table] ' . $e->getMessage() . "\n", FILE_APPEND);
+}
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS auto_file_delivery_queue (
+    id_invoice VARCHAR(200) NOT NULL PRIMARY KEY,
+    id_user VARCHAR(191) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    next_attempt_at INT UNSIGNED NOT NULL,
+    blocked_until INT UNSIGNED NOT NULL DEFAULT 0,
+    KEY idx_afdq_due (status, next_attempt_at),
+    KEY idx_afdq_blocked (blocked_until)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+$pdo->exec("INSERT INTO auto_file_delivery_queue (id_invoice, id_user, next_attempt_at)
+    SELECT DISTINCT i.id_invoice, i.id_user, UNIX_TIMESTAMP()
+    FROM auto_file_delivery f JOIN invoice i ON i.id_invoice = f.id_invoice
+    WHERE f.status = 'retry' AND i.Status IN ('active', 'sendedwarn', 'send_on_hold')
+    ON DUPLICATE KEY UPDATE next_attempt_at = auto_file_delivery_queue.next_attempt_at");
+
+try {
     $connect->query("DELETE FROM textbot WHERE id_text IN ('miniapp_suggest_2','miniapp_suggest_3','miniapp_suggest_4')");
 } catch (Exception $e) {}
 
@@ -3889,7 +4151,14 @@ try {
     rxSafeAddIndex($connect, "invoice",         "idx_invoice_username", "username",         191);
     rxSafeAddIndex($connect, "invoice",         "idx_invoice_location", "Service_location", 191);
     rxSafeAddIndex($connect, "invoice",         "idx_invoice_status",   "Status",            60);
+    rxSafeAddIndex($connect, "invoice",         "idx_invoice_time_cron", "time_cron");
+    rxSafeAddCompositeIndex($connect, "Payment_report", "idx_pr_status_method", ["payment_Status", "Payment_Method"]);
     rxSafeAddUniqueIndex($connect, "invoice", "uniq_invoice_username", ["username"], ["username" => 191]);
+    $invoiceNameIndex = $connect->query("SHOW INDEX FROM invoice WHERE Key_name = 'uniq_invoice_username'");
+    if (!$invoiceNameIndex || $invoiceNameIndex->num_rows === 0) {
+        error_log('[table.php] invoice username uniqueness is not installed; review legacy duplicates before rebuilding the index.');
+    }
+
     rxSafeAddIndex($connect, "user",            "idx_user_checkstatus", "checkstatus");
     rxSafeAddIndex($connect, "support_message", "idx_sm_tracking",      "Tracking");
     rxSafeAddIndex($connect, "support_message", "idx_sm_iduser",        "iduser");
@@ -3951,6 +4220,7 @@ try {
         'manualsell','departman','support_message','wheel_list','botsaz','app','logs_api','category',
         'reagent_report','crypto_wallets','crypto_verified_hashes','crypto_sender_locks','premium_emojis',
         'nm_config_stock','nm_stock_shelves','nm_config_stock_log','nm_stock_product_map','cron_runtime_state','processed_updates',
+        'config_file_rule',
     ];
     $rxEngRes = $connect->query("SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND ENGINE IS NOT NULL AND ENGINE <> 'InnoDB'");
     if ($rxEngRes) {
@@ -4029,3 +4299,64 @@ try {
     file_put_contents('error_log', '[table.php kb defaults cleanup] ' . $rxSeedErr->getMessage() . "\n", FILE_APPEND);
 }
 
+try {
+    foreach (\Faoxima\Core\Database\TextbotTemporary::ddl() as $rxTextbotTempDdl) {
+        $pdo->exec($rxTextbotTempDdl);
+    }
+} catch (Throwable $e) {
+    file_put_contents('error_log', '[table.php textbot temp tables] ' . $e->getMessage() . "\n", FILE_APPEND);
+}
+
+if (!empty($rxWalletSchemaError)) {
+    throw new RuntimeException('wallet_ledger upgrade failed: ' . $rxWalletSchemaError);
+}
+
+if ($rxRenewalIdentifierProblems !== []) {
+    throw new RuntimeException('renewal identifier upgrade failed: ' . implode('; ', $rxRenewalIdentifierProblems));
+}
+
+
+// These migrations depend on tables created by the earlier installation stages.
+rxSafeAddColumn($connect, 'user', 'ui_section', 'VARCHAR(24) NULL');
+rxSafeAddColumn($connect, 'invoice', 'inboundid', 'TEXT NULL');
+rxSafeAddColumn($connect, 'service_other', 'recheck_after', 'INT UNSIGNED NOT NULL DEFAULT 0');
+rxSafeAddCompositeIndex($connect, 'service_other', 'idx_service_other_recheck', ['recheck_after', 'id']);
+foreach (['user' => ['ui_section'], 'invoice' => ['inboundid'], 'service_other' => ['recheck_after']] as $rxTable => $rxColumns) {
+    foreach ($rxColumns as $rxColumn) {
+        if (!\Faoxima\Core\Database\Db::rxTableColumnPresent($pdo, $rxTable, $rxColumn)) {
+            throw new RuntimeException("{$rxTable}.{$rxColumn} upgrade failed");
+        }
+    }
+}
+try {
+    \Faoxima\Admin\Activity\ActivitySchema::install($pdo, false);
+} catch (Throwable $error) {
+    // Some managed databases grant table access separately from the TRIGGER privilege.
+    error_log('[table.php activity setup] ' . $error->getMessage());
+}
+
+\Faoxima\Admin\Reporting\ManualSales::install($pdo);
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS admin_login_attempt (
+    client_key CHAR(64) COLLATE utf8mb4_bin NOT NULL,
+    window_started INT UNSIGNED NOT NULL,
+    attempts SMALLINT UNSIGNED NOT NULL,
+    PRIMARY KEY (client_key, window_started),
+    KEY idx_admin_login_window (window_started)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+
+// Repair databases that have already run the preview migration with an ASCII key.
+$rxLoginKey = $pdo->query("SHOW FULL COLUMNS FROM admin_login_attempt WHERE Field = 'client_key'")->fetch(PDO::FETCH_ASSOC);
+if (($rxLoginKey['Collation'] ?? '') !== 'utf8mb4_bin') {
+    $pdo->exec('ALTER TABLE admin_login_attempt CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_bin');
+}
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS panel_health (
+    panel_code VARCHAR(191) NOT NULL PRIMARY KEY,
+    checked_at INT UNSIGNED NOT NULL,
+    successful_at INT UNSIGNED NULL,
+    reachable TINYINT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+$pdo->exec(\Faoxima\Api\Runtime\Auth::sessionTableDefinition());
+\Faoxima\Admin\Security\WebAccess::migrateCredentials($pdo);

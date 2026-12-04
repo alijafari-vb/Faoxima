@@ -1,7 +1,7 @@
 <?php
 
-$botinfo = select("botsaz", "*", "bot_token", $ApiToken, "select");
-$userbot = select("user", "*", "id", $botinfo['id_user'], "select");
+$botinfo = \Faoxima\Core\Database\Db::select("botsaz", "*", "bot_token", $ApiToken, "select");
+$userbot = \Faoxima\Core\Database\Db::select("user", "*", "id", $botinfo['id_user'], "select");
 $hide_panel = json_decode($botinfo['hide_panel'], true);
 $text_bot_var =  json_decode(file_get_contents('text.json'), true);
 
@@ -13,8 +13,8 @@ $keyboarddate = array(
     'text_support' => $text_bot_var['btn_keyboard']['support'],
     'text_Admin' => "👨‍💼 پنل مدیریت",
 );
-$list_admin = select("botsaz", "*", "bot_token", $ApiToken, "select");
-$admin_idsmain = select("admin", "id_admin", null, null, "FETCH_COLUMN");
+$list_admin = \Faoxima\Core\Database\Db::select("botsaz", "*", "bot_token", $ApiToken, "select");
+$admin_idsmain = \Faoxima\Core\Database\Db::select("admin", "id_admin", null, null, "FETCH_COLUMN");
 if (!in_array($from_id, json_decode($list_admin['admin_ids'], true)) && !in_array($from_id, $admin_idsmain)) unset($keyboarddate['text_Admin']);
 $keyboard = ['keyboard' => [], 'resize_keyboard' => true];
 $tempArray = [];
@@ -94,7 +94,7 @@ $keyboardprice = json_encode([
         ],
         [
             ['text' => "💰 تنظیم قیمت محصول"],
-            ['text' => "✏️ تنظیم نام پلن"],
+            ['text' => "✏️ تنظیم نام محصول"],
         ],
         [
             ['text' => "بازگشت به منوی ادمین"]
@@ -111,7 +111,7 @@ $keyboard_change_price = json_encode([
         ],
         [
             ['text' => "🔑 دکمه تست"],
-            ['text' => "🛒 دکمه اشتراک‌های من"]
+            ['text' => "🛒 دکمه سرویس های من"]
         ],
         [
             ['text' => "👤 دکمه حساب کاربری"],
@@ -154,7 +154,7 @@ $list_marzban_panel_user = json_encode($list_marzban_panel_users);
 
 $payment = json_encode([
     'inline_keyboard' => [
-        [['text' => "💰 پرداخت و دریافت اشتراک", 'callback_data' => "confirmandgetservice"]],
+        [['text' => "💰 پرداخت و دریافت سرویس", 'callback_data' => "confirmandgetservice"]],
         [['text' => "🏠 بازگشت به منوی اصلی",  'callback_data' => "backuser"]]
     ]
 ]);
@@ -169,7 +169,7 @@ function KeyboardProduct($location, $query, $pricediscount, $datakeyboard, $stat
 {
     global $pdo, $textbotlang;
     $product = ['inline_keyboard' => []];
-    $statusshowprice = select("shopSetting", "*", "Namevalue", "statusshowprice", "select")['value'];
+    $statusshowprice = \Faoxima\Core\Database\Db::select("shopSetting", "*", "Namevalue", "statusshowprice", "select")['value'];
     $stmt = $pdo->prepare($query);
     $stmt->execute();
     $valuetow = $valuetow != null ? "-$valuetow" : "";
@@ -195,7 +195,7 @@ function KeyboardProduct($location, $query, $pricediscount, $datakeyboard, $stat
             ['text' =>  $result['name_product'], 'callback_data' => "{$datakeyboard}{$result['code_product']}{$valuetow}"]
         ];
     }
-    if ($statuscustom) $product['inline_keyboard'][] = [['text' => str_replace('سرویس', 'اشتراک', $textbotlang['users']['customsellvolume']['title']), 'callback_data' => $customvolume]];
+    if ($statuscustom) $product['inline_keyboard'][] = [['text' => $textbotlang['users']['customsellvolume']['title'], 'callback_data' => $customvolume]];
     $product['inline_keyboard'][] = [
         ['text' => $textbotlang['users']['stateus']['backinfo'], 'callback_data' => $backuser],
     ];

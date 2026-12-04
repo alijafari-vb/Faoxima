@@ -32,7 +32,7 @@
         invalid: ['درخواست نامعتبر', 'فایل انتخاب‌شده معتبر نیست.'],
         unsupported: ['نمایش پشتیبانی نمی‌شود', 'این فایل جزو فایل‌های لاگ نیست.'],
         auth: ['نشست منقضی شده', 'برای ادامه دوباره وارد پنل شوید.'],
-        forbidden: ['دسترسی مجاز نیست', 'آی‌پی شما اجازه دسترسی به این بخش را ندارد.'],
+        forbidden: ['دسترسی مجاز نیست', 'برای مشاهدهٔ گزارش خطاها، حساب مدیر کل لازم است.'],
         network: ['خطا در ارتباط با سرور', 'اتصال برقرار نشد یا پاسخ نامعتبر بود. دوباره تلاش کنید.'],
         server: ['خطای سرور', 'پردازش درخواست با خطا مواجه شد.']
     };
@@ -130,7 +130,10 @@
             return r.text().then(function (t) {
                 var d = null;
                 try { d = JSON.parse(t); } catch (e) {}
-                if (!d) return { status: r.status, data: { ok: false, code: r.status === 401 ? 'auth' : (r.status === 403 ? 'forbidden' : 'server') } };
+                if (!d || d.ok !== true) {
+                    var accessCode = r.status === 401 ? 'auth' : (r.status === 403 ? 'forbidden' : 'server');
+                    d = Object.assign({ ok: false, code: accessCode }, d || {});
+                }
                 return { status: r.status, data: d };
             });
         }, function () {
@@ -363,7 +366,7 @@
         }
         if (state.q !== '') parts.push(h('span', {}, ['جستجو: «', h('b', { text: state.q }), '»']));
         if (state.view === 'all' && anyLevel()) parts.push(h('span', { text: 'فیلتر شدت فعال است' }));
-        if (state.refreshError) parts.push(h('span', { class: 'lv-bad', text: 'آخرین بازخوانی ناموفق بود' }));
+        if (state.refreshError) parts.push(h('span', { class: 'lv-bad', text: 'بازخوانی ناموفق بود' }));
         parts.forEach(function (p) { el.lvScope.appendChild(p); });
     }
 

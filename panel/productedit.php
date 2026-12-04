@@ -1,168 +1,45 @@
 <?php
+
+require_once __DIR__ . '/../src/bootstrap.php';
+$adminWebPage = 'productedit.php';
+
+// legacy runtime bootstrap (global scope): session settings, config.php, ad_boot.php and library loads
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_httponly', '1');
-session_start();
+\Faoxima\Admin\Web\Support\Csrf::fx_session_start();
 require_once __DIR__ . '/../config.php';
 if (!@include_once __DIR__ . '/lib/ad_boot.php') { http_response_code(503); header('Retry-After: 3600'); exit; }
-require_once __DIR__ . '/lib/icons.php';
 require_once __DIR__ . '/../function.php';
 
-$query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
-$query->bindParam("username", $_SESSION["user"], PDO::PARAM_STR);
-$query->execute();
-$result = $query->fetch(PDO::FETCH_ASSOC);
-
-if (!isset($_SESSION["user"]) || !$result) {
-    header('Location: login.php');
+if (\Faoxima\Admin\Web\Pages\ProducteditRequest::handle(
+        id_product: $id_product,
+        infomesssage: $infomesssage,
+        listcategory: $listcategory,
+        listpanel: $listpanel,
+        panelTypeMap: $panelTypeMap,
+        pdo: $pdo ?? null,
+        product: $product,
+        query: $query,
+        result: $result,
+        statusmessage: $statusmessage
+    ) !== true) {
+    unset($adminWebPage);
     return;
 }
 
-$statusmessage = false;
-$infomesssage  = "";
-$id_product    = htmlspecialchars($_GET['id'], ENT_QUOTES, 'UTF-8');
-$product       = select("product", "*", "id", $id_product, "select");
-
-$panelQuery = $pdo->prepare("SELECT name_panel, type FROM marzban_panel ORDER BY (position = 0) ASC, position ASC, id ASC");
-$panelQuery->execute();
-$listpanel = $panelQuery->fetchAll(PDO::FETCH_ASSOC);
-
-$panelTypeMap = [];
-foreach ($listpanel as $panelRow) {
-    $panelTypeMap[$panelRow['name_panel']] = $panelRow['type'];
-}
-
-$catQuery = $pdo->prepare("SELECT remark FROM category ORDER BY (position = 0) ASC, position ASC, id ASC");
-$catQuery->execute();
-$listcategory = $catQuery->fetchAll(PDO::FETCH_COLUMN);
-
-if ($product == false) {
-    $statusmessage = true;
-    $infomesssage  = "محصول مورد نظر یافت نشد!";
-} else {
-    if (isset($_GET['action']) && $_GET['action'] == "save") {
-        $submittedName = trim((string) ($_POST['name_product'] ?? ''));
-        $name_product = $submittedName === '' ? $product['name_product'] : htmlspecialchars($submittedName, ENT_QUOTES, 'UTF-8');
-        $prodcutcheck = select("product", "*", "name_product", $name_product, "count");
-        if ($product['name_product'] != $name_product && $prodcutcheck != 0) {
-            $statusmessage = true;
-            $infomesssage  = "نام پلن تکراری است.";
-        } else {
-            if ($product['name_product'] != $name_product) {
-                update("product", "name_product", $name_product, "id", $id_product);
-            }
-        }
-
-        $price_product = htmlspecialchars($_POST['price_product'], ENT_QUOTES, 'UTF-8');
-        if (!is_numeric($price_product)) {
-            $statusmessage = true; $infomesssage = "مبلغ محصول باید عدد باشد";
-        } elseif ($product['price_product'] != $price_product) {
-            update("product", "price_product", $price_product, "id", $id_product);
-        }
-
-        $Volume_constraint = htmlspecialchars($_POST['Volume_constraint'], ENT_QUOTES, 'UTF-8');
-        if (!is_numeric($Volume_constraint)) {
-            $statusmessage = true; $infomesssage = "حجم محصول باید عدد باشد";
-        } elseif ($product['Volume_constraint'] != $Volume_constraint) {
-            update("product", "Volume_constraint", $Volume_constraint, "id", $id_product);
-        }
-
-        $Service_time = htmlspecialchars($_POST['Service_time'], ENT_QUOTES, 'UTF-8');
-        if (!is_numeric($Service_time)) {
-            $statusmessage = true; $infomesssage = "زمان محصول باید عدد باشد";
-        } elseif ($product['Service_time'] != $Service_time) {
-            update("product", "Service_time", $Service_time, "id", $id_product);
-        }
-
-        $agent = htmlspecialchars($_POST['agent'], ENT_QUOTES, 'UTF-8');
-        if (!in_array($agent, ['f', 'n', 'n2'])) {
-            $statusmessage = true; $infomesssage = "گروه کاربری نامعتبر است";
-        } elseif ($product['agent'] != $agent) {
-            update("product", "agent", $agent, "id", $id_product);
-        }
-
-        $categoryArr = explode(',', (string)($_POST['category_csv'] ?? ''));
-        $newCategory = trim((string)($_POST['category_new'] ?? ''));
-        if ($newCategory !== '') $categoryArr[] = $newCategory;
-        $categoryArr = array_values(array_unique(array_filter(array_map(function ($v) {
-            return htmlspecialchars(trim((string)$v), ENT_QUOTES, 'UTF-8');
-        }, $categoryArr), function ($v) { return $v !== ''; })));
-        $category = implode(',', $categoryArr);
-        foreach ($categoryArr as $catValue) {
-            $catCheck = $pdo->prepare("SELECT COUNT(*) FROM category WHERE remark = :r");
-            $catCheck->execute([':r' => $catValue]);
-            if ((int)$catCheck->fetchColumn() === 0) {
-                $pdo->prepare("INSERT IGNORE INTO category (remark) VALUES (:r)")->execute([':r' => $catValue]);
-            }
-        }
-        if ($product['category'] != $category) {
-            update("product", "category", $category, "id", $id_product);
-        }
-
-        $locationArr = explode(',', (string)($_POST['Location_csv'] ?? ''));
-        $locationArr = array_values(array_unique(array_filter(array_map(function ($v) {
-            return htmlspecialchars(trim((string)$v), ENT_QUOTES, 'UTF-8');
-        }, $locationArr), function ($v) { return $v !== ''; })));
-        if (in_array('/all', $locationArr, true)) $locationArr = ['/all'];
-        $locationPost = implode(',', $locationArr);
-        if ($product['Location'] != $locationPost) {
-            update("product", "Location", $locationPost, "id", $id_product);
-        }
-
-        $note = htmlspecialchars($_POST['note'], ENT_QUOTES, 'UTF-8');
-        if ($product['note'] != $note) {
-            update("product", "note", $note, "id", $id_product);
-        }
-
-        $ipLimitRaw = trim((string)($_POST['ip_limit'] ?? '0'));
-        if ($ipLimitRaw === '' || !ctype_digit($ipLimitRaw) || (int)$ipLimitRaw > 50) {
-            $statusmessage = true; $infomesssage = "محدودیت IP باید عددی بین ۰ تا ۵۰ باشد";
-        } else {
-            $ipLimit = (string)(int)$ipLimitRaw;
-            if ((string)($product['ip_limit'] ?? '0') != $ipLimit) {
-                update("product", "ip_limit", $ipLimit, "id", $id_product);
-            }
-        }
-
-        $hwidLimitRaw = trim((string)($_POST['hwid_limit'] ?? '0'));
-        if ($hwidLimitRaw === '' || !ctype_digit($hwidLimitRaw) || (int)$hwidLimitRaw > 50) {
-            $statusmessage = true; $infomesssage = "محدودیت HWID باید عددی بین ۰ تا ۵۰ باشد";
-        } else {
-            $hwidLimit = (string)(int)$hwidLimitRaw;
-            if ((string)($product['hwid_limit'] ?? '0') != $hwidLimit) {
-                update("product", "hwid_limit", $hwidLimit, "id", $id_product);
-            }
-        }
-
-        $symbolicLimitUsersRaw = trim((string)($_POST['symbolic_limit_users'] ?? '0'));
-        if ($symbolicLimitUsersRaw === '' || !ctype_digit($symbolicLimitUsersRaw) || (int)$symbolicLimitUsersRaw > 50) {
-            $statusmessage = true; $infomesssage = "تعداد کاربر Limiet باید عددی بین ۰ تا ۵۰ باشد";
-        } else {
-            $symbolicLimitUsers = (string)(int)$symbolicLimitUsersRaw;
-            $symbolicLimitEnabled = (!empty($_POST['symbolic_limit_enabled']) && (int)$symbolicLimitUsers > 0) ? '1' : '0';
-            if ((string)($product['symbolic_limit_users'] ?? '0') != $symbolicLimitUsers) {
-                update("product", "symbolic_limit_users", $symbolicLimitUsers, "id", $id_product);
-            }
-            if ((string)($product['symbolic_limit_enabled'] ?? '0') != $symbolicLimitEnabled) {
-                update("product", "symbolic_limit_enabled", $symbolicLimitEnabled, "id", $id_product);
-            }
-        }
-
-        if (!$statusmessage) {
-            header('Location: product.php');
-            exit;
-        }
-    }
-}
+unset($adminWebPage);
 ?>
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ویرایش محصول | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=flat50">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/product-pricing.css?v=compact-1">
 <script src="js/money-input.js?v=fx1" defer></script>
-<script src="js/theme.js?v=flat50" defer>
+<script src="js/product-pricing.js?v=compact-1" defer></script>
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -177,60 +54,47 @@ if ($product == false) {
             <div class="page-head">
                 <div>
                     <div class="page-head__title">
-                        <?php echo icon('pen-to-square', 'svg-icon svg-lg'); ?>
+                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('pen-to-square', 'svg-icon svg-lg'); ?>
                         ویرایش محصول
                     </div>
                     <div class="page-head__sub">
                         <a href="product.php" class="text-link">
-                            <?php echo icon('arrow-right', 'svg-icon'); ?> بازگشت به لیست محصولات
+                            <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right', 'svg-icon'); ?> بازگشت به لیست محصولات
                         </a>
                     </div>
                 </div>
             </div>
 
-            <div class="card">
-
+            <div class="card product-editor">
                 <?php if ($statusmessage): ?>
                     <div class="alert alert-error">
-                        <?php echo icon('circle-exclamation', 'svg-icon'); ?>
-                        <span><?php echo $infomesssage; ?></span>
+                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-exclamation', 'svg-icon'); ?>
+                        <span><?= htmlspecialchars($infomesssage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
                     </div>
                 <?php endif; ?>
 
                 <?php if ($product): ?>
                 <form action="productedit.php?action=save&id=<?php echo $id_product; ?>" method="POST">
+                    <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
 
                     <div class="form-group">
-                        <label class="form-label">نام پلن</label>
-                        <input type="text" name="name_product" class="form-control" value="<?php echo htmlspecialchars($product['name_product'], ENT_QUOTES, 'UTF-8'); ?>">
+                        <label for="product-name" class="form-label">نام محصول</label>
+                        <input type="text" id="product-name" name="name_product" class="form-control" value="<?php echo htmlspecialchars($product['name_product'], ENT_QUOTES, 'UTF-8'); ?>" required>
                     </div>
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label class="form-label">قیمت (T)</label>
-                            <input type="text" name="price_product" class="form-control" data-money value="<?php echo htmlspecialchars($product['price_product'], ENT_QUOTES, 'UTF-8'); ?>" required>
+                            <label for="product-volume" class="form-label">حجم (گیگابایت)</label>
+                            <input type="number" id="product-volume" name="Volume_constraint" class="form-control" min="0" step="any" value="<?= htmlspecialchars($product['Volume_constraint'], ENT_QUOTES, 'UTF-8') ?>" required>
                         </div>
                         <div class="form-group">
-                            <label class="form-label">حجم (GB)</label>
-                            <input type="number" name="Volume_constraint" class="form-control" value="<?php echo htmlspecialchars($product['Volume_constraint'], ENT_QUOTES, 'UTF-8'); ?>" required>
+                            <label for="product-duration" class="form-label">مدت (روز)</label>
+                            <input type="number" id="product-duration" name="Service_time" class="form-control" min="0" value="<?= htmlspecialchars($product['Service_time'], ENT_QUOTES, 'UTF-8') ?>" required>
                         </div>
                     </div>
+                    <?php $pricingProduct = $product; $pricingPrefix = 'edit'; require __DIR__ . '/lib/product_pricing.php'; ?>
 
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">زمان (روز)</label>
-                            <input type="number" name="Service_time" class="form-control" value="<?php echo htmlspecialchars($product['Service_time'], ENT_QUOTES, 'UTF-8'); ?>" required>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">نوع کاربر</label>
-                            <select name="agent" class="form-control">
-                                <option value="f"  <?php if ($product['agent']=='f')  echo 'selected'; ?>>کاربر عادی</option>
-                                <option value="n"  <?php if ($product['agent']=='n')  echo 'selected'; ?>>نماینده معمولی</option>
-                                <option value="n2" <?php if ($product['agent']=='n2') echo 'selected'; ?>>نماینده پیشرفته</option>
-                            </select>
-                        </div>
-                    </div>
-
+                    <details class="product-editor__options" open><summary>پنل‌های ارائه‌دهنده</summary>
                     <div class="form-group">
                         <label class="form-label">پنل (لوکیشن) <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
                         <?php
@@ -262,10 +126,12 @@ if ($product == false) {
                         <input type="hidden" name="Location_csv" id="edit_product_panel_hidden" data-panel-hidden value="<?php echo htmlspecialchars((string)($product['Location'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
                     </div>
 
+                    </details>
+                    <details class="product-editor__options" data-product-options><summary>محدودیت اتصال و تعداد دستگاه‌ها</summary>
                     <div class="form-group">
                         <label class="form-label">محدودیت IP</label>
                         <input type="number" name="ip_limit" id="edit_product_ip_limit" class="form-control" min="0" max="50" step="1" value="<?php echo htmlspecialchars((string)($product['ip_limit'] ?? '0'), ENT_QUOTES, 'UTF-8'); ?>">
-                        <small style="color:var(--text-muted)" id="edit_product_ip_limit_hint">مقدار ۰ به معنی بدون محدودیت است. تغییر این مقدار فقط روی خریدهای بعدی اعمال می‌شود و اشتراک‌های فعال فعلی را تغییر نمی‌دهد.</small>
+                        <small style="color:var(--text-muted)" id="edit_product_ip_limit_hint">مقدار ۰ به معنی بدون محدودیت است. تغییر این مقدار فقط روی خریدهای بعدی اعمال می‌شود و سرویس‌های فعال فعلی را تغییر نمی‌دهد.</small>
                     </div>
 
                     <div class="form-group">
@@ -283,6 +149,8 @@ if ($product == false) {
                         <small style="color:var(--text-muted)">این گزینه کاملاً نمایشی و مستقل از محدودیت واقعی IP (fail2ban) است و برای هر نوع پنل قابل استفاده است. در صورت فعال بودن، فقط تعداد کاربر تعیین‌شده به کاربر نمایش داده می‌شود و هیچ اطلاعات IP/دستگاه متصل نشان داده نمی‌شود.</small>
                     </div>
 
+                    </details>
+                    <details class="product-editor__options"><summary>دسته‌بندی و یادداشت</summary>
                     <div class="form-group">
                         <label class="form-label">دسته‌بندی <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
                         <?php
@@ -313,9 +181,10 @@ if ($product == false) {
                         <textarea name="note" class="form-control" rows="3"><?php echo htmlspecialchars($product['note'], ENT_QUOTES, 'UTF-8'); ?></textarea>
                     </div>
 
-                    <button type="submit" class="btn btn-primary btn-block">
-                        <?php echo icon('check', 'svg-icon'); ?> ذخیره تغییرات
-                    </button>
+                    </details>
+                    <div class="product-editor__footer"><button type="submit" class="btn btn-primary">
+                        <?php echo \Faoxima\Admin\Web\Support\Icons::icon('check', 'svg-icon'); ?> ذخیره تغییرات
+                    </button></div>
 
                 </form>
                 <?php endif; ?>

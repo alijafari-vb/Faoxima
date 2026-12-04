@@ -1,0 +1,248 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Faoxima\Services\Subscriptions;
+
+use PDO;
+
+final class SubscriptionInvoice
+{
+    public static function holdChange(PDO $pdo, string $invoiceId): bool
+    {
+        return \Faoxima\Orders\Checkout\Checkout::holdConfirmation($pdo, 'subscription', 'change', $invoiceId);
+    }
+
+    public static function releaseChange(PDO $pdo, string $invoiceId): void
+    {
+        \Faoxima\Orders\Checkout\Checkout::releaseConfirmation($pdo, 'subscription', 'change', $invoiceId);
+    }
+
+    public static function canExtend(array $invoice): bool
+    {
+        return in_array($invoice['Status'] ?? '', [
+            'active', 'sendedwarn', 'end_of_time', 'end_of_volume', 'expired', 'limited', 'send_on_hold', 'on_hold',
+        ], true);
+    }
+
+    public static function find(PDO $pdo, string $owner, string $username, ?string $invoiceId = null): ?array
+    {
+        $params = [$owner, $username];
+        $scope = 'id_user = ? AND BINARY username = ? AND ' . ServiceSearch::ADMIN_STATUS;
+        if ($invoiceId !== null) {
+            $scope .= ' AND BINARY id_invoice = ?';
+            $params[] = $invoiceId;
+        }
+        $stmt = $pdo->prepare("SELECT * FROM invoice WHERE $scope LIMIT 2");
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return count($rows) === 1 ? $rows[0] : null;
+    }
+
+    public static function sharesPanelAccount(PDO $pdo, array $invoice): bool
+    {
+        $stmt = $pdo->prepare('SELECT 1 FROM invoice WHERE Service_location = ? AND BINARY username = ?
+            AND BINARY id_invoice <> ? AND ' . ServiceSearch::ADMIN_STATUS . ' LIMIT 1');
+        $stmt->execute([$invoice['Service_location'], $invoice['username'], $invoice['id_invoice']]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public static function forPanelEvent(PDO $pdo, string $username, ?string $panelCode): ?array
+    {
+        $sql = 'SELECT invoice.* FROM invoice WHERE username = ? AND BINARY username = ? AND ' . ServiceSearch::ADMIN_STATUS;
+        $params = [$username, $username];
+        if ($panelCode !== null) {
+            if ($panelCode === '' || strlen($panelCode) > 191) {
+                return null;
+            }
+            $sql .= ' AND EXISTS (SELECT 1 FROM marzban_panel AS panel WHERE panel.name_panel = invoice.Service_location AND BINARY panel.code_panel = ?)';
+            $params[] = $panelCode;
+        }
+        $stmt = $pdo->prepare($sql . ' LIMIT 2');
+        $stmt->execute($params);
+        $matches = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return count($matches) === 1 ? $matches[0] : null;
+    }
+
+    public static function hasOpenTransfer(PDO $pdo, string $id): bool
+    {
+        try {
+            $stmt = $pdo->prepare("SELECT 1 FROM service_other
+                WHERE type IN ('change_location', 'transfertouser') AND status IN ('pending', 'review')
+                AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.invoice_id')) = ? LIMIT 1");
+            $stmt->execute([$id]);
+            return $stmt->fetchColumn() !== false;
+        } catch (\PDOException $error) {
+            if (in_array($error->getCode(), ['42S02', '42S22'], true)) {
+                return false;
+            }
+            throw $error;
+        }
+    }
+
+    public static function pendingMutation(PDO $pdo, array $invoice, ?int $ignoreServiceOperation = null): ?string
+    {
+        $id = (string) $invoice['id_invoice'];
+        $owner = (string) $invoice['id_user'];
+        $name = (string) $invoice['username'];
+        $queries = [
+            ['برای این اشتراک درخواست بازگشت وجه باز است.',
+                "SELECT 1 FROM cancel_service WHERE BINARY id_invoice = ? AND status IN ('waiting', 'processing') LIMIT 1", [$id]],
+            ['عملیات قبلی این اشتراک هنوز در حال بررسی است.',
+                "SELECT 1 FROM service_other WHERE id_user = ? AND BINARY username = ?
+                 AND status IN ('pending', 'review', 'processing')
+                 AND type IN ('wallet_renewal', 'extra_user', 'extra_time_user', 'change_location', 'transfertouser')
+                 AND id <> ? AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(value), value, NULL), '$.invoice_id')), ?) = ?
+                 LIMIT 1", [$owner, $name, $ignoreServiceOperation ?? 0, $id, $id]],
+            ['پرداخت یکی از سفارش‌های این اشتراک هنوز باز است.',
+                "SELECT 1 FROM Payment_report WHERE id_user = ?
+                 AND LOWER(payment_Status) IN ('unpaid', 'waiting', 'pending', 'processing', 'reconciling', 'manual_review')
+                 AND SUBSTRING_INDEX(id_invoice, '|', 1) IN ('getextenduser', 'getextravolumeuser', 'getextratimeuser')
+                 AND BINARY SUBSTRING_INDEX(SUBSTRING_INDEX(id_invoice, '|', -1), '%', 1) = ? LIMIT 1", [$owner, $name]],
+            ['ابتدا وضعیت تمدید رزرو‌شده را مشخص کنید.',
+                "SELECT 1 FROM queued_renewal WHERE BINARY id_invoice = ? AND status IN ("
+                 . \Faoxima\Services\Renewal\ReservationStore::unresolvedSql() . ') LIMIT 1', [$id]],
+        ];
+        foreach ($queries as [$message, $sql, $params]) {
+            try {
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute($params);
+            } catch (\PDOException $error) {
+                if ($error->getCode() === '42S22' && str_contains($sql, 'FROM cancel_service')) {
+                    $stmt = $pdo->prepare("SELECT 1 FROM cancel_service WHERE id_user = ? AND BINARY username = ? AND status IN ('waiting', 'processing') LIMIT 1");
+                    $stmt->execute([$owner, $name]);
+                } else {
+                    throw $error;
+                }
+            }
+            if ($stmt->fetchColumn() !== false) {
+                return $message;
+            }
+        }
+        return null;
+    }
+
+    public static function forPayment(
+        PDO $pdo, string $owner, string $username, array $reference, ?int $paymentCreatedAt = null
+    ): ?array {
+        $id = (string) ($reference['invoice_id'] ?? '');
+        $panel = (string) ($reference['invoice_panel'] ?? '');
+        if ($id !== '') {
+            $invoice = self::find($pdo, $owner, $username, $id);
+            return $invoice !== null && ($panel === '' || $panel === $invoice['Service_location'])
+                && !self::sharesPanelAccount($pdo, $invoice) ? $invoice : null;
+        }
+
+        // A legacy name is safe only when no other row (including archived rows) used it.
+        $stmt = $pdo->prepare('SELECT * FROM invoice WHERE BINARY username = ? LIMIT 2');
+        $stmt->execute([$username]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) !== 1 || (string) $rows[0]['id_user'] !== $owner
+            || $paymentCreatedAt === null || (int) $rows[0]['time_sell'] <= 0
+            || (int) $rows[0]['time_sell'] > $paymentCreatedAt) {
+            return null;
+        }
+
+        return self::find($pdo, $owner, $username, (string) $rows[0]['id_invoice']);
+    }
+
+    public static function paymentTime(string $raw): ?int
+    {
+        $raw = ServiceSearch::asciiDigits(trim($raw));
+        if (preg_match('/^[0-9]{10}$/D', $raw)) {
+            return (int) $raw;
+        }
+        if (preg_match('~^([0-9]{4})[/-]([0-9]{1,2})[/-]([0-9]{1,2})(.*)$~D', $raw, $date)
+            && (int) $date[1] < 1700) {
+            if (!function_exists('jalali_to_gregorian')) {
+                return null;
+            }
+            [$year, $month, $day] = jalali_to_gregorian((int) $date[1], (int) $date[2], (int) $date[3]);
+            $raw = sprintf('%04d-%02d-%02d%s', $year, $month, $day, $date[4]);
+        }
+        $parsed = $raw === '' ? false : strtotime(str_replace('/', '-', $raw));
+        return $parsed === false ? null : $parsed;
+    }
+
+    public static function recordObservedMissing(PDO $pdo, array $invoice, int $observedAt): void
+    {
+        $raw = $invoice['user_info'] ?? null;
+        $cached = json_decode((string) $raw, true);
+        if (!is_array($cached)) {
+            if ($raw !== null && $raw !== '' && !ServiceSearch::isPrivate((string) $raw)) return;
+            $cached = [];
+            if (is_string($raw) && ServiceSearch::isPrivate($raw)) $cached['subscription_url'] = $raw;
+        }
+        if ((int) ($cached['admin_missing_at'] ?? 0) >= $observedAt - 60) return;
+        $cached['admin_missing_at'] = $observedAt;
+        $value = json_encode($cached, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE);
+        if ($value === false || strlen($value) > 65535) return;
+        $stmt = $pdo->prepare('UPDATE invoice SET user_info = ? WHERE id_invoice = ? AND BINARY id_invoice = ? AND id_user = ?
+            AND BINARY username = ? AND Service_location = ? AND BINARY user_info <=> ?');
+        $stmt->execute([$value, $invoice['id_invoice'], $invoice['id_invoice'], $invoice['id_user'], $invoice['username'], $invoice['Service_location'], $raw]);
+        if ($stmt->rowCount() > 0) \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
+    }
+
+    public static function savePanelSnapshot(PDO $pdo, array $invoice, array $panelData, bool $usageOnly = false, bool $preserveStatus = false): string
+    {
+        $current = $invoice['Status'];
+        if (($panelData['username'] ?? $invoice['username']) !== $invoice['username']
+            || !isset($panelData['status']) || $panelData['status'] === 'Unsuccessful') {
+            return $current;
+        }
+        $panelData['status'] = SubscriptionStatus::providerState($panelData, time());
+        $status = $preserveStatus ? $current : SubscriptionStatus::observed($current, $panelData['status']);
+        $panelData = ServiceSearch::preservePanelUserId($invoice, $panelData);
+        $cached = json_decode((string) ($invoice['user_info'] ?? ''), true);
+        $cached = is_array($cached) && ($cached['username'] ?? $invoice['username']) === $invoice['username'] ? $cached : [];
+        if ($usageOnly) {
+            $panelData = array_intersect_key($panelData, array_flip([
+                'status', 'panel_user_id', 'username', 'expire', 'used_traffic', 'data_limit', 'online_at', 'on_hold_expire_duration',
+            ])) + $cached;
+        }
+        unset($panelData['admin_missing_at']);
+        $sample = TrafficTrend::sample($panelData, $cached, time());
+        if ($sample === null) {
+            unset($panelData['traffic_sample']);
+        } else {
+            $panelData['traffic_sample'] = $sample;
+        }
+        $json = json_encode($panelData, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE);
+        if ($json === false || strlen($json) > 65535) {
+            return $current;
+        }
+        $clearInvalidation = $status === 'active' && $status !== $current && array_key_exists('invalidated_at', $invoice)
+            ? ', invalidated_at = NULL' : '';
+        $startReminder = $status === 'send_on_hold' && $status !== $current && array_key_exists('notifctions', $invoice)
+            ? ", notifctions = JSON_SET(IF(JSON_VALID(notifctions), notifctions, '{}'), '$.on_hold_reminded', 0)" : '';
+        $params = [$json, $status, $invoice['id_invoice'], $invoice['id_user'], $invoice['username'], $invoice['Service_location'], $current];
+        $where = 'id_invoice = ? AND id_user = ? AND BINARY username = ? AND Service_location = ? AND Status = ?';
+        if (array_key_exists('user_info', $invoice)) {
+            $where .= ' AND BINARY user_info <=> ?';
+            $params[] = $invoice['user_info'];
+        }
+        if (array_key_exists('subscription_token', $invoice)) {
+            $where .= ' AND subscription_token <=> ?';
+            $params[] = $invoice['subscription_token'];
+        }
+        $stmt = $pdo->prepare("UPDATE invoice SET user_info = ?, Status = ? $clearInvalidation $startReminder WHERE $where");
+        if ($status !== $current) {
+            \Faoxima\Admin\Activity\ActivityActor::observeSubscription($pdo, static fn () => $stmt->execute($params));
+        } else {
+            $stmt->execute($params);
+        }
+        if ($stmt->rowCount() > 0) {
+            \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
+            return $status;
+        }
+        return $current;
+    }
+
+    public static function paymentReference(array $invoice): array
+    {
+        return [
+            'invoice_id' => (string) $invoice['id_invoice'],
+            'invoice_panel' => (string) $invoice['Service_location'],
+        ];
+    }
+}

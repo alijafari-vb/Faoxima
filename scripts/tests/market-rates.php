@@ -38,7 +38,7 @@ $base = 'http://127.0.0.1:43500/' . $mode;
 define('FX_SWAPWALLET_ENDPOINT', $base . '/swapwallet');
 define('FX_NOBITEX_ENDPOINT', $base . '/nobitex');
 define('FX_WALLEX_ENDPOINT', $base . '/wallex');
-require_once dirname(__DIR__, 2) . '/function.php';
+require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 restore_exception_handler();
 
 $expected = match ($mode) {
@@ -64,11 +64,11 @@ $expected = match ($mode) {
     'unavailable' => [],
     default => throw new RuntimeException('Select a fixture mode.'),
 };
-$actual = fx_market_rates(['USDT', 'TRX', 'TON']);
+$actual = \Faoxima\Orders\Pricing\MarketRates::get(['USDT', 'TRX', 'TON']);
 if ($actual !== $expected) {
     throw new RuntimeException('Unexpected market rates: ' . json_encode($actual));
 }
-$rates = requireTronRates(['TRX', 'USD']);
+$rates = \Faoxima\Payments\Gateways\Tronado\Runtime::requireTronRates(['TRX', 'USD']);
 $expectedCheckout = isset($expected['TRX'], $expected['USDT']) ? ['TRX' => $expected['TRX']['rate'], 'USD' => $expected['USDT']['rate']] : null;
 if ($rates !== $expectedCheckout) {
     throw new RuntimeException('Unexpected checkout rates: ' . json_encode($rates));
