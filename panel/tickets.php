@@ -105,7 +105,7 @@ $ticketLink = static fn ($tracking, array $extra = []): string => htmlspecialcha
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>تیکت‌ها | ربات فاکسیما</title>
+    <title>تیکت‌ها | ربات</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>
     <style>

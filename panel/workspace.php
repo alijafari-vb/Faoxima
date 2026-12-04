@@ -54,7 +54,7 @@ if ($key === 'finance' && $area !== null) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= $escape($title) ?> | فاکسیما</title>
+    <title><?= $escape($title) ?></title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>
 </head>

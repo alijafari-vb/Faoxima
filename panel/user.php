@@ -72,7 +72,7 @@ if (($profileMessageFeedback[0] ?? null) === $userId) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>مدیریت کاربر <?= $escape($username === '' ? $userId : $username) ?> | پنل فاکسیما</title>
+    <title>مدیریت کاربر <?= $escape($username === '' ? $userId : $username) ?></title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/subscriptions.css?v=6">
     <link rel="stylesheet" href="css/activity.css?v=contrast1">

@@ -63,7 +63,7 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <?php if (($_GET['view'] ?? '') === 'base'): ?><link rel="stylesheet" href="css/admin-workspace.css?v=contrast1"><?php endif; ?>
-    <title>متن‌های ربات | پنل فاکسیما</title>
+    <title>متن‌های ربات</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/textbot_savemode.css?v=sm4">
     <script src="js/theme.js?v=contrast1" defer>
