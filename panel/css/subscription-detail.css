@@ -22,3 +22,10 @@
 .fx-subscription-detail .subscription-operation-picker label span { min-height:48px; }
 @media(max-width:760px) { .fx-subscription-detail .subscription-detail-grid { grid-template-columns:1fr; } .fx-subscription-detail .subscription-heading .subscription-buttons { width:100%; gap:6px; } .fx-subscription-detail .subscription-heading .subscription-buttons .btn { flex:1 1 135px; white-space:normal; } }
 @media(max-width:360px) { .subscription-quick-metrics { grid-template-columns:1fr; } }
+
+.subscription-control-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:10px; padding:16px; }
+.subscription-control-tile { display:grid; place-items:center; align-content:center; gap:9px; min-height:94px; padding:12px 8px; border:1px solid var(--border-mid); border-radius:12px; color:var(--sub-tone,var(--text-main)); background:var(--surface-2); text-decoration:none; text-align:center; font-size:.84rem; }
+.subscription-control-tile svg { width:24px; height:24px; color:var(--sub-tone,var(--accent-text)); }
+.subscription-control-tile:hover { border-color:var(--accent-mid); background:var(--accent-soft); }
+.subscription-diagnostics > dl { padding:8px 18px; }
+@media(max-width:480px) { .subscription-control-grid { grid-template-columns:repeat(2,minmax(0,1fr)); padding:12px; gap:8px; } }
