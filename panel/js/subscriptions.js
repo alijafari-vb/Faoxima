@@ -31,6 +31,13 @@
         const updateAmount = () => {
             const value = form.elements.operation.value;
             const isRenewal = value === 'renew' || value === 'reserve';
+            const expiryField = form.querySelector('[data-expiry-field]');
+            if (expiryField) {
+                expiryField.hidden = value !== 'expiry';
+                expiryField.querySelector('input').required = value === 'expiry';
+            }
+            const renewalPreset = form.querySelector('[data-renewal-preset]');
+            if (renewalPreset) renewalPreset.hidden = !isRenewal;
             const required = value === 'vol' || value === 'days' || isRenewal;
             amount.hidden = !required;
             amount.querySelector('input').required = required;
@@ -51,6 +58,12 @@
                 input.value = button.dataset.amountPreset;
                 input.dispatchEvent(new Event('input', { bubbles: true }));
                 input.focus();
+            });
+        }
+        for (const button of form.querySelectorAll('[data-plan-volume]')) {
+            button.addEventListener('click', () => {
+                form.elements.amount.value = button.dataset.planVolume;
+                form.elements.days.value = button.dataset.planDays;
             });
         }
         for (const button of form.querySelectorAll('[data-days-preset]')) {
