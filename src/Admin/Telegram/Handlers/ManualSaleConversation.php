@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Faoxima\Admin\Telegram\Handlers;
 
-use CURLFile;
 use Faoxima\Admin\Reporting\ManualSaleProvisioning;
 use Faoxima\Admin\Reporting\ManualSales;
 use Faoxima\Admin\Security\TelegramAccess;
@@ -12,7 +11,7 @@ use Faoxima\Core\Database\SelectCache;
 use Faoxima\Orders\Pricing\PlanPrices;
 use Faoxima\Services\Panels\PanelSetup;
 use Faoxima\Telegram\Support\InfoCardRenderer;
-use Faoxima\Telegram\Support\QrAndKeys;
+use Faoxima\Telegram\Support\SubscriptionQr;
 use Faoxima\Telegram\Support\Replies;
 use InvalidArgumentException;
 use PDO;
@@ -719,7 +718,7 @@ final class ManualSaleConversation
             . ($order === null ? "\n📉 حجم باقی‌مانده $remaining" : '')
             . "\n⏳ اعتبار " . $days . "\n\n🔗 <b>لینک اتصال</b>\n<code>" . self::escape($link) . '</code>';
         $caption = self::rtl($caption);
-        if (!self::sendSubscriptionQr($admin, $link, $caption)) {
+        if (InfoCardRenderer::isQrDisabled() || !SubscriptionQr::send($admin, $link, $caption)) {
             sendmessage($admin, $caption, null, 'HTML');
         }
     }
@@ -738,34 +737,6 @@ final class ManualSaleConversation
         };
         return $title . ' تومان · مدیر <code>' . self::escape($event['actor_id']) . '</code> · ' . date('Y/m/d H:i', (int) $event['occurred_at'])
             . "\n" . self::escape($event['reason']);
-    }
-
-    private static function sendSubscriptionQr(string $admin, string $link, string $caption): bool
-    {
-        if (InfoCardRenderer::isQrDisabled()) {
-            return false;
-        }
-        $file = null;
-        try {
-            $qr = QrAndKeys::createqrcode($link, margin: 100);
-            if ($qr === null || ($file = @tmpfile()) === false) {
-                return false;
-            }
-            $png = $qr->getString();
-            if (@fwrite($file, $png) !== strlen($png)) {
-                return false;
-            }
-            $photo = new CURLFile(stream_get_meta_data($file)['uri'], 'image/png', 'subscription-qr.png');
-            sendphoto($admin, $photo, $caption, $delivery);
-            return ($delivery['delivery_status'] ?? null) === 'completed';
-        } catch (Throwable $error) {
-            error_log('[manual management] QR delivery failed ' . $error::class);
-            return false;
-        } finally {
-            if (is_resource($file)) {
-                fclose($file);
-            }
-        }
     }
 
     private static function pagination(string $route, int $page, int $count, string $suffix = ''): array

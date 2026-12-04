@@ -14,6 +14,7 @@ use Faoxima\Admin\Telegram\DashboardSummary;
 use Faoxima\Admin\Telegram\Handlers\ManualSaleConversation;
 use Faoxima\Admin\Telegram\Runtime\Dispatcher;
 use Faoxima\Services\Panels\PanelRenewal;
+use Faoxima\Services\Subscriptions\AdminSubscriptions;
 use Faoxima\Telegram\Navigation\NavParents;
 use Faoxima\Telegram\Runtime\Webhook;
 use Faoxima\Telegram\Support\Transport;
@@ -80,6 +81,14 @@ final class FixtureManualSalePanel
     public bool $onHold = false;
     public array $unavailableReads = [];
     public array $users = [];
+    public static array $webhookUsers = [];
+    public static bool $webhookPanelUnavailable = false;
+
+    public function __construct()
+    {
+        $this->users = self::$webhookUsers;
+        $this->routeMissing = self::$webhookPanelUnavailable;
+    }
 
     public function DataUser(string $panel, string $username): array
     {
@@ -189,7 +198,7 @@ $pdo->exec("CREATE TABLE Payment_report (id INT UNSIGNED AUTO_INCREMENT PRIMARY 
     at_updated VARCHAR(30), price VARCHAR(20), dec_not_confirmed TEXT, direct_payment_done TINYINT)
     DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 $pdo->exec("CREATE TABLE service_other (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(32), username VARCHAR(70),
-    type VARCHAR(40), price VARCHAR(30), value TEXT, status VARCHAR(20), time VARCHAR(30))
+    type VARCHAR(40), price VARCHAR(30), value TEXT, output TEXT, status VARCHAR(20), time VARCHAR(30))
     DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 $pdo->exec("CREATE TABLE cancel_service (id_invoice VARCHAR(200), id_user VARCHAR(32), status VARCHAR(20), refund_amount BIGINT, resolved_at VARCHAR(30))");
 
@@ -274,10 +283,11 @@ foreach (['finance', 'shop', 'help', 'support', 'channelhub', 'settings'] as $st
     checkSale(NavParents::rxNavParent($state) === 'settings_hub', 'The parent of a settings subpage is the settings hub');
 }
 $rootReply = $webhookClick('adm_hub_main');
-checkSale(str_contains($rootReply[1] ?? '', 'خلاصه عملکرد ربات') && str_contains($rootReply[1], 'این هفته')
-    && !str_contains($rootReply[1], 'مینی‌اپ'), 'Returning to management shows the compact overview through the webhook');
+checkSale(str_contains($rootReply[1] ?? '', 'خلاصهٔ هفتگی ربات') && str_contains($rootReply[1], 'این هفته')
+    && !str_contains($rootReply[1], 'امروز') && !str_contains($rootReply[1], 'این ماه')
+    && !str_contains($rootReply[1], 'مینی‌اپ'), 'The administrative landing page shows only this week');
 $entryReply = $webhookClick('admin');
-checkSale(str_contains($entryReply[1] ?? '', 'خلاصه عملکرد ربات') && count($manualReplies) === 1,
+checkSale(str_contains($entryReply[1] ?? '', 'خلاصهٔ هفتگی ربات') && count($manualReplies) === 1,
     'Entering admin opens a single dashboard without the promotional and mini-app messages');
 $channelsReply = $webhookClick('admin_channelhub');
 $channelRows = $keyboardRows($channelsReply[2]);
@@ -288,7 +298,8 @@ checkSale(str_contains($technicalReply[1], 'تنظیمات فنی') && str_conta
     'The existing generic back callback also resolves the immediate settings parent');
 $statsReply = $webhookClick('admin_status');
 $statsRows = $keyboardRows($statsReply[2]);
-checkSale(str_contains($statsReply[1], 'خلاصه عملکرد ربات') && end($statsRows)[0]['callback_data'] === 'adm_hub_main',
+checkSale(str_contains($statsReply[1], 'خلاصه عملکرد ربات') && str_contains($statsReply[1], 'امروز')
+    && str_contains($statsReply[1], 'این ماه') && end($statsRows)[0]['callback_data'] === 'adm_hub_main',
     'Statistics retains the historical report menu and links back to the dashboard');
 $legacyReturn = AdminBackButton::ensure(['inline_keyboard' => [[['text' => '🏠 بازگشت به منوی مدیریت', 'callback_data' => 'adm_hub_main']]]]);
 checkSale(count($legacyReturn['inline_keyboard']) === 2 && $legacyReturn['inline_keyboard'][1][0]['callback_data'] === 'backmenu'
@@ -320,6 +331,12 @@ checkSale((int) $dashboardReport['day']['users'] === 0 && (int) $dashboardReport
     && (int) $dashboardReport['month']['net_sales'] === 59000 && (int) $dashboardReport['week']['payments'] === 12345
     && (int) $dashboardReport['day']['manual_collected'] === 12000 && (int) $dashboardReport['day']['payments'] === 0,
     'Overview reconciles the distinct reporting periods and keeps receipts separate from sales, adjustments and manual collections');
+$weekly = DashboardSummary::message($pdo, 'administrator', true, $fixtureNow, weeklyOnly: true);
+checkSale(str_contains($weekly, '۱۴ آذر تا ۱۷ آذر') && str_contains($weekly, 'کاربر جدید <b>۱</b>')
+    && str_contains($weekly, 'خرید <b>۰</b>') && str_contains($weekly, 'تمدید <b>۱</b>')
+    && str_contains($weekly, '<b>۴۹,۰۰۰</b>') && str_contains($weekly, '<b>۱۲,۳۴۵</b>')
+    && str_contains($weekly, '<b>۱۲,۰۰۰</b>') && !str_contains($weekly, '۵۹,۰۰۰'),
+    'The weekly card contains the Tehran date range, weekly totals only and separate financial metrics');
 $pdo->rollBack();
 checkSale(!str_contains(DashboardSummary::message($pdo, 'support', true, $fixtureNow), 'فروش خالص')
     && !str_contains(DashboardSummary::message($pdo, 'administrator', false, $fixtureNow), 'فروش خالص'),
@@ -803,6 +820,53 @@ checkSale($pdo->query("SELECT dec_not_confirmed FROM Payment_report WHERE id_ord
     === 'رسید خوانا نیست', 'Submitting the rejection uses the existing atomic receipt workflow');
 $webhookClick("oadm_r:d:$receiptId:receipts:t:d:1");
 checkSale($pdo->query("SELECT COUNT(*) FROM Payment_report WHERE id_order='pay-unique'")->fetchColumn() == 1, 'A stale delete action leaves decided receipts intact');
+FixtureManualSalePanel::$webhookUsers['normal-svc'] = ['status'=>'active', 'expire'=>time()+86400, 'data_limit'=>5 * RX_PF_GIB,
+    'used_traffic'=>20, 'subscription_url'=>'https://fixture.invalid/sub/previous', 'panel_user_id'=>'202'];
+$ordinary = $fetchKeyboard('manageinvoice_' . $regular . ':sadm:all:recent:d:1');
+$linkCallback = AdminSubscriptions::linkCallback($regular);
+checkSale(in_array($linkCallback, $types($ordinary), true)
+    && str_contains(json_encode($ordinary, JSON_UNESCAPED_UNICODE), 'دریافت لینک اشتراک')
+    && !str_contains(json_encode($ordinary), 'copy_text'), 'Private admin subscription details offer delivery instead of the copy-only button');
+
+$currentLink = 'https://fixture.invalid/sub/rotated?a=1&b=2';
+FixtureManualSalePanel::$webhookUsers['normal-svc']['subscription_url'] = str_replace('/sub/', ':443/sub/', $currentLink);
+$manualPhotos = [];
+$reply = $webhookClick($linkCallback);
+$expectedQr = \Faoxima\Telegram\Support\QrAndKeys::createqrcode($currentLink, margin: 100)->getString();
+checkSale($reply === [] && count($manualPhotos) === 1 && (string) $manualPhotos[0]['owner'] === '10'
+    && str_contains($manualPhotos[0]['caption'], 'normal-svc')
+    && str_contains($manualPhotos[0]['caption'], 'rotated?a=1&amp;b=2')
+    && $manualPhotos[0]['image'] === $expectedQr && !is_file($manualPhotos[0]['path']),
+    'The callback sends the normalized current link in the caption and QR, with its temporary image removed');
+$webhookClick($linkCallback, '11');
+$webhookClick($linkCallback, '10', false, 'supergroup');
+checkSale(count($manualPhotos) === 1, 'Support and group clicks cannot deliver a subscription link');
+
+$rejectManualPhoto = true;
+$reply = $webhookClick($linkCallback);
+checkSale(str_contains($reply[1] ?? '', 'rotated?a=1&amp;b=2') && str_contains($reply[1], 'ارسال کیوآرکد کامل نشد'),
+    'Failed Telegram photo uploads fall back to the link and a retry notice');
+$rejectManualPhoto = false;
+$pdo->exec("INSERT INTO shopSetting VALUES ('qr_disabled','1')");
+\Faoxima\Core\Database\SelectCache::clearSelectCache('shopSetting');
+$photosBefore = count($manualPhotos);
+$reply = $webhookClick($linkCallback);
+checkSale(count($manualPhotos) === $photosBefore && str_contains($reply[1] ?? '', 'کیوآرکد در تنظیمات ربات غیرفعال است.'),
+    'Explicit delivery respects the general QR setting');
+$pdo->exec("DELETE FROM shopSetting WHERE Namevalue='qr_disabled'");
+\Faoxima\Core\Database\SelectCache::clearSelectCache('shopSetting');
+
+FixtureManualSalePanel::$webhookPanelUnavailable = true;
+$reply = $webhookClick($linkCallback);
+checkSale($photosBefore === count($manualPhotos) && str_contains($reply[1] ?? '', 'لینک فعلی از پنل دریافت نشد')
+    && !str_contains($reply[1], 'fixture.invalid'), 'A provider outage does not send an obsolete link or QR');
+FixtureManualSalePanel::$webhookPanelUnavailable = false;
+$longDeliveryCallback = AdminSubscriptions::linkCallback($longCode);
+$reply = $webhookClick($longDeliveryCallback);
+checkSale(strlen($longDeliveryCallback) <= 64 && str_contains($reply[1] ?? '', 'اشتراک در دسترس نیست'),
+    'Long identifiers fit Telegram callbacks and pending invoices cannot be used for delivery');
+echo "Admin weekly dashboard and private subscription link and QR delivery passed.\n";
+
 echo "Telegram user and order directories, sorting, filters, expiry and receipt navigation passed.\n";
 
 echo "Manual management access, migration, issuance and QR, renewal, independent accounting, tables, navigation, recovery and both removal modes passed.\n";

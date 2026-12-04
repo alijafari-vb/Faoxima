@@ -646,14 +646,14 @@ final class DashboardAndNavigation
     public static function showOverview($chatId, $keyboard, string $role): void
     {
         NavParents::rxNavSetState($chatId, 'home');
-        self::sendSummary($chatId, $keyboard, $role);
+        self::sendSummary($chatId, $keyboard, $role, weeklyOnly: true);
     }
 
-    public static function sendSummary($chatId, $keyboard, string $role): void
+    public static function sendSummary($chatId, $keyboard, string $role, bool $weeklyOnly = false): void
     {
         $pdo = $GLOBALS['pdo'] ?? null;
         $text = DashboardSummary::message($pdo instanceof PDO ? $pdo : null, $role,
-            AdminBackButton::isPrivateChat($chatId, $GLOBALS['update'] ?? []));
+            AdminBackButton::isPrivateChat($chatId, $GLOBALS['update'] ?? []), weeklyOnly: $weeklyOnly);
         Replies::nm_adminInstantReply($chatId, $text, $keyboard, 'HTML');
     }
 }

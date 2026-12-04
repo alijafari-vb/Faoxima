@@ -2,9 +2,11 @@
 
 namespace Faoxima\Admin\Telegram\Handlers;
 
+use Faoxima\Admin\Keyboard\AdminBackButton;
 use Faoxima\Core\Support\Formatting;
 use Faoxima\Services\Delivery\ServiceDelivery;
 use Faoxima\Services\Renewal\AdminRenewalFlow;
+use Faoxima\Services\Subscriptions\AdminSubscriptions;
 use Faoxima\Services\Subscriptions\PlanLabel;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 use Faoxima\Services\Subscriptions\SubscriptionTable;
@@ -329,7 +331,9 @@ final class WalletAndFinanceSettings
             $link = ServiceDelivery::rxNormalizeSubscriptionUrl((string) ($live['subscription_url'] ?? ''));
             if (ServiceDelivery::rxValidSubscriptionUrl($link)) {
                 $text_order .= "\n\n🔗 لینک اشتراک\n<code>" . self::escape($link) . '</code>';
-                if (Formatting::rx_copy_text_fits($link)) {
+                if ($isMainAdmin && AdminBackButton::inScope($from_id)) {
+                    $rows[] = [SubscriptionTable::button('🔗 دریافت لینک اشتراک', AdminSubscriptions::linkCallback($id))];
+                } elseif (Formatting::rx_copy_text_fits($link)) {
                     $rows[] = [['text' => '📋 کپی لینک اشتراک', 'copy_text' => ['text' => $link]]];
                 }
             }
