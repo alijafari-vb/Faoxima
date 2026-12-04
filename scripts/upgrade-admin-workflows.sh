@@ -28,7 +28,8 @@ backup=$(mktemp -d "${BACKUP_PARENT:-/root}/faoxima-admin-workflows.XXXXXX")
 patch=$backup/update.patch
 : > "$patch"
 cd "$app"
-git -C "$src" diff --name-only -z --no-renames "$oldest" "$target" -- panel src table.php > "$backup/paths"
+# Existing installations can have a local table.php. Apply schema changes below.
+git -C "$src" diff --name-only -z --no-renames "$oldest" "$target" -- panel src > "$backup/paths"
 test -s "$backup/paths"
 : > "$backup/originals"
 : > "$backup/added"
