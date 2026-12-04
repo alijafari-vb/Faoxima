@@ -34,11 +34,11 @@ $subjectLabel = $subscription !== null ? 'اشتراک هنگام اقدام' : 
                 <?php endif; ?>
                 <div><dt>شناسهٔ تلگرام کاربر</dt><dd>
                     <?php if ($entry['user_id'] !== $activityUser || $activityInvoice !== ''): ?>
-                        <a href="user.php?id=<?= rawurlencode($entry['user_id']) ?>#activity-history"><bdi><?= $escapeActivity($entry['user_id']) ?></bdi></a>
+                        <a href="user.php?id=<?= rawurlencode($entry['user_id']) ?>&amp;profile_view=history#activity-history"><bdi><?= $escapeActivity($entry['user_id']) ?></bdi></a>
                     <?php else: ?><bdi><?= $escapeActivity($entry['user_id']) ?></bdi><?php endif; ?>
                 </dd></div>
                 <?php if (!empty($entry['related_user_id']) && $entry['related_user_id'] !== $entry['user_id']): ?>
-                    <div><dt>کاربر مرتبط</dt><dd><a href="user.php?id=<?= rawurlencode($entry['related_user_id']) ?>#activity-history"><bdi><?= $escapeActivity($entry['related_user_id']) ?></bdi></a></dd></div>
+                    <div><dt>کاربر مرتبط</dt><dd><a href="user.php?id=<?= rawurlencode($entry['related_user_id']) ?>&amp;profile_view=history#activity-history"><bdi><?= $escapeActivity($entry['related_user_id']) ?></bdi></a></dd></div>
                 <?php endif; ?>
             </dl>
         </section>

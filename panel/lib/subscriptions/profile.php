@@ -34,6 +34,9 @@ $subscriptionRowUrl = static fn (array $row): string => $profileSubscriptionsUrl
     <?php if ($subscriptionRows !== [] || $profileStatus !== ''): ?>
         <form class="fx-profile-sub-filters" method="get" action="user.php#user-subscriptions">
             <input type="hidden" name="id" value="<?= $escapeProfile($subscriptionOwner) ?>">
+            <?php foreach ($listContext as $key => $value): ?>
+                <input type="hidden" name="<?= $escapeProfile($key) ?>" value="<?= $escapeProfile($value) ?>">
+            <?php endforeach; ?>
             <label><span>وضعیت</span><select name="profile_sub_status" data-native-select>
                 <option value="">همهٔ وضعیت‌ها</option>
                 <?php foreach (SubscriptionsPage::statusOptions() as $key => $label): ?>

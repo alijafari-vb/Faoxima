@@ -11,6 +11,7 @@ service=${FPM_SERVICE:-php8.3-fpm}
 oldest=ce8f7737b01357bd3c67efffeb9170a16c83aeea
 bases=(
     8cf3c20909fbc903797f295af858206e3775a9a3
+    f7b7303553ae3ed04cdd5dc14ac85d5b951c0618
     331fedc46246b4088be47482967a9aa66e639ecd
     a0bc635796e802e61e2c5bad9e61adf5f26cb8c1
     de4a10f2320c61dabbb13184890f4d0d446cf25a

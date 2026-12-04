@@ -2,6 +2,8 @@
 
 namespace Faoxima\Admin\Web\Pages;
 
+use Faoxima\Admin\Web\Support\PanelAccess;
+use Faoxima\Services\Fulfillment\DeliveryState;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 use Faoxima\Wallet\Ledger\Ledger;
 use PDO;
@@ -9,7 +11,7 @@ use Throwable;
 
 /**
  * Handler stage. Inherited by value: $adminnumber, $pdo.
- * Inherited or exported by reference: $_csrf, $act, $agent_display, $number_display, $otherservice, $paymentreports, $query, $section, $setting, $st, $status, $status_class, $status_label, $user, $userCodes, $userGiftCodes, $value.
+ * Inherited or exported by reference: $_csrf, $act, $agent_display, $otherservice, $paymentreports, $profileView, $query, $section, $setting, $st, $status, $status_class, $status_label, $user, $userCodes, $userGiftCodes, $value.
  * Returns true to continue the request pipeline, anything else stops it.
  */
 final class UserRequest
@@ -19,10 +21,10 @@ final class UserRequest
         &$act,
         $adminnumber,
         &$agent_display,
-        &$number_display,
         &$otherservice,
         &$paymentreports,
         $pdo,
+        &$profileView,
         &$query,
         &$section,
         &$setting,
@@ -48,6 +50,7 @@ final class UserRequest
                 && \Faoxima\Admin\Security\WebAccess::allowsRole($admin, ['administrator'], $adminnumber ?? null)
                 && \Faoxima\Admin\Activity\ActivityHistory::hasUser($pdo, $targetId)) {
                 $user = ['id' => $targetId, 'username' => '', 'activity_archive' => true];
+                $profileView = 'history';
                 $status_class = 'badge-info';
                 $status_label = 'بایگانی‌شده';
                 return true;
@@ -57,6 +60,8 @@ final class UserRequest
             return;
         }
 
+        $profileView = UserProfile::view($_GET, PanelAccess::allows($admin, 'subscriptions.php', 'GET', $adminnumber));
+        $listContext = UserProfile::listContext($_GET);
         $setting        = \Faoxima\Core\Database\Db::select("setting", "*", null, null);
         $otherservice   = \Faoxima\Core\Database\Db::select("topicid", "idreport", "report", "otherservice", "select")['idreport'];
         $paymentreports = \Faoxima\Core\Database\Db::select("topicid", "idreport", "report", "paymentreport", "select")['idreport'];
@@ -88,7 +93,7 @@ final class UserRequest
                     $_SESSION['user_access_feedback'] = [$targetUid, $same, $same
                         ? 'احراز هویت و سهمیهٔ تست ذخیره شدند.' : 'مقادیر در این فاصله تغییر کرده‌اند. دوباره بررسی کنید.'];
                 }
-                header('Location: user.php?' . http_build_query(array_intersect_key($_GET, array_flip(['id', 'q', 'role', 'ufilter', 'p']))) . '#user-access', true, 303);
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings', '#user-access'), true, 303);
                 exit;
             }
             if ($act === 'user_reseller_credit') {
@@ -103,7 +108,7 @@ final class UserRequest
                     error_log('[user reseller credit] ' . $exception->getCode());
                     $_SESSION['reseller_credit_feedback'] = [$targetUid, false, 'ذخیرهٔ سقف بدهی ممکن نشد.'];
                 }
-                header('Location: user.php?' . http_build_query(array_intersect_key($_GET, array_flip(['id', 'q', 'role', 'ufilter', 'p']))) . '#reseller-credit', true, 303);
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings', '#reseller-credit'), true, 303);
                 exit;
             }
             if ($act === 'user_status' && $targetUid !== '') {
@@ -124,7 +129,7 @@ final class UserRequest
                     }
                     \Faoxima\Admin\Users\UserStatus::change($targetUid, $status, 'update');
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings', '#account-state'), true, 303);
                 exit;
             }
             if (in_array($act, ['user_balance_add', 'user_balance_lower'], true)) {
@@ -134,7 +139,7 @@ final class UserRequest
                 $amount = preg_match('/^[0-9]{1,10}$/D', $digits) === 1 ? (int) $digits : 0;
                 $operation = is_string($_POST['adjustment'] ?? null) ? $_POST['adjustment'] : '';
                 $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
-                $profile = 'user.php?id=' . urlencode($targetUid);
+                $profile = UserProfile::url($targetUid, $listContext, 'wallet');
                 try {
                     $applied = Ledger::adjustByAdmin($pdo, $targetUid, (string) $admin['id_admin'], $isCredit ? 'credit' : 'debit', $amount, $reason, $operation);
                     $_SESSION['wallet_adjustment_feedback'] = ['user' => $targetUid, 'ok' => true, 'message' =>
@@ -172,15 +177,17 @@ final class UserRequest
                 if (in_array($agent, ['f', 'n', 'n2'], true)) {
                     \Faoxima\Core\Database\Db::update("user", "agent", $agent, "id", $targetUid);
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings'), true, 303);
                 exit;
             }
             if ($act === 'user_message' && $targetUid !== '') {
-                $message = trim((string)($_POST['textmessage'] ?? ''));
+                $message = is_string($_POST['textmessage'] ?? null) ? trim($_POST['textmessage']) : '';
+                $deliveryState = null;
                 if ($message !== '') {
                     $messagetext = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_panel_user_admin_message_tpl', "📥 یک پیام از مدیریت برای شما ارسال شد.\n\nمتن پیام : {message}"), ['message' => $message]);
                     $delivery = sendmessage($targetUid, $messagetext, null, 'HTML');
                     \Faoxima\Admin\Activity\ActivityHistory::recordAdminMessage($pdo, $targetUid, $delivery);
+                    $deliveryState = DeliveryState::deliveryResultState($delivery);
                     if (strlen($setting['Channel_Report']) > 0) {
                         $author = htmlspecialchars((string) $_SESSION['user'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                         $body = htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -193,7 +200,13 @@ final class UserRequest
                         ]);
                     }
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                $_SESSION['user_message_feedback'] = [$targetUid, $deliveryState === 'confirmed', match ($deliveryState) {
+                    'confirmed' => 'ارسال پیام در تلگرام تأیید شد.',
+                    'failed' => 'ارسال پیام ناموفق بود.',
+                    null => 'متن پیام را وارد کنید.',
+                    default => 'وضعیت ارسال پیام نامشخص است.',
+                }];
+                header('Location: ' . UserProfile::url($targetUid, $listContext, $profileView), true, 303);
                 exit;
             }
             if ($act === 'user_discount_add' && $targetUid !== '') {
@@ -219,7 +232,7 @@ final class UserRequest
                         }
                     } catch (\Throwable $e) {  }
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings', '#user-private-codes'), true, 303);
                 exit;
             }
             if ($act === 'user_discount_edit' && $targetUid !== '') {
@@ -248,7 +261,7 @@ final class UserRequest
                         }
                     } catch (\Throwable $e) {  }
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings', '#user-private-codes'), true, 303);
                 exit;
             }
             if ($act === 'user_gift_add' && $targetUid !== '') {
@@ -268,7 +281,7 @@ final class UserRequest
                         }
                     } catch (\Throwable $e) {  }
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings', '#user-private-codes'), true, 303);
                 exit;
             }
             if ($act === 'user_gift_edit' && $targetUid !== '') {
@@ -288,7 +301,7 @@ final class UserRequest
                         }
                     } catch (\Throwable $e) {  }
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings', '#user-private-codes'), true, 303);
                 exit;
             }
             if ($act === 'user_code_delete' && $targetUid !== '') {
@@ -303,7 +316,7 @@ final class UserRequest
                         }
                     } catch (\Throwable $e) {  }
                 }
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings', '#user-private-codes'), true, 303);
                 exit;
             }
             if ($act === 'user_set_discount' && $targetUid !== '') {
@@ -311,28 +324,29 @@ final class UserRequest
                 if ($pd < 0)   $pd = 0;
                 if ($pd > 100) $pd = 100;
                 \Faoxima\Core\Database\Db::update("user", "pricediscount", $pd, "id", $targetUid);
-                header("Location: user.php?id=" . urlencode($targetUid));
+                header('Location: ' . UserProfile::url($targetUid, $listContext, 'settings'), true, 303);
                 exit;
             }
         }
 
         $userCodes = [];
         $userGiftCodes = [];
-        try {
-            $st = $pdo->prepare("SELECT * FROM DiscountSell WHERE target_user = :u ORDER BY id DESC");
-            $st->execute([':u' => (string)($_GET['id'] ?? '')]);
-            $userCodes = $st->fetchAll(PDO::FETCH_ASSOC);
-        } catch (\Throwable $e) {  }
-        try {
-            $st = $pdo->prepare("SELECT * FROM Discount WHERE target_user = :u ORDER BY id DESC");
-            $st->execute([':u' => (string)($_GET['id'] ?? '')]);
-            $userGiftCodes = $st->fetchAll(PDO::FETCH_ASSOC);
-        } catch (\Throwable $e) {  }
+        if ($profileView === 'settings') {
+            try {
+                $st = $pdo->prepare("SELECT * FROM DiscountSell WHERE target_user = :u ORDER BY id DESC");
+                $st->execute([':u' => (string)($_GET['id'] ?? '')]);
+                $userCodes = $st->fetchAll(PDO::FETCH_ASSOC);
+            } catch (\Throwable $e) {  }
+            try {
+                $st = $pdo->prepare("SELECT * FROM Discount WHERE target_user = :u ORDER BY id DESC");
+                $st->execute([':u' => (string)($_GET['id'] ?? '')]);
+                $userGiftCodes = $st->fetchAll(PDO::FETCH_ASSOC);
+            } catch (\Throwable $e) {  }
+        }
 
 
         $status_label   = ($user['User_Status'] == 'block') ? 'مسدود' : 'فعال';
         $status_class   = ($user['User_Status'] == 'block') ? 'badge-danger' : 'badge-success';
-        $number_display = ($user['number'] == "none") ? 'ثبت نشده' : htmlspecialchars($user['number'], ENT_QUOTES, 'UTF-8');
 
         $_csrf = \Faoxima\Admin\Web\Support\Csrf::fx_csrf_token();
 

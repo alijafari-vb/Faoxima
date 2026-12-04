@@ -6,7 +6,9 @@ use Faoxima\Admin\Web\Support\Pagination;
 use Faoxima\Core\Support\Formatting;
 
 $activityDirectory = $activityDirectory ?? false;
-$activity = $activityDirectory ? ActivityHistory::directory($pdo, $_GET) : ActivityHistory::page($pdo, $activityUser, $activityInvoice, $_GET);
+$activityFixedSource = $activityFixedSource ?? null;
+$activityInput = $activityFixedSource === null ? $_GET : ['activity_source' => $activityFixedSource] + $_GET;
+$activity = $activityDirectory ? ActivityHistory::directory($pdo, $activityInput) : ActivityHistory::page($pdo, $activityUser, $activityInvoice, $activityInput);
 $activityFilters = $activity['filters'];
 $escapeActivity = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $activityUrl = static function (array $extras = []) use ($activityPath, $activityScope): string {
@@ -74,6 +76,9 @@ $activityChoices = [
     'activity_phase' => ['مرحله', ActivityHistory::PHASES],
 ];
 $advancedFilters = array_diff_key($activityFilters, array_flip(['activity_q', 'activity_sort']));
+if ($activityFixedSource !== null) {
+    unset($advancedFilters['activity_source'], $activityChoices['activity_source']);
+}
 $directoryScope = $activityDirectory ? array_intersect_key($advancedFilters, array_flip(['activity_user', 'activity_order'])) : [];
 $filterInput = static function (string $key) use ($activityFilters, $activity, $escapeActivity): string {
     $raw = $_GET[$key] ?? '';
@@ -88,7 +93,12 @@ if ($activityInvoice !== '') {
     $directoryFilters['activity_user'] = $activityUser;
 }
 $directoryUrl = 'activity.php?' . http_build_query($directoryFilters, '', '&', PHP_QUERY_RFC3986) . '#activity-history';
-$activityTitle = $activityDirectory ? 'فهرست رویدادها' : ($activityInvoice === '' ? 'سوابق فعالیت کاربر' : 'سوابق فعالیت اشتراک');
+$activityTitle = match (true) {
+    $activityDirectory => 'فهرست رویدادها',
+    $activityFixedSource === 'wallet_ledger' => 'گردش کیف پول',
+    $activityInvoice === '' => 'سوابق فعالیت کاربر',
+    default => 'سوابق فعالیت اشتراک',
+};
 $groupIcons = ['subscription' => 'package', 'finance' => 'coins', 'account' => 'user', '' => 'clock'];
 $kindGroups = [];
 foreach (ActivityHistory::GROUPS as $key => [, $kinds]) {
@@ -179,7 +189,7 @@ foreach (ActivityHistory::GROUPS as $key => [, $kinds]) {
         <?php elseif ($activity['invalid_filters'] !== []): ?>
             <p class="fx-activity__empty" role="status">مقدار فیلترهای «<?= $escapeActivity(implode('، ', $activity['invalid_filters'])) ?>» را اصلاح کنید.</p>
         <?php elseif ($activity['items'] === []): ?>
-            <p class="fx-activity__empty" role="status"><?= $activityFilters === [] ? 'هنوز رویدادی ثبت نشده است.' : 'رویدادی مطابق جست‌وجو یا فیلترهای انتخاب‌شده پیدا نشد.' ?></p>
+            <p class="fx-activity__empty" role="status"><?= $advancedFilters === [] && empty($activityFilters['activity_q']) ? 'هنوز رویدادی ثبت نشده است.' : 'رویدادی مطابق جست‌وجو یا فیلترهای انتخاب‌شده پیدا نشد.' ?></p>
         <?php else: ?>
             <ol class="fx-activity__list">
                 <?php foreach ($activity['items'] as $entry):
@@ -227,7 +237,7 @@ foreach (ActivityHistory::GROUPS as $key => [, $kinds]) {
                             </div>
                             <div class="fx-activity__meta">
                                 <?php if ($activityDirectory && $entry['user_id'] !== ''): ?>
-                                    <a href="user.php?id=<?= rawurlencode($entry['user_id']) ?>#activity-history">کاربر <bdi><?= $escapeActivity($entry['user_id']) ?></bdi></a>
+                                    <a href="user.php?id=<?= rawurlencode($entry['user_id']) ?>&amp;profile_view=history#activity-history">کاربر <bdi><?= $escapeActivity($entry['user_id']) ?></bdi></a>
                                 <?php endif; ?>
                                 <span><?= $escapeActivity($actor) ?><?php if ($entry['actor_id'] !== null): ?> <bdi><?= $escapeActivity($entry['actor_id']) ?></bdi><?php endif; ?></span>
                                 <span><?= $escapeActivity($channel) ?></span>
