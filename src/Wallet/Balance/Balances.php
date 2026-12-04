@@ -8,11 +8,13 @@ use Throwable;
 
 final class Balances
 {
-    public static function allowsResellerCredit(array $user, float $balance, float $price): bool
+    public static function allowsResellerCredit(array $user, float $balance, float $price, ?PDO $pdo = null): bool
     {
-        $limit = (string) ($user['maxbuyagent'] ?? '');
-        return ($user['agent'] ?? '') === 'n2' && ctype_digit($limit)
-            && ((float) $limit === 0.0 || $balance - $price >= -(float) $limit);
+        if (!isset(ResellerCredit::LEVELS[$user['agent'] ?? ''])) {
+            return false;
+        }
+        $limit = ResellerCredit::limit($user, ResellerCredit::defaults($pdo ? ResellerCredit::settings($pdo) : []));
+        return $limit === 'unlimited' || (ctype_digit($limit) && (float) $limit > 0 && $balance - $price >= -(float) $limit);
     }
 
     public static function read($pdo, $userId)
@@ -32,7 +34,7 @@ final class Balances
     public static function charge($runtimePdo, $userId, $delta, $allowNegativeUpTo = 0, bool $useResellerPurchaseCredit = false) {
         $pdo = $runtimePdo;
         $delta = (float) $delta;
-        if ($delta <= 0) return ['ok' => false, 'reason' => 'invalid-delta', 'new_balance' => null];
+        if (!is_finite($delta) || $delta <= 0) return ['ok' => false, 'reason' => 'invalid-delta', 'new_balance' => null];
         $allowNegativeUpTo = max(0.0, (float) $allowNegativeUpTo);
 
 
@@ -41,13 +43,8 @@ final class Balances
             $guard = 'Balance >= :m';
             $params = [':d' => $delta, ':u' => $userId, ':m' => $minBalance];
             if ($useResellerPurchaseCredit) {
-                // A stored zero is the legacy unlimited-debt setting for advanced reseller purchases.
-                $guard = "(Balance >= :m OR (BINARY agent = 'n2' AND CASE
-                    WHEN maxbuyagent REGEXP '^0+$' THEN 1
-                    WHEN maxbuyagent REGEXP '^[0-9]+$' THEN Balance + (maxbuyagent + 0.0E0) >= :reseller_amount
-                    ELSE 0 END))";
-                $params[':m'] = $delta;
-                $params[':reseller_amount'] = $delta;
+                [$guard, $creditParams] = ResellerCredit::debitGuard($pdo, $delta);
+                $params = [':d' => $delta, ':u' => $userId] + $creditParams;
             }
             $stmt = $pdo->prepare("UPDATE user SET Balance = Balance - :d WHERE id = :u AND $guard");
             $stmt->execute($params);

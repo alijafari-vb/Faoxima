@@ -385,7 +385,7 @@ echo json_encode([
             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('keyboard', 'svg-icon svg-sm'); ?>
             <span>چیدمان کیبورد</span>
         </a>
-        <a class="btn btn-outline btn-sm" href="index.php">
+        <a class="btn btn-outline btn-sm" href="layout.php" aria-label="بازگشت به چیدمان ربات">
             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right', 'svg-icon svg-sm'); ?>
             <span>بازگشت</span>
         </a>

@@ -36,7 +36,7 @@ $activityFieldLabels = [
     'Balance' => 'ماندهٔ کیف پول', 'name_product' => 'نام پلن', 'Volume' => 'حجم', 'Volume_unit' => 'واحد حجم',
     'Service_time' => 'روز', 'Service_location' => 'پنل', 'id_user' => 'شناسهٔ مالک', 'pricediscount' => 'تخفیف',
     'ip_limit' => 'سقف IP', 'hwid_limit' => 'سقف دستگاه', 'register' => 'تاریخ ثبت‌نام', 'limit_usertest' => 'سهمیهٔ تست',
-    'expire' => 'انقضای نمایندگی', 'maxbuyagent' => 'سقف خرید نماینده', 'limitchangeloc' => 'سقف تغییر پنل',
+    'expire' => 'انقضای نمایندگی', 'maxbuyagent' => 'سقف بدهی نماینده', 'limitchangeloc' => 'سقف تغییر پنل',
     'status_cron' => 'وضعیت اعلان', 'verify' => 'احراز هویت', 'roll_Status' => 'پذیرش قوانین', 'score' => 'امتیاز',
     'cardpayment' => 'پرداخت کارتی', 'card_verify_bypass' => 'معاف از تأیید کارت', 'auth_exempt' => 'معاف از احراز هویت',
     'symbolic_limit_enabled' => 'محدودیت کاربر', 'symbolic_limit_users' => 'سقف کاربر',

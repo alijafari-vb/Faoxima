@@ -200,18 +200,12 @@ final class ServiceRenewConfirmHandler extends \Faoxima\Api\Handlers\BaseHandler
             $fxSnapshot = \Faoxima\Orders\Pricing\CustomDuration::fx_custom_snapshot($panel, $agent, $product['Volume_constraint'], $product['Service_time'], $finalPrice, $fxSnapshot);
         }
 
-        $maxBuyAgent = (int)($this->user['maxbuyagent'] ?? 0);
         $balance = (float)($this->user['Balance'] ?? 0);
-        if ($maxBuyAgent !== 0 && $agent === 'n2') {
-            if (($balance - $finalPrice) < (-1 * $maxBuyAgent)) {
-                \Faoxima\Api\Runtime\Response::fail(403, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_serviceaction_purchase_limit_exhausted', '❌ مبلغ مجاز خرید شما به اتمام رسیده است.'));
-            }
-        }
-
-
         $walletState = is_callable([\Faoxima\Orders\Checkout\Checkout::class, 'available']) ? \Faoxima\Orders\Checkout\Checkout::available(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id']) : ['balance' => (int) $balance, 'available' => (int) $balance];
         $shortfall = $finalPrice - (float) $walletState['available'];
-        if ($shortfall > 0 && $agent !== 'n2') {
+        if ($shortfall > 0 && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit(
+            $this->user, (float) $walletState['balance'], (float) $finalPrice, \Faoxima\Api\Runtime\Db::pdo()
+        )) {
             $directBuyEnabled = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($panel, 'directbuy');
             if (!$directBuyEnabled) {
                 \Faoxima\Api\Runtime\Response::fail(402, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_renewconfirm_insufficient_balance', '❌ موجودی کیف پول شما کافی نیست. لطفاً ابتدا کیف پول را شارژ کنید.'));

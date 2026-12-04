@@ -36,9 +36,9 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ویرایش محصول | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=left94">
-    <link rel="stylesheet" href="css/product-pricing.css?v=1">
+    <link rel="stylesheet" href="css/product-pricing.css?v=compact-1">
 <script src="js/money-input.js?v=fx1" defer></script>
-<script src="js/product-pricing.js?v=1" defer></script>
+<script src="js/product-pricing.js?v=compact-1" defer></script>
 <script src="js/theme.js?v=dark62" defer>
 
 </script>
@@ -66,8 +66,6 @@ unset($adminWebPage);
             </div>
 
             <div class="card product-editor">
-                <div class="product-editor__head"><span class="product-editor__icon" aria-hidden="true"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('pen-to-square', 'svg-icon'); ?></span><div><h2>تنظیمات محصول</h2><p>مشخصات سرویس، پنل‌ها و محدودیت‌های دسترسی</p></div></div>
-
                 <?php if ($statusmessage): ?>
                     <div class="alert alert-error">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-exclamation', 'svg-icon'); ?>
@@ -79,7 +77,6 @@ unset($adminWebPage);
                 <form action="productedit.php?action=save&id=<?php echo $id_product; ?>" method="POST">
                     <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
 
-                    <div class="product-section-title"><span>۰۱</span><div><h3>مشخصات و قیمت</h3><p>نام محصول، هزینه و ویژگی‌های اصلی سرویس</p></div></div>
                     <div class="form-group">
                         <label class="form-label">نام محصول</label>
                         <input type="text" name="name_product" class="form-control" value="<?php echo htmlspecialchars($product['name_product'], ENT_QUOTES, 'UTF-8'); ?>" required>
@@ -97,7 +94,7 @@ unset($adminWebPage);
                     </div>
                     <?php $pricingProduct = $product; $pricingPrefix = 'edit'; require __DIR__ . '/lib/product_pricing.php'; ?>
 
-                    <div class="product-section-title"><span>۰۲</span><div><h3>پنل‌های ارائه‌دهنده</h3><p>یک یا چند لوکیشن برای ارائهٔ این محصول انتخاب کنید</p></div></div>
+                    <details class="product-editor__options" open><summary>پنل‌های ارائه‌دهنده</summary>
                     <div class="form-group">
                         <label class="form-label">پنل (لوکیشن) <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
                         <?php
@@ -129,7 +126,8 @@ unset($adminWebPage);
                         <input type="hidden" name="Location_csv" id="edit_product_panel_hidden" data-panel-hidden value="<?php echo htmlspecialchars((string)($product['Location'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
                     </div>
 
-                    <div class="product-section-title"><span>۰۳</span><div><h3>محدودیت‌ها و دسترسی</h3><p>محدودیت اتصال و تعداد دستگاه‌ها</p></div></div>
+                    </details>
+                    <details class="product-editor__options" data-product-options><summary>محدودیت اتصال و تعداد دستگاه‌ها</summary>
                     <div class="form-group">
                         <label class="form-label">محدودیت IP</label>
                         <input type="number" name="ip_limit" id="edit_product_ip_limit" class="form-control" min="0" max="50" step="1" value="<?php echo htmlspecialchars((string)($product['ip_limit'] ?? '0'), ENT_QUOTES, 'UTF-8'); ?>">
@@ -151,7 +149,8 @@ unset($adminWebPage);
                         <small style="color:var(--text-muted)">این گزینه کاملاً نمایشی و مستقل از محدودیت واقعی IP (fail2ban) است و برای هر نوع پنل قابل استفاده است. در صورت فعال بودن، فقط تعداد کاربر تعیین‌شده به کاربر نمایش داده می‌شود و هیچ اطلاعات IP/دستگاه متصل نشان داده نمی‌شود.</small>
                     </div>
 
-                    <div class="product-section-title"><span>۰۴</span><div><h3>دسته‌بندی و یادداشت</h3><p>گروه‌بندی محصول و توضیحات تکمیلی</p></div></div>
+                    </details>
+                    <details class="product-editor__options"><summary>دسته‌بندی و یادداشت</summary>
                     <div class="form-group">
                         <label class="form-label">دسته‌بندی <small style="color:var(--text-muted)">(می‌توانید چند مورد انتخاب کنید)</small></label>
                         <?php
@@ -182,7 +181,8 @@ unset($adminWebPage);
                         <textarea name="note" class="form-control" rows="3"><?php echo htmlspecialchars($product['note'], ENT_QUOTES, 'UTF-8'); ?></textarea>
                     </div>
 
-                    <div class="product-editor__footer"><a href="product.php" class="btn btn-outline">بازگشت به محصولات</a><button type="submit" class="btn btn-primary">
+                    </details>
+                    <div class="product-editor__footer"><button type="submit" class="btn btn-primary">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('check', 'svg-icon'); ?> ذخیره تغییرات
                     </button></div>
 

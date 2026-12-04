@@ -84,7 +84,10 @@ final class PaymentRequest
 
         $whereSql = '1=1';
         $whereParams = [];
-        if ($payQ !== '') {
+        if (preg_match('/^payment:([1-9][0-9]{0,18})$/D', $payQ, $paymentRef)) {
+            $whereSql .= ' AND id = :payment_id';
+            $whereParams[':payment_id'] = $paymentRef[1];
+        } elseif ($payQ !== '') {
             $payLike = '%' . $payQ . '%';
             $whereSql .= ' AND (id_order LIKE :l1 OR id_user LIKE :l2)';
             $whereParams[':l1'] = $payLike;

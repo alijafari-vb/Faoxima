@@ -65,9 +65,46 @@ final class UserRequest
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['_action'])) {
             $targetUid = (string)($_GET['id'] ?? '');
             $act = (string)$_POST['_action'];
-            if (in_array($act, ['user_status', 'user_balance_add', 'user_balance_lower', 'user_agent', 'user_set_discount',
+            if (in_array($act, ['user_status', 'user_balance_add', 'user_balance_lower', 'user_agent', 'user_set_discount', 'user_reseller_credit', 'user_access_policy',
                 'user_discount_add', 'user_discount_edit', 'user_gift_add', 'user_gift_edit', 'user_code_delete'], true)) {
                 \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
+            }
+            if ($act === 'user_access_policy') {
+                $quota = is_string($_POST['test_quota'] ?? null) ? ServiceSearch::asciiDigits(trim($_POST['test_quota'])) : '';
+                $verified = $_POST['verified'] ?? '';
+                $previousQuota = $_POST['previous_quota'] ?? null;
+                $previousVerify = $_POST['previous_verify'] ?? null;
+                if (!preg_match('/^[0-9]{1,6}$/D', $quota) || (int) $quota > 100000 || !in_array($verified, ['0', '1'], true)
+                    || !is_string($previousQuota) || !is_string($previousVerify)) {
+                    $_SESSION['user_access_feedback'] = [$targetUid, false, 'سهمیهٔ آزمون باید عددی از صفر تا ۱۰۰٬۰۰۰ باشد.'];
+                } else {
+                    $update = $pdo->prepare("UPDATE user SET limit_usertest = ?, verify = ? WHERE id = ?
+                        AND COALESCE(limit_usertest, '') = ? AND COALESCE(verify, '') = ?");
+                    $update->execute([(int) $quota, $verified, $targetUid, $previousQuota, $previousVerify]);
+                    $same = $update->rowCount() === 1 || ((int) $user['limit_usertest'] === (int) $quota && (string) $user['verify'] === $verified);
+                    if ($same) {
+                        \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('user', 'id', $targetUid);
+                    }
+                    $_SESSION['user_access_feedback'] = [$targetUid, $same, $same
+                        ? 'احراز هویت و سهمیهٔ تست ذخیره شدند.' : 'مقادیر در این فاصله تغییر کرده‌اند. دوباره بررسی کنید.'];
+                }
+                header('Location: user.php?' . http_build_query(array_intersect_key($_GET, array_flip(['id', 'q', 'role', 'ufilter', 'p']))) . '#user-access', true, 303);
+                exit;
+            }
+            if ($act === 'user_reseller_credit') {
+                $mode = is_string($_POST['credit_mode'] ?? null) ? $_POST['credit_mode'] : '';
+                $amount = is_string($_POST['credit_amount'] ?? null) ? $_POST['credit_amount'] : '';
+                try {
+                    \Faoxima\Wallet\Balance\ResellerCredit::updateUser($pdo, $targetUid, $mode, $amount);
+                    $_SESSION['reseller_credit_feedback'] = [$targetUid, true, 'سقف بدهی کاربر ذخیره شد.'];
+                } catch (\InvalidArgumentException $exception) {
+                    $_SESSION['reseller_credit_feedback'] = [$targetUid, false, $exception->getMessage()];
+                } catch (Throwable $exception) {
+                    error_log('[user reseller credit] ' . $exception->getCode());
+                    $_SESSION['reseller_credit_feedback'] = [$targetUid, false, 'ذخیرهٔ سقف بدهی ممکن نشد.'];
+                }
+                header('Location: user.php?' . http_build_query(array_intersect_key($_GET, array_flip(['id', 'q', 'role', 'ufilter', 'p']))) . '#reseller-credit', true, 303);
+                exit;
             }
             if ($act === 'user_status' && $targetUid !== '') {
                 $status = (string)($_POST['status'] ?? '');

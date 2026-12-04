@@ -242,7 +242,7 @@ final class AdditionalTraffic
             if ((int) $user['pricediscount'] !== 0 && $__volCharge > 0) {
                 sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
             }
-            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $volumepricelast && $user['agent'] != "n2") {
+            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $volumepricelast && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($user, (float) $user['Balance'], (float) $volumepricelast, $pdo)) {
                 $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($marzban_list_get, 'directbuy') ? "ondirectbuy" : "offdirectbuy";
                 if ($marzbandirectpay == "offdirectbuy") {
                     $minbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']]);
@@ -275,12 +275,6 @@ final class AdditionalTraffic
                 }
             }
             deletemessage($from_id, $message_id);
-            if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
-                if (($user['Balance'] - $volumepricelast) < intval("-" . $user['maxbuyagent'])) {
-                    sendmessage($from_id, $textbotlang['users']['Balance']['maxpurchasereached'], null, 'HTML');
-                    return;
-                }
-            }
             $data_for_database = json_encode(array(
                 'volume_value' => $fxExtraQty ?? intval($volume) / intval($extrapricevalue),
                 'priceـper_gig' => $extrapricevalue,

@@ -171,3 +171,12 @@
     }
     #productsTable.app-table--summary tbody tr[data-detail-row] td.cell-actions { grid-column: 1 / -1; }
 }
+
+.product-editor__options { border-top: 1px solid var(--border-soft); padding-block: .85rem; }
+.product-editor__options summary { font-weight: 700; cursor: pointer; min-height: 36px; }
+.product-editor__options[open] summary { margin-bottom: .65rem; }
+@media (max-width: 640px) {
+    .product-editor .product-pricing__tier { padding: .6rem .75rem; }
+    .product-editor .product-pricing__override { gap: .35rem; }
+    .product-editor .product-pricing__override input { min-width: 0; }
+}

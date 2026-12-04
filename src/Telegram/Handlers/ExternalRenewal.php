@@ -204,7 +204,7 @@ final class ExternalRenewal
                 $stmtInvoice->execute([':username' => $usernamePanelExtends, ':id_user' => $from_id]);
                 $nameloc = $stmtInvoice->fetch(PDO::FETCH_ASSOC);
             }
-            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $prodcut['price_product'] && $user['agent'] != "n2") {
+            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $prodcut['price_product'] && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($user, (float) $user['Balance'], (float) $prodcut['price_product'], $pdo)) {
                 $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($nameloc['Service_location'], 'directbuy') ? "ondirectbuy" : "offdirectbuy";
                 if ($marzbandirectpay == "offdirectbuy") {
                     $minbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']]);
@@ -234,12 +234,6 @@ final class ExternalRenewal
                     return;
                 }
             }
-            if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
-                if (($user['Balance'] - $prodcut['price_product']) < intval("-" . $user['maxbuyagent'])) {
-                    sendmessage($from_id, $textbotlang['users']['Balance']['maxpurchasereached'], null, 'HTML');
-                    return;
-                }
-            }
             if (intval($user['pricediscount']) != 0) {
                 $result = ($prodcut['price_product'] * $user['pricediscount']) / 100;
                 $prodcut['price_product'] = $prodcut['price_product'] - $result;
@@ -257,8 +251,7 @@ final class ExternalRenewal
                     return;
                 }
                 $__pp = (float)$prodcut['price_product'];
-                $__allowNeg = ($user['agent'] === 'n2') ? (int)($user['maxbuyagent'] ?? 0) : 0;
-                $__charge = is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge']) ? \Faoxima\Wallet\Balance\Balances::charge($pdo, $from_id, $__pp, $__allowNeg) : ['ok' => false, 'reason' => 'helper-missing'];
+                $__charge = is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge']) ? \Faoxima\Wallet\Balance\Balances::charge($pdo, $from_id, $__pp, useResellerPurchaseCredit: true) : ['ok' => false, 'reason' => 'helper-missing'];
                 if (empty($__charge['ok'])) {
                     if (is_callable([\Faoxima\Services\Fulfillment\Inventory::class, 'nmStockReleaseReservation'])) \Faoxima\Services\Fulfillment\Inventory::nmStockReleaseReservation($pdo, $stockNew);
                     sendmessage($from_id, $datatextbot['dyn_errors_concurrency_insufficient_stock'] ?? "❌ موجودی کافی نیست (تلاش هم‌زمان شناسایی شد). یک بار دیگر تلاش کنید.", $keyboard, 'HTML');
@@ -302,8 +295,7 @@ final class ExternalRenewal
                 return;
             }
             $__pp2 = (float)$prodcut['price_product'];
-            $__allowNeg2 = ($user['agent'] === 'n2') ? (int)($user['maxbuyagent'] ?? 0) : 0;
-            $__charge2 = is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge']) ? \Faoxima\Wallet\Balance\Balances::charge($pdo, $from_id, $__pp2, $__allowNeg2) : ['ok' => false, 'reason' => 'helper-missing'];
+            $__charge2 = is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge']) ? \Faoxima\Wallet\Balance\Balances::charge($pdo, $from_id, $__pp2, useResellerPurchaseCredit: true) : ['ok' => false, 'reason' => 'helper-missing'];
             if (empty($__charge2['ok'])) {
                 sendmessage($from_id, $datatextbot['dyn_errors_concurrency_insufficient_stock'] ?? "❌ موجودی کافی نیست (تلاش هم‌زمان شناسایی شد). یک بار دیگر تلاش کنید.", $keyboard, 'HTML');
                 return;

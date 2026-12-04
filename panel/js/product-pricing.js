@@ -34,3 +34,8 @@
         sync();
     }
 })();
+
+document.addEventListener('invalid', (event) => {
+    const details = event.target.closest('.product-editor__options');
+    if (details) details.open = true;
+}, true);

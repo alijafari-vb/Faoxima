@@ -18,10 +18,11 @@ final class UserFunds
         if (!isset($data['amount']) || empty($data['amount'])) {
             EndpointSupport::sendJsonResponse(false, "amount empty", [], 200);
         }
-        $stmt = $pdo->prepare("UPDATE user SET Balance = Balance + :amount WHERE id = :user_id");
-        $stmt->bindValue(':user_id', intval($data['chat_id']), PDO::PARAM_INT);
-        $stmt->bindValue(':amount', intval($data['amount']), PDO::PARAM_INT);
-        $stmt->execute();
+        $amount = filter_var($data['amount'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+        if ($amount === false || !\Faoxima\Wallet\Balance\Balances::credit($pdo, $data['chat_id'], $amount)) {
+            EndpointSupport::sendJsonResponse(false, 'Invalid amount or balance update failed', [], 422);
+            return;
+        }
         if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
             \Faoxima\Wallet\Ledger\Ledger::record($pdo, $data['chat_id'], 'credit', $data['amount'], 'admin_credit', 'افزایش موجودی توسط ادمین');
         }
@@ -41,10 +42,11 @@ final class UserFunds
         if (!isset($data['amount']) || empty($data['amount'])) {
             EndpointSupport::sendJsonResponse(false, "amount empty", [], 200);
         }
-        $stmt = $pdo->prepare("UPDATE user SET Balance = Balance - :amount WHERE id = :user_id");
-        $stmt->bindValue(':user_id', intval($data['chat_id']), PDO::PARAM_INT);
-        $stmt->bindValue(':amount', intval($data['amount']), PDO::PARAM_INT);
-        $stmt->execute();
+        $amount = filter_var($data['amount'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+        if ($amount === false || !\Faoxima\Wallet\Balance\Balances::charge($pdo, $data['chat_id'], $amount)['ok']) {
+            EndpointSupport::sendJsonResponse(false, 'Invalid amount or insufficient balance', [], 422);
+            return;
+        }
         if (is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
             \Faoxima\Wallet\Ledger\Ledger::record($pdo, $data['chat_id'], 'debit', $data['amount'], 'admin_debit', 'کاهش موجودی توسط ادمین');
         }
@@ -76,7 +78,26 @@ final class UserFunds
         if (!isset($data['amount'])) {
             EndpointSupport::sendJsonResponse(false, "amount empty", [], 200);
         }
-        \Faoxima\Core\Database\Db::update("user", "maxbuyagent", $data['amount'], "id", $data['chat_id']);
+        $amount = $data['amount'];
+        if (!is_int($amount) && !is_string($amount)) {
+            EndpointSupport::sendJsonResponse(false, 'Invalid credit limit', [], 422);
+            return;
+        }
+        try {
+            $amount = (string) $amount;
+            $mode = $data['mode'] ?? match ($amount) {
+                '0', 'inherit' => 'inherit',
+                'unlimited' => 'unlimited',
+                default => 'fixed',
+            };
+            \Faoxima\Wallet\Balance\ResellerCredit::updateUser(
+                \Faoxima\Core\Database\Db::getDatabaseConnection(), (string) $data['chat_id'],
+                is_string($mode) ? $mode : '', $amount
+            );
+        } catch (\InvalidArgumentException $exception) {
+            EndpointSupport::sendJsonResponse(false, $exception->getMessage(), [], 422);
+            return;
+        }
         EndpointSupport::sendJsonResponse(true, "Successful");
     }
 

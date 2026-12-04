@@ -192,18 +192,24 @@ final class WalletAndFinanceSettings
         case 12:
             $id_user = $dataget[1];
             \Faoxima\Core\Database\Db::update("user", "Processing_value", $id_user, "id", $from_id);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 حداکثر مبلغی که کاربر می توانید موجودی  اش در زمان خرید منفی شود را ارسال نمایید
-توجه : عدد بدون خط تیره یا نماد منفی باشد
-در صورتی که می خواهید کاربر نامحدود خریداری کند عدد 0 ارسال کنید", $backadmin, 'HTML');
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id,
+                'سقف بدهی این نماینده را به تومان بفرستید. «سطح» برای سقف سطح نمایندگی، «نامحدود» برای اعتبار نامحدود و صفر برای بستن خرید با بدهی.', $backadmin, 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step('getmaxbuyagent', $from_id);
             break;
         case 13:
-            if (!ctype_digit($text)) {
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['agent']['invalidvlue'], $backadmin, 'HTML');
+            $limit = trim((string) $text);
+            $creditMode = match ($limit) {
+                'سطح' => 'inherit',
+                'نامحدود' => 'unlimited',
+                default => 'fixed',
+            };
+            try {
+                \Faoxima\Wallet\Balance\ResellerCredit::updateUser($pdo, (string) $user['Processing_value'], $creditMode, $limit);
+            } catch (\InvalidArgumentException $exception) {
+                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $exception->getMessage(), $backadmin, 'HTML');
                 return;
             }
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "تغییرات با موفقیت اعمال شد", $keyboardadmin, 'HTML');
-            \Faoxima\Core\Database\Db::update("user", "maxbuyagent", $text, "id", $user['Processing_value']);
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, 'سقف بدهی نماینده ذخیره شد.', $keyboardadmin, 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
             break;
         case 14:

@@ -142,7 +142,7 @@ unset($adminWebPage);
         <span>چیدمان کیبورد</span>
     </div>
     <div class="kb-actions">
-    <a class="btn btn-outline btn-sm" href="workspace.php?area=settings" aria-label="بازگشت به تنظیمات">
+    <a class="btn btn-outline btn-sm" href="layout.php" aria-label="بازگشت به چیدمان ربات">
         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right', 'svg-icon svg-sm'); ?>
         <span>بازگشت</span>
     </a>

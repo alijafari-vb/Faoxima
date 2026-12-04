@@ -130,6 +130,49 @@ unset($adminWebPage);
 </html>
 <?php return; endif; ?>
 
+            <?php if ($__hdr_can_manage_subscriptions && isset(\Faoxima\Wallet\Balance\ResellerCredit::LEVELS[$user['agent'] ?? ''])):
+                $creditOverride = \Faoxima\Wallet\Balance\ResellerCredit::override($user);
+                $creditFeedback = $_SESSION['reseller_credit_feedback'] ?? null;
+                if (($creditFeedback[0] ?? null) !== (string) $user['id']) {
+                    $creditFeedback = null;
+                } else {
+                    unset($_SESSION['reseller_credit_feedback']);
+                }
+                $creditMode = in_array($creditOverride, ['inherit', 'unlimited'], true) ? $creditOverride : 'fixed';
+                $creditLimit = null;
+                try {
+                    $creditDefaults = \Faoxima\Wallet\Balance\ResellerCredit::defaults(\Faoxima\Wallet\Balance\ResellerCredit::settings($pdo));
+                    $creditLimit = \Faoxima\Wallet\Balance\ResellerCredit::limit($user, $creditDefaults);
+                } catch (Throwable $error) {
+                    error_log('[user reseller credit] ' . $error->getCode());
+                }
+            ?>
+                <details class="card profile-disclosure" id="reseller-credit"<?= $creditFeedback ? ' open' : '' ?>>
+                    <summary>اعتبار نمایندگی · <?= $creditLimit === null ? 'نامشخص' : \Faoxima\Wallet\Balance\ResellerCredit::label($creditLimit) ?></summary>
+                    <?php if ($creditFeedback): ?>
+                        <p role="status" class="alert <?= $creditFeedback[1] ? 'alert-success' : 'alert-danger' ?>"><?= htmlspecialchars($creditFeedback[2], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p>
+                    <?php endif; ?>
+                    <form method="post">
+                        <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
+                        <input type="hidden" name="_action" value="user_reseller_credit">
+                        <div class="form-row">
+                            <label class="form-group">روش تعیین سقف
+                                <select class="form-control" name="credit_mode">
+                                    <?php foreach (['inherit' => 'طبق سطح نمایندگی', 'fixed' => 'سقف اختصاصی', 'unlimited' => 'نامحدود'] as $key => $label): ?>
+                                        <option value="<?= $key ?>"<?= $key === $creditMode ? ' selected' : '' ?>><?= $label ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label class="form-group">مبلغ سقف اختصاصی (تومان)
+                                <input class="form-control" name="credit_amount" inputmode="numeric" dir="ltr" maxlength="10" value="<?= ctype_digit($creditOverride) ? $creditOverride : ($creditOverride === 'off' ? '0' : '') ?>">
+                            </label>
+                        </div>
+                        <p class="text-muted">در حالت سقف اختصاصی، صفر خرید با بدهی را می‌بندد.</p>
+                        <button class="btn btn-primary" type="submit">ذخیرهٔ سقف کاربر</button>
+                        <a class="btn btn-outline" href="reseller_credit.php">سقف سطح‌ها</a>
+                    </form>
+                </details>
+            <?php endif; ?>
             <details class="profile-disclosure"><summary>مشخصات و آمار حساب</summary>
             <div class="info-grid">
                 <div class="card">
@@ -178,6 +221,41 @@ unset($adminWebPage);
             </div>
 
             </details>
+
+            <?php if ($__hdr_can_manage_subscriptions):
+                $accessFeedback = $_SESSION['user_access_feedback'] ?? null;
+                if (($accessFeedback[0] ?? null) === (string) $user['id']) {
+                    unset($_SESSION['user_access_feedback']);
+                } else {
+                    $accessFeedback = null;
+                }
+            ?>
+                <details class="card profile-disclosure" id="user-access"<?= $accessFeedback ? ' open' : '' ?>>
+                    <summary>احراز هویت و سهمیهٔ تست</summary>
+                    <?php if ($accessFeedback): ?>
+                        <p role="status" class="alert <?= $accessFeedback[1] ? 'alert-success' : 'alert-danger' ?>"><?= htmlspecialchars($accessFeedback[2], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p>
+                    <?php endif; ?>
+                    <form method="post">
+                        <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
+                        <input type="hidden" name="_action" value="user_access_policy">
+                        <input type="hidden" name="previous_quota" value="<?= htmlspecialchars((string) $user['limit_usertest'], ENT_QUOTES, 'UTF-8') ?>">
+                        <input type="hidden" name="previous_verify" value="<?= htmlspecialchars((string) $user['verify'], ENT_QUOTES, 'UTF-8') ?>">
+                        <div class="form-row">
+                            <label class="form-group">وضعیت احراز هویت
+                                <select class="form-control" name="verified">
+                                    <option value="0">احراز نشده</option>
+                                    <option value="1"<?= (string) $user['verify'] === '1' ? ' selected' : '' ?>>احراز شده</option>
+                                </select>
+                            </label>
+                            <label class="form-group">سهمیهٔ باقی‌ماندهٔ تست
+                                <input class="form-control" name="test_quota" dir="ltr" inputmode="numeric" maxlength="6" required
+                                    value="<?= htmlspecialchars((string) $user['limit_usertest'], ENT_QUOTES, 'UTF-8') ?>">
+                            </label>
+                        </div>
+                        <button class="btn btn-primary" type="submit">ذخیرهٔ دسترسی کاربر</button>
+                    </form>
+                </details>
+            <?php endif; ?>
 
             <details class="card user-management profile-disclosure"><summary>عملیات مدیریت کاربر</summary>
                 <div class="actions-grid">

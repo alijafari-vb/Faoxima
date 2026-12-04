@@ -180,7 +180,7 @@ final class ConfirmRenewal
                     return;
                 }
             }
-            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $pricelastextend && $user['agent'] != "n2" && intval($pricelastextend) != 0) {
+            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $pricelastextend && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($user, (float) $user['Balance'], (float) $pricelastextend, $pdo) && intval($pricelastextend) != 0) {
                 $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($nameloc['Service_location'], 'directbuy') ? "ondirectbuy" : "offdirectbuy";
                 if ($marzbandirectpay == "offdirectbuy") {
                     $minbalance = json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']];
@@ -247,12 +247,6 @@ final class ConfirmRenewal
                     \Faoxima\Core\Database\Db::update('invoice', 'discount_code', $partsdic[1], 'id_invoice', $nameloc['id_invoice']);
                     \Faoxima\Core\Database\Db::update('invoice', 'discount_amount', (string)((float)($prodcut['price_product'] ?? 0) - (float)$pricelastextend), 'id_invoice', $nameloc['id_invoice']);
                     \Faoxima\Core\Database\Db::update('invoice', 'price_before_discount', (string)($prodcut['price_product'] ?? 0), 'id_invoice', $nameloc['id_invoice']);
-                }
-            }
-            if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
-                if (($user['Balance'] - $pricelastextend) < intval("-" . $user['maxbuyagent'])) {
-                    sendmessage($from_id, $textbotlang['users']['Balance']['maxpurchasereached'], null, 'HTML');
-                    return;
                 }
             }
             $discountCode = $fxRenewDiscounted ? (string) $partsdic[1] : '';

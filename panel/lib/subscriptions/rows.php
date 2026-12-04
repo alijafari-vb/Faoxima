@@ -8,6 +8,7 @@ use Faoxima\Services\Subscriptions\SubscriptionTable;
 
 $escapeSubscriptionRow = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $subscriptionRowStatuses = SubscriptionsPage::statuses();
+$directoryNow = time();
 ?>
 <div class="subscription-rows">
     <table class="subscription-directory<?= $showSubscriptionOwner ? '' : ' subscription-directory--profile' ?>" role="table" aria-label="<?= $showSubscriptionOwner ? 'فهرست اشتراک‌ها' : 'اشتراک‌های اخیر کاربر' ?>">
@@ -17,7 +18,7 @@ $subscriptionRowStatuses = SubscriptionsPage::statuses();
                 <?php if ($showSubscriptionOwner): ?><th scope="col">کاربر و موقعیت</th><?php endif; ?>
                 <th scope="col">روز باقی‌مانده</th>
                 <th scope="col">حجم باقی‌مانده</th>
-                <th scope="col">وضعیت ثبت‌شده</th>
+                <th scope="col">آخرین وضعیت</th>
                 <th scope="col" aria-label="جزئیات"></th>
             </tr>
         </thead>
@@ -26,7 +27,7 @@ $subscriptionRowStatuses = SubscriptionsPage::statuses();
             $rowPanelId = $subscriptionRow['panel_user_id'] ?? ServiceSearch::cachedPanelUserId($subscriptionRow);
             $rowIdentity = $rowPanelId === null ? 'سفارش' : 'شناسه';
             $rowLocation = $subscriptionRow['Service_location'];
-            $rowState = $subscriptionRow['Status'] ?? '';
+            $rowState = ServiceSearch::listStatus($subscriptionRow, $directoryNow);
             $rowName = $subscriptionRow['username'];
             $rowDetails = $escapeSubscriptionRow($subscriptionRowUrl($subscriptionRow));
             $rowDays = $subscriptionRow['days_remaining'];
@@ -34,14 +35,15 @@ $subscriptionRowStatuses = SubscriptionsPage::statuses();
             $storedInfo = json_decode((string)($subscriptionRow['user_info'] ?? ''), true);
             $sampleAt = (int)($storedInfo['traffic_sample']['checked_at'] ?? 0);
             $rowDayLabel = match ($rowDays) {
-                null => '—',
+                null => in_array($rowState, ['on_hold', 'send_on_hold'], true) ? 'شروع نشده' : 'نامشخص',
                 -1 => 'نامحدود',
+                0 => 'پایان‌یافته',
                 default => Pagination::fx_persian_num($rowDays) . ' روز',
             };
             $rowTrafficLabel = match ($rowBytes) {
-                null => '—',
+                null => 'نامشخص',
                 -1 => 'نامحدود',
-                0 => '۰ بایت',
+                0 => 'اتمام حجم',
                 default => Pagination::fx_persian_num(strtr(SubscriptionTable::formatTraffic($rowBytes), [
                     '<1GB' => 'کمتر از ۱ گیگ', '.' => '٫', 'EB' => ' اگزابایت', 'PB' => ' پتابایت', 'TB' => ' ترابایت',
                     'GB' => ' گیگ', 'MB' => ' مگ', 'KB' => ' کیلوبایت', 'B' => ' بایت',

@@ -114,7 +114,7 @@ final class LegacyAdditionalTraffic
                 sendmessage($from_id, $textbotlang['users']['stateus']['error'], null, 'HTML');
                 return;
             }
-            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $volume && $user['agent'] != "n2") {
+            if (\Faoxima\Orders\Checkout\Checkout::availableForUser($user) < $volume && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($user, (float) $user['Balance'], (float) $volume, $pdo)) {
                 $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($user['Processing_value_one'], 'directbuy') ? "ondirectbuy" : "offdirectbuy";
                 if ($marzbandirectpay == "offdirectbuy") {
                     $minbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']]);
@@ -141,12 +141,6 @@ final class LegacyAdditionalTraffic
                     \Faoxima\Core\Database\Db::update("user", "Processing_value_tow", "", "id", $from_id);
                     sendmessage($from_id, $textbotlang['users']['sell']['None-credit'], $step_payment, 'HTML');
                     \Faoxima\Telegram\Navigation\Steps::step('get_step_payment', $from_id);
-                    return;
-                }
-            }
-            if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
-                if (($user['Balance'] - $volume) < intval("-" . $user['maxbuyagent'])) {
-                    sendmessage($from_id, $textbotlang['users']['Balance']['maxpurchasereached'], null, 'HTML');
                     return;
                 }
             }

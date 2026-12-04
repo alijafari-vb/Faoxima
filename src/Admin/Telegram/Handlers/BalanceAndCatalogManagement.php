@@ -246,8 +246,8 @@ final class BalanceAndCatalogManagement
                     ]],
                 ]
             ];
-            if ($user['agent'] == "n2")
-                $keyboardmanage['inline_keyboard'][] = [['text' => "سقف خرید  نماینده", 'callback_data' => "maxbuyagent_" . $id_user]];
+            if (isset(\Faoxima\Wallet\Balance\ResellerCredit::LEVELS[$user['agent'] ?? '']))
+                $keyboardmanage['inline_keyboard'][] = [['text' => "سقف بدهی نماینده", 'callback_data' => "maxbuyagent_" . $id_user]];
             if ($user['agent'] != "f") {
                 $keyboardmanage['inline_keyboard'][] = [
                     ['text' => "🤖 فعال‌سازی ربات", 'callback_data' => "createbot_" . $id_user],

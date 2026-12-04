@@ -43,6 +43,7 @@ final class PanelNavigation
                 ['forapp.php', 'تطبیق فوراپ', 'credit-card', 'تطبیق پیامک و رسید بانکی'],
             ],
             'پیکربندی' => [
+                ['reseller_credit.php', 'اعتبار نمایندگی', 'wallet', 'سقف بدهی نمایندگان در بات و مینی‌اپ'],
                 ['finance.php', 'تنظیمات پرداخت', 'wallet', 'کارت بانکی، درگاه پرداخت، ارز دیجیتال و کیف پول'],
             ],
         ]],
@@ -75,9 +76,7 @@ final class PanelNavigation
             ],
             'ظاهر و پیام‌ها' => [
                 ['textbot.php', 'متن‌های ربات', 'text', 'پیام‌ها و متن‌های قابل ویرایش بات'],
-                ['keyboard.php', 'کیبورد اصلی', 'keyboard', 'ترتیب و گزینه‌های منوی بات'],
-                ['account_layout.php', 'چیدمان حساب', 'wallet', 'نمای حساب و کیف پول'],
-                ['service_keyboard.php', 'دکمه‌های بخش‌های ربات', 'sliders', 'چیدمان و رنگ دکمه‌های اشتراک، پشتیبانی و پرداخت'],
+                ['layout.php', 'چیدمان ربات', 'keyboard', 'ویرایش کیبورد اصلی، چیدمان حساب و دکمه‌های اشتراک، پشتیبانی و پرداخت'],
                 ['trust_channel.php', 'کانال اعتماد', 'shield-halved', 'گزارش عمومی خرید و تمدید'],
                 ['appearance.php', 'ظاهر پنل من', 'sparkles', 'رنگ پنل وب در همین مرورگر'],
                 ['banner.php', 'بنرهای ربات', 'image', 'تصاویر شروع، کارت‌به‌کارت و خرید اشتراک'],
@@ -86,6 +85,7 @@ final class PanelNavigation
     ];
 
     private const PARENTS = [
+        'keyboard.php' => 'layout.php', 'account_layout.php' => 'layout.php', 'service_keyboard.php' => 'layout.php',
         'refund_review.php' => 'cancelservice.php', 'user.php' => 'users.php', 'productedit.php' => 'product.php', 'miscsettings.php' => 'settings.php',
         'bulk_price.php' => 'product.php', 'order.php' => 'invoice.php', 'text.php' => 'textbot.php',
     ];

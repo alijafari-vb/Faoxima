@@ -254,7 +254,7 @@ final class ConfirmPurchase
             if ($invoiceInserted) {
                 \Faoxima\Telegram\Support\ServiceProductIdentity::recordPurchase($randomString, $info_product, $fxBuySnapshot);
             }
-            if ($priceproduct > \Faoxima\Orders\Checkout\Checkout::availableForUser($user) && $user['agent'] != "n2" && intval($priceproduct) != 0) {
+            if ($priceproduct > \Faoxima\Orders\Checkout\Checkout::availableForUser($user) && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($user, (float) $user['Balance'], (float) $priceproduct, $pdo) && intval($priceproduct) != 0) {
                 $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($marzban_list_get, 'directbuy') ? "ondirectbuy" : "offdirectbuy";
                 if ($marzbandirectpay == "offdirectbuy") {
                     $minbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']]);
@@ -283,12 +283,6 @@ final class ConfirmPurchase
                     ]);
                 }
                 return;
-            }
-            if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
-                if (intval($user['Balance'] - $priceproduct) < intval("-" . $user['maxbuyagent'])) {
-                    sendmessage($from_id, $textbotlang['users']['Balance']['maxpurchasereached'], null, 'HTML');
-                    return;
-                }
             }
             $rxProgress = rxBeginProgressMessage($from_id, $message_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_provisioning_progress'));
             $SellDiscountlimit = false;

@@ -170,9 +170,21 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
                             <a class="text-link" href="<?= $escape($reportLink($activeFilters)) ?>">بستن جزئیات</a></header>
                         <div class="aw-table-wrap"><table class="aw-table aw-records">
                             <thead><tr><th>زمان</th><th>نوع و مرجع ثبت</th><th>کاربر</th><?php if ($unit): ?><th>مبلغ (تومان)</th><?php endif; ?></tr></thead>
-                            <tbody><?php foreach ($records['rows'] as $entry): ?>
+                            <tbody><?php foreach ($records['rows'] as $entry):
+                                $reference = (string) $entry['reference'];
+                                $source = match ($filter['tab']) {
+                                    'sales' => in_array($entry['kind'], ['purchase','refund'], true)
+                                        ? 'invoice.php?q=' . rawurlencode('order:' . $reference)
+                                        : 'service.php?q=' . rawurlencode('operation:' . $reference),
+                                    'payments' => 'payment.php?q=' . rawurlencode('payment:' . $reference),
+                                    'users' => 'user.php?id=' . rawurlencode($reference),
+                                    default => '',
+                                };
+                            ?>
                                 <tr><td data-label="زمان"><bdi><?= $escape(jdate('Y/m/d H:i', (int) $entry['event_at'])) ?></bdi></td>
-                                    <td data-label="نوع و مرجع"><?= $escape($data['kindOptions'][$entry['kind']] ?? $entry['kind']) ?> · <bdi><?= $escape($entry['reference']) ?></bdi></td>
+                                    <td data-label="نوع و مرجع"><?= $escape($data['kindOptions'][$entry['kind']] ?? $entry['kind']) ?> · <?php if ($source !== '' && $reference !== ''): ?>
+                                        <a href="<?= $escape($source) ?>"><bdi><?= $escape($reference) ?></bdi></a>
+                                    <?php else: ?><bdi><?= $escape($reference ?: '—') ?></bdi><?php endif; ?></td>
                                     <td data-label="کاربر"><?php if (ctype_digit((string) $entry['member_id'])): ?>
                                         <a href="user.php?id=<?= rawurlencode($entry['member_id']) ?>"><bdi><?= $escape($entry['member_id']) ?></bdi></a>
                                     <?php else: ?>—<?php endif; ?></td>

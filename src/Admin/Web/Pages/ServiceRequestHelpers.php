@@ -12,7 +12,10 @@ final class ServiceRequestHelpers
     $whereParams = [];
     if ($svcQ !== '') {
         $term = \Faoxima\Services\Subscriptions\ServiceSearch::asciiDigits($svcQ);
-        if (preg_match('/^FX([MT])-([1-9][0-9]{0,9})$/iD', $term, $id)) {
+        if (preg_match('/^operation:([1-9][0-9]{0,18})$/D', $term, $ref)) {
+            $whereSql .= ' AND id = :operation';
+            $whereParams[':operation'] = $ref[1];
+        } elseif (preg_match('/^FX([MT])-([1-9][0-9]{0,9})$/iD', $term, $id)) {
             $whereSql .= " AND id = :operation AND type = :operation_type";
             $whereParams[':operation'] = $id[2];
             $whereParams[':operation_type'] = strtoupper($id[1]) === 'M' ? 'change_location' : 'transfertouser';

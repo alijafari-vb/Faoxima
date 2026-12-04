@@ -53,7 +53,7 @@ final class BulkPurchaseSelection
                 return;
             }
             $PaySetting = mysqli_fetch_assoc(mysqli_query($connect, "SELECT * FROM shopSetting WHERE Namevalue = 'minbalancebuybulk'"))['value'];
-            if ($user['Balance'] < $PaySetting) {
+            if ((float) $PaySetting > 0 && $user['Balance'] < $PaySetting) {
                 $rxMinBulkTpl = $datatextbot['dyn_errors_min_bulk_purchase_balance'] ?? "❌ برای خرید انبوه باید حداقل %s تومان موجودی داشته باشید.";
                 sendmessage($from_id, sprintf($rxMinBulkTpl, $PaySetting), null, 'HTML');
                 return;

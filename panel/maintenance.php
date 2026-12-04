@@ -59,7 +59,7 @@ try {
         </tbody></table></div><?php endif; ?>
     </section>
     <section class="aw-card">
-        <header class="aw-card__head"><h2>وضعیت آخرین اجرای هر کار</h2></header>
+        <header class="aw-card__head"><h2>وضعیت آخرین اجرای هر کار</h2><a class="text-link" href="settings.php?section=schedule">تنظیمات پایش</a></header>
         <nav class="aw-tabs" aria-label="فیلتر وضعیت اجرا">
             <a href="maintenance.php"<?= !$onlyIssues ? ' aria-current="page"' : '' ?>>همه</a>
             <a href="?view=issues"<?= $onlyIssues ? ' aria-current="page"' : '' ?>>نیازمند پیگیری</a>

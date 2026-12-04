@@ -16,8 +16,19 @@ final class InventoryProvisioning
         $days = (int)($product['Service_time'] ?? 0);
         $expire = $days > 0 ? strtotime('+' . $days . ' days') : 0;
         $datac = ['expire' => $expire, 'data_limit' => (float)($product['Volume_constraint'] ?? 0) * pow(1024, 3), 'from_id' => $chatId, 'username' => '', 'type' => 'buy'];
+        if ($price > 0) {
+            $charge = \Faoxima\Wallet\Balance\Balances::charge($runtimePdo, $chatId, $price, useResellerPurchaseCredit: true);
+            if (empty($charge['ok'])) {
+                sendmessage($chatId, 'موجودی یا اعتبار نمایندگی برای تمدید کافی نیست.', null, 'HTML');
+                return false;
+            }
+            \Faoxima\Wallet\Ledger\Ledger::record($runtimePdo, $chatId, 'debit', $price, 'service_action', 'تمدید اشتراک (تبدیل انبار)', null, 'invoice', (string) $invoice['id_invoice']);
+        }
         $dataoutput = $ManagePanel->createUser($panel['name_panel'], $product['code_product'], $username, $datac);
         if (!is_array($dataoutput) || empty($dataoutput['username'])) {
+            if ($price > 0 && \Faoxima\Wallet\Balance\Balances::credit($runtimePdo, $chatId, $price)) {
+                \Faoxima\Wallet\Ledger\Ledger::record($runtimePdo, $chatId, 'credit', $price, 'refund', 'بازگشت وجه تمدید ناموفق', null, 'invoice', (string) $invoice['id_invoice']);
+            }
             $msg = \Faoxima\Services\Panels\PanelMessages::rx_panel_error_text(is_array($dataoutput) ? ($dataoutput['msg'] ?? null) : null, is_array($dataoutput) ? ($dataoutput['detail'] ?? null) : null);
             error_log('nmStockConvertInvoiceToPanelService createUser failed: ' . $msg);
             sendmessage($chatId, '❌ تمدید از پنل اصلی انجام نشد. لطفاً گزارش خطا را بررسی کنید.', null, 'HTML');
@@ -26,15 +37,6 @@ final class InventoryProvisioning
 کاربر: {$chatId}
 خطا: {$msg}", 'parse_mode' => 'HTML']);
             return false;
-        }
-        if (is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge'])) {
-            $__allowNegBl = (($userRow['agent'] ?? '') === 'n2') ? (int)($userRow['maxbuyagent'] ?? 0) : 0;
-            $__chargeBl = \Faoxima\Wallet\Balance\Balances::charge($runtimePdo, $chatId, (float)$price, $__allowNegBl);
-            if (!empty($__chargeBl['ok']) && is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                \Faoxima\Wallet\Ledger\Ledger::record($runtimePdo, $chatId, 'debit', $price, 'service_action', 'تمدید اشتراک (تبدیل انبار)', null, 'invoice', (string)$invoice['id_invoice']);
-            }
-        } else {
-            \Faoxima\Core\Database\Db::update('user', 'Balance', (float)($userRow['Balance'] ?? 0) - $price, 'id', $chatId);
         }
         \Faoxima\Core\Database\Db::update('invoice', 'username', $dataoutput['username'], 'id_invoice', $invoice['id_invoice']);
         \Faoxima\Core\Database\Db::update('invoice', 'Service_location', $panel['name_panel'], 'id_invoice', $invoice['id_invoice']);
@@ -101,16 +103,12 @@ final class InventoryProvisioning
         try {
             $priceToCharge = (float)$priceToCharge;
             if ($priceToCharge > 0 && isset($userRow['Balance'])) {
-                if (is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge'])) {
-                    $__allowNegFb = (($userRow['agent'] ?? '') === 'n2') ? (int)($userRow['maxbuyagent'] ?? 0) : 0;
-                    $__chargeFb = \Faoxima\Wallet\Balance\Balances::charge($runtimePdo, $userId, $priceToCharge, $__allowNegFb);
-                    if (!empty($__chargeFb['ok']) && is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                        \Faoxima\Wallet\Ledger\Ledger::record($runtimePdo, $userId, 'debit', $priceToCharge, 'service_action', 'تمدید اشتراک (جایگزین انبار)', null, 'invoice', (string)($invoice['id_invoice'] ?? ''));
-                    }
-                } else {
-                    $newBalance = (float)$userRow['Balance'] - $priceToCharge;
-                    \Faoxima\Core\Database\Db::update('user', 'Balance', $newBalance, 'id', $userId);
+                $charge = \Faoxima\Wallet\Balance\Balances::charge($runtimePdo, $userId, $priceToCharge, useResellerPurchaseCredit: true);
+                if (empty($charge['ok'])) {
+                    Inventory::nmStockReleaseReservation($runtimePdo, $stock);
+                    return false;
                 }
+                \Faoxima\Wallet\Ledger\Ledger::record($runtimePdo, $userId, 'debit', $priceToCharge, 'service_action', 'تمدید اشتراک (انبار ملی)', null, 'invoice', (string) $invoice['id_invoice']);
             }
             $value = json_encode([
                 'volumebuy' => $product['Volume_constraint'] ?? ($invoice['Volume'] ?? 0),
@@ -146,15 +144,12 @@ final class InventoryProvisioning
             if ($chargeBalance) {
                 $__pp3 = (float)($product['price_product'] ?? 0);
                 if ($__pp3 > 0) {
-                    if (is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge'])) {
-                        $__allowNeg3 = (($userRow['agent'] ?? '') === 'n2') ? (int)($userRow['maxbuyagent'] ?? 0) : 0;
-                        $__charge3 = \Faoxima\Wallet\Balance\Balances::charge($runtimePdo, $userId, $__pp3, $__allowNeg3);
-                        if (!empty($__charge3['ok']) && is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                            \Faoxima\Wallet\Ledger\Ledger::record($runtimePdo, $userId, 'debit', $__pp3, 'purchase', 'خرید اشتراک (انبار ملی)', (string)$invoiceId, 'invoice', (string)$invoiceId);
-                        }
-                    } else {
-                        \Faoxima\Core\Database\Db::update('user', 'Balance', (float)($userRow['Balance'] ?? 0) - $__pp3, 'id', $userId);
+                    $charge = \Faoxima\Wallet\Balance\Balances::charge($runtimePdo, $userId, $__pp3, useResellerPurchaseCredit: true);
+                    if (empty($charge['ok'])) {
+                        Inventory::nmStockReleaseReservation($runtimePdo, $stock);
+                        return false;
                     }
+                    \Faoxima\Wallet\Ledger\Ledger::record($runtimePdo, $userId, 'debit', $__pp3, 'purchase', 'خرید اشتراک (انبار ملی)', (string) $invoiceId, 'invoice', (string) $invoiceId);
                 }
             }
             \Faoxima\Core\Database\Db::update('invoice', 'Status', 'active', 'id_invoice', $invoiceId);

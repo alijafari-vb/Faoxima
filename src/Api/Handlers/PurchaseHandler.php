@@ -247,12 +247,8 @@ final class PurchaseHandler extends \Faoxima\Api\Handlers\BaseHandler
 
         $walletState = is_callable([\Faoxima\Orders\Checkout\Checkout::class, 'available']) ? \Faoxima\Orders\Checkout\Checkout::available(\Faoxima\Api\Runtime\Db::pdo(), $this->user['id']) : ['balance' => (int) $this->user['Balance'], 'available' => (int) $this->user['Balance']];
         $shortfall = (float)$product['price_product'] - (float)$walletState['available'];
-        if ($shortfall > 0 && ($this->user['agent'] ?? '') === 'n2'
-            && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($this->user, (float) $walletState['balance'], (float) $product['price_product'])) {
-            \Faoxima\Api\Runtime\Response::fail(403, 'سقف اعتبار نمایندگی برای این خرید کافی نیست.');
-        }
         if ($shortfall > 0.0 && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit(
-            $this->user, (float) $walletState['balance'], (float) $product['price_product']
+            $this->user, (float) $walletState['balance'], (float) $product['price_product'], \Faoxima\Api\Runtime\Db::pdo()
         )) {
             $directBuyEnabled = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($panel, 'directbuy');
 

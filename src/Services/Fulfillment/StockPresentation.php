@@ -260,18 +260,25 @@ final class StockPresentation
             return true;
         }
         $price=(float)($product['price_product']??0);
-        if((float)($userRow['Balance']??0)<$price && ($userRow['agent']??'')!=='n2'){ sendmessage($chatId,'❌ موجودی کیف پول برای تمدید کافی نیست.',$keyboard??null,'HTML'); return true; }
-        if(\Faoxima\Services\Fulfillment\Inventory::nmPanelNationalEnabled($panel)){
-            $stockNew=self::nmStockReserveForProduct($panel,$product,$chatId,$invoice['id_invoice'],'stock_service_extend');
-            if(!$stockNew){ sendmessage($chatId,\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_errors_stock_depleted_no_charge','❌ موجودی انبار برای این محصول تمام شده است. مبلغی کسر نشد.'),$keyboard??null,'HTML'); return true; }
-            if (is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge'])) {
-                $__allowNegRb=(($userRow['agent']??'')==='n2')?(int)($userRow['maxbuyagent']??0):0;
-                $__chargeRb=\Faoxima\Wallet\Balance\Balances::charge($pdo, $chatId,(float)$price,$__allowNegRb);
-                if (!empty($__chargeRb['ok']) && is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                    \Faoxima\Wallet\Ledger\Ledger::record($pdo, $chatId, 'debit', $price, 'service_action', 'تمدید اشتراک (انبار ملی)', null, 'invoice', (string)$invoice['id_invoice']);
+        $balance = (float) ($userRow['Balance'] ?? 0);
+        if ($price > $balance && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($userRow, $balance, $price, $pdo)) {
+            sendmessage($chatId, 'موجودی یا اعتبار نمایندگی برای تمدید کافی نیست.', $keyboard ?? null, 'HTML');
+            return true;
+        }
+        if (\Faoxima\Services\Fulfillment\Inventory::nmPanelNationalEnabled($panel)) {
+            $stockNew = self::nmStockReserveForProduct($panel, $product, $chatId, $invoice['id_invoice'], 'stock_service_extend');
+            if (!$stockNew) {
+                sendmessage($chatId, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_errors_stock_depleted_no_charge','❌ موجودی انبار برای این محصول تمام شده است. مبلغی کسر نشد.'), $keyboard ?? null, 'HTML');
+                return true;
+            }
+            if ($price > 0) {
+                $charged = \Faoxima\Wallet\Balance\Balances::charge($pdo, $chatId, $price, useResellerPurchaseCredit: true);
+                if (empty($charged['ok'])) {
+                    Inventory::nmStockReleaseReservation($pdo, $stockNew);
+                    sendmessage($chatId, 'موجودی یا اعتبار نمایندگی برای تمدید کافی نیست.', $keyboard ?? null, 'HTML');
+                    return true;
                 }
-            } else {
-                \Faoxima\Core\Database\Db::update('user','Balance',(float)($userRow['Balance']??0)-$price,'id',$chatId);
+                \Faoxima\Wallet\Ledger\Ledger::record($pdo, $chatId, 'debit', $price, 'service_action', 'تمدید اشتراک (انبار ملی)', null, 'invoice', (string) $invoice['id_invoice']);
             }
             \Faoxima\Core\Database\Db::update('invoice','name_product',$product['name_product'],'id_invoice',$invoice['id_invoice']);
             \Faoxima\Core\Database\Db::update('invoice','price_product',$product['price_product'],'id_invoice',$invoice['id_invoice']);

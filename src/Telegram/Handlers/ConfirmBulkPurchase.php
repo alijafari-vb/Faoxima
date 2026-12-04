@@ -111,7 +111,7 @@ final class ConfirmBulkPurchase
                 sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
             }
             $priceproduct = \Faoxima\Orders\Pricing\ExchangePricing::fxFinalizeAmount($priceproduct, $marzban_list_get, $fxBulkKinds);
-            if ($priceproduct > $user['Balance'] && $user['agent'] != "n2") {
+            if ($priceproduct > $user['Balance'] && !\Faoxima\Wallet\Balance\Balances::allowsResellerCredit($user, (float) $user['Balance'], (float) $priceproduct, $pdo)) {
                 $marzbandirectpay = \Faoxima\Services\Panels\PanelFeatures::panel_feature_enabled($user['Processing_value'], 'directbuy') ? "ondirectbuy" : "offdirectbuy";
                 if ($marzbandirectpay == "offdirectbuy") {
                     $minbalance = number_format(json_decode(\Faoxima\Core\Database\Db::select("PaySetting", "*", "NamePay", "minbalance", "select")['ValuePay'], true)[$user['agent']]);
@@ -134,12 +134,6 @@ final class ConfirmBulkPurchase
                     \Faoxima\Core\Database\Db::update("user", "Processing_value", $Balance_prim, "id", $from_id);
                     sendmessage($from_id, $textbotlang['users']['sell']['None-credit'], $step_payment, 'HTML');
                     \Faoxima\Telegram\Navigation\Steps::step('get_step_payment', $from_id);
-                    return;
-                }
-            }
-            if (intval($user['maxbuyagent']) != 0 and $user['agent'] == "n2") {
-                if (($user['Balance'] - $priceproduct) < intval("-" . $user['maxbuyagent'])) {
-                    sendmessage($from_id, $textbotlang['users']['Balance']['maxpurchasereached'], null, 'HTML');
                     return;
                 }
             }
@@ -184,8 +178,7 @@ final class ConfirmBulkPurchase
             $__bulkQty = max(1, (int)$user['Processing_value_four']);
             $__bulkUnitCharge = intdiv((int)round($priceproduct), $__bulkQty);
             $__bulkUnitChargeRemainder = ((int)round($priceproduct)) - ($__bulkUnitCharge * $__bulkQty);
-            $__bulkChargedTotal = 0;
-            $__bulkAllowNeg = ($user['agent'] === 'n2') ? (int)($user['maxbuyagent'] ?? 0) : 0;
+            $deliveredCount = 0;
             for ($i = 0; $i < $user['Processing_value_four']; $i++) {
                 $__bulkItemCharge = $__bulkUnitCharge + (($i == $__bulkQty - 1) ? $__bulkUnitChargeRemainder : 0);
                 $random_number = rand(1000000, 9999999);
@@ -199,130 +192,105 @@ final class ConfirmBulkPurchase
                 }
         
         
-                if (method_exists(\Faoxima\Services\Fulfillment\StockPresentation::class, 'nmPanelNationalEnabled') && \Faoxima\Services\Fulfillment\Inventory::nmPanelNationalEnabled($marzban_list_get)) {
-                    $stock = method_exists(\Faoxima\Services\Fulfillment\StockPresentation::class, 'nmStockReserveForProduct')
-                        ? \Faoxima\Services\Fulfillment\Inventory::nmStockReserveForProduct($pdo, $marzban_list_get, $info_product, $from_id, $randomString, 'national_direct_buy')
-                        : false;
-                    if (!$stock) {
-                        sendmessage($from_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_bulk_stock_empty_not_charged'), $keyboard, 'HTML');
-                        \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                        return;
+                $stockPurchase = \Faoxima\Services\Fulfillment\Inventory::nmPanelNationalEnabled($marzban_list_get);
+                if (!$stockPurchase) {
+                    $get_username_Check = $marzban_list_get['type'] != "Manualsale" ? $ManagePanel->DataUser($marzban_list_get['name_panel'], $username_acc) : null;
+                    if (isset($get_username_Check['username']) || \Faoxima\Core\Database\Db::rxTableValueExists('invoice', 'username', $username_acc)) {
+                        $username_acc = $random_number . "-" . $username_acc;
                     }
-                    $invoiceIpLimit = (string)(isset($info_product['ip_limit']) ? intval($info_product['ip_limit']) : 0);
-                    $invoiceHwidLimit = (string)(isset($info_product['hwid_limit']) ? intval($info_product['hwid_limit']) : 0);
-                    $invoiceSymbolicLimitEnabled = (string)($info_product['symbolic_limit_enabled'] ?? '0');
-                    $invoiceSymbolicLimitUsers = (string)(isset($info_product['symbolic_limit_users']) ? intval($info_product['symbolic_limit_users']) : 0);
-                    $stmt = $connect->prepare("INSERT IGNORE INTO invoice (id_user, id_invoice, username,time_sell, Service_location, name_product, price_product, Volume, Service_time,Status,notifctions,ip_limit,hwid_limit,symbolic_limit_enabled,symbolic_limit_users) VALUES (?, ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?)");
-                    $Status = "active";
-                    $stmt->bind_param("sssssssssssssss", $from_id, $randomString, $username_acc, $date, $marzban_list_get['name_panel'], $info_product['name_product'], $info_product['price_product'], $info_product['Volume_constraint'], $info_product['Service_time'], $Status, $notifctions, $invoiceIpLimit, $invoiceHwidLimit, $invoiceSymbolicLimitEnabled, $invoiceSymbolicLimitUsers);
-                    $stmt->execute();
-                    $invoiceInserted = $stmt->affected_rows === 1;
-                    $stmt->close();
-                    if ($invoiceInserted) {
-                        \Faoxima\Telegram\Support\ServiceProductIdentity::recordPurchase($randomString, $info_product);
-                    }
-                    try {
-                        \Faoxima\Core\Database\Db::update("invoice", "user_info", $stock['content'], "id_invoice", $randomString);
-                        \Faoxima\Core\Database\Db::update("invoice", "source_panel_code", $marzban_list_get['code_panel'] ?? '', "id_invoice", $randomString);
-                    } catch (Throwable $e) {
-                        error_log('nm national direct invoice update failed: ' . $e->getMessage());
-                    }
-                    $inventoryInvoice = [
-                        'id_user' => $from_id,
-                        'id_invoice' => $randomString,
-                        'username' => $username_acc,
-                        'Service_location' => $marzban_list_get['name_panel'] ?? '',
-                        'name_product' => $info_product['name_product'] ?? '',
-                        'Volume' => $info_product['Volume_constraint'] ?? 0,
-                        'Service_time' => $info_product['Service_time'] ?? 0,
-                        'price_product' => $info_product['price_product'] ?? 0,
-                    ];
-                    \Faoxima\Services\Fulfillment\StockPresentation::nmStockDeliverConfig($stock, $inventoryInvoice, '✅ وضعیت نت ملی فعال است؛ اشتراک از انبار شبکه‌ملی تحویل شد');
-                    if (is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge'])) {
-                        $__bulkChargeNm = \Faoxima\Wallet\Balance\Balances::charge($pdo, $from_id, (float)$__bulkItemCharge, $__bulkAllowNeg);
-                        if (!empty($__bulkChargeNm['ok']) && is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                            \Faoxima\Wallet\Ledger\Ledger::record($pdo, $from_id, 'debit', $__bulkItemCharge, 'purchase', 'خرید انبوه سرویس (انبار ملی)', (string)$randomString, 'invoice', (string)$randomString);
+                    if (($marzban_list_get['type'] ?? '') === 'jovadpanel' && is_numeric($info_product['Volume_constraint']) && (float) $info_product['Volume_constraint'] === 0.0) {
+                        $rxJovadBulkFreeze = method_exists(\Faoxima\Services\Panels\Drivers\JovadPanel::class, 'jovadpanelFreezeUnlimitedOrder')
+                            ? \Faoxima\Services\Panels\Drivers\JovadPanel::jovadpanelFreezeUnlimitedOrder($marzban_list_get, $randomString, $username_acc, $info_product['Service_time'])
+                            : ['status' => false, 'msg' => 'خرید محصول نامحدود این پنل در حال حاضر امکان‌پذیر نیست.'];
+                        if (empty($rxJovadBulkFreeze['status'])) {
+                            sendmessage($from_id, (string) ($rxJovadBulkFreeze['msg'] ?? 'خرید محصول نامحدود این پنل امکان‌پذیر نیست.'), $keyboard, 'HTML');
+                            \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+                            return;
                         }
                     }
-                    $__bulkChargedTotal += $__bulkItemCharge;
+                    if (($marzban_list_get['type'] ?? '') === 'jovadpanel' && is_numeric($info_product['Volume_constraint']) && (float) $info_product['Volume_constraint'] > 0) {
+                        $rxJovadBulkChannels = method_exists(\Faoxima\Services\Panels\Drivers\JovadPanel::class, 'jovadpanelFreezeChannelOrder')
+                            ? \Faoxima\Services\Panels\Drivers\JovadPanel::jovadpanelFreezeChannelOrder($marzban_list_get, $randomString, $username_acc, is_array($info_product) ? $info_product : array())
+                            : ['status' => false, 'msg' => 'انتخاب کانال‌های این محصول در دسترس نیست؛ خرید انجام نشد.'];
+                        if (empty($rxJovadBulkChannels['status'])) {
+                            sendmessage($from_id, (string) ($rxJovadBulkChannels['msg'] ?? 'انتخاب کانال‌های این محصول معتبر نیست؛ خرید انجام نشد.'), $keyboard, 'HTML');
+                            \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+                            return;
+                        }
+                    }
+                }
+                $orderId = (string) $randomString;
+                $ownerId = (string) $from_id;
+                $panelName = $marzban_list_get['name_panel'];
+                $confirmation = 'bulk:' . hash('sha256', "$ownerId:$message_id:$i");
+                if (\Faoxima\Services\Fulfillment\Purchase::walletInvoiceForConfirmation($pdo, $ownerId, $confirmation) !== null) {
+                    sendmessage($from_id, 'این درخواست خرید گروهی قبلاً ثبت شده است. وضعیت اشتراک‌ها را بررسی کنید.', $keyboard, 'HTML');
+                    return;
+                }
+                $invoice = $pdo->prepare("INSERT INTO invoice (id_user, id_invoice, username, time_sell, Service_location,
+                    name_product, price_product, Volume, Service_time, Status, notifctions, ip_limit, hwid_limit,
+                    symbolic_limit_enabled, symbolic_limit_users) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?, ?, ?, ?, ?)");
+                $invoice->execute([$ownerId, $orderId, $username_acc, $date, $panelName,
+                    $info_product['name_product'], $__bulkItemCharge, $info_product['Volume_constraint'], $info_product['Service_time'], $notifctions,
+                    (int) ($info_product['ip_limit'] ?? 0), (int) ($info_product['hwid_limit'] ?? 0),
+                    $info_product['symbolic_limit_enabled'] ?? '0', (int) ($info_product['symbolic_limit_users'] ?? 0)]);
+                $purchaseSnapshot = ($parts[0] ?? '') === 'customvolume'
+                    ? \Faoxima\Orders\Pricing\CustomDuration::fx_custom_snapshot($marzban_list_get, $user['agent'], $parts[2], $parts[1], $__bulkItemCharge, null)
+                    : null;
+                \Faoxima\Telegram\Support\ServiceProductIdentity::recordPurchase($orderId, $info_product, $purchaseSnapshot);
+                $fund = \Faoxima\Services\Fulfillment\Purchase::fundWalletInvoice(
+                    $pdo, ['id' => $ownerId] + $user, $orderId, $panelName, $username_acc,
+                    (float) $__bulkItemCharge, '', 'خرید انبوه اشتراک', $confirmation, ['delivery' => []]
+                );
+                if (empty($fund['ok'])) {
+                    $message = ($fund['reason'] ?? '') === 'insufficient_balance'
+                        ? 'موجودی یا اعتبار نمایندگی برای ادامهٔ خرید گروهی کافی نیست.'
+                        : 'ثبت پرداخت این اشتراک نیاز به بررسی دارد.';
+                    sendmessage($from_id, $message . ' شمارهٔ سفارش ' . $orderId, $keyboard, 'HTML');
+                    break;
+                }
+                if ($stockPurchase) {
+                    $stock = \Faoxima\Services\Fulfillment\Purchase::settleWalletStock($pdo, $ownerId, $orderId, $marzban_list_get, $info_product, 'national_buy');
+                    if ($stock === null) {
+                        \Faoxima\Services\Fulfillment\Purchase::refundWalletInvoice($pdo, $ownerId, $orderId, (float) $__bulkItemCharge, '', 'بازگشت وجه خرید انبوه به دلیل خطای انبار');
+                        sendmessage($from_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_bulk_stock_empty_not_charged'), $keyboard, 'HTML');
+                        break;
+                    }
+                    $stockInvoice = [
+                        'id_user' => $ownerId, 'id_invoice' => $orderId, 'username' => $username_acc, 'Service_location' => $panelName,
+                        'name_product' => $info_product['name_product'], 'Volume' => $info_product['Volume_constraint'],
+                        'Service_time' => $info_product['Service_time'], 'price_product' => $__bulkItemCharge,
+                    ];
+                    \Faoxima\Services\Fulfillment\WalletPurchaseEffects::send($pdo, $ownerId, $orderId, 'delivery',
+                        static fn () => \Faoxima\Services\Fulfillment\StockPresentation::nmStockDeliverConfig($stock, $stockInvoice, '✅ اشتراک از انبار پشتیبان تحویل شد'));
+                    $deliveredCount++;
                     continue;
                 }
-                $get_username_Check = $marzban_list_get['type'] != "Manualsale" ? $ManagePanel->DataUser($marzban_list_get['name_panel'], $username_acc) : null;
-                if (isset($get_username_Check['username']) || \Faoxima\Core\Database\Db::rxTableValueExists('invoice', 'username', $username_acc)) {
-                    $username_acc = $random_number . "-" . $username_acc;
-                }
-                if (($marzban_list_get['type'] ?? '') === 'jovadpanel' && is_numeric($info_product['Volume_constraint']) && (float) $info_product['Volume_constraint'] === 0.0) {
-                    $rxJovadBulkFreeze = method_exists(\Faoxima\Services\Panels\Drivers\JovadPanel::class, 'jovadpanelFreezeUnlimitedOrder')
-                        ? \Faoxima\Services\Panels\Drivers\JovadPanel::jovadpanelFreezeUnlimitedOrder($marzban_list_get, $randomString, $username_acc, $info_product['Service_time'])
-                        : ['status' => false, 'msg' => 'خرید محصول نامحدود این پنل در حال حاضر امکان‌پذیر نیست.'];
-                    if (empty($rxJovadBulkFreeze['status'])) {
-                        sendmessage($from_id, (string) ($rxJovadBulkFreeze['msg'] ?? 'خرید محصول نامحدود این پنل امکان‌پذیر نیست.'), $keyboard, 'HTML');
-                        \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                        return;
+                $datac['id_invoice'] = $orderId;
+                $provision = \Faoxima\Services\Fulfillment\Purchase::provisionFunded(
+                    $pdo, $ownerId, $orderId, $ManagePanel, $marzban_list_get, $info_product, $username_acc, $datac
+                );
+                $dataoutput = $provision['remote'];
+                if ($provision['uncertain']) {
+                    if (empty($provision['claim_unavailable'])) {
+                        \Faoxima\Services\Fulfillment\Purchase::finishWalletInvoice($pdo, $ownerId, $orderId, 'manual_review');
                     }
+                    \Faoxima\Payments\Fulfillment\Settlement::alertAdmin((($marzban_list_get['type'] ?? '') === 'jovadpanel' ? 'jovad:' : 'wallet_purchase:') . $orderId, 'نتیجهٔ این ردیف خرید انبوه نیاز به بررسی دارد.', ['invoice' => $orderId]);
+                    sendmessage($from_id, 'وضعیت ساخت این اشتراک نیاز به بررسی دارد. شمارهٔ سفارش ' . $orderId, $keyboard, 'HTML');
+                    break;
                 }
-                if (($marzban_list_get['type'] ?? '') === 'jovadpanel' && is_numeric($info_product['Volume_constraint']) && (float) $info_product['Volume_constraint'] > 0) {
-                    $rxJovadBulkChannels = method_exists(\Faoxima\Services\Panels\Drivers\JovadPanel::class, 'jovadpanelFreezeChannelOrder')
-                        ? \Faoxima\Services\Panels\Drivers\JovadPanel::jovadpanelFreezeChannelOrder($marzban_list_get, $randomString, $username_acc, is_array($info_product) ? $info_product : array())
-                        : ['status' => false, 'msg' => 'انتخاب کانال‌های این محصول در دسترس نیست؛ خرید انجام نشد.'];
-                    if (empty($rxJovadBulkChannels['status'])) {
-                        sendmessage($from_id, (string) ($rxJovadBulkChannels['msg'] ?? 'انتخاب کانال‌های این محصول معتبر نیست؛ خرید انجام نشد.'), $keyboard, 'HTML');
-                        \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                        return;
-                    }
-                }
-                $datac['id_invoice'] = (string) $randomString;
-                $dataoutput = $ManagePanel->createUser($marzban_list_get['name_panel'], $info_product['code_product'], $username_acc, $datac, true);
-                if (($marzban_list_get['type'] ?? '') === 'jovadpanel' && ($dataoutput['code'] ?? '') === 'uncertain') {
-                    if (is_callable([\Faoxima\Payments\Fulfillment\Settlement::class, 'alertAdmin'])) {
-                        \Faoxima\Payments\Fulfillment\Settlement::alertAdmin('jovad:' . $randomString, 'نتیجه ساخت این اشتراک از خرید انبوه نامشخص است؛ شناسه نگاشت و تسویه بررسی شود.', ['username' => $username_acc, 'panel' => $marzban_list_get['name_panel'], 'invoice' => $randomString]);
-                    }
-                    sendmessage($from_id, \Faoxima\Telegram\Support\MessageTemplates::get('service_bulk_provision_result_unknown'), $keyboard, 'HTML');
-                    \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                    return;
-                }
-                if ($dataoutput['username'] == null) {
-                    $dataoutput['msg'] = \Faoxima\Services\Panels\PanelMessages::rx_panel_error_text($dataoutput['msg'] ?? null, $dataoutput['detail'] ?? null);
+                if (empty($dataoutput['username'])) {
+                    \Faoxima\Services\Fulfillment\Purchase::refundWalletInvoice($pdo, $ownerId, $orderId, (float) $__bulkItemCharge, '', 'بازگشت وجه ردیف ناموفق خرید انبوه');
                     sendmessage($from_id, $textbotlang['users']['sell']['ErrorConfig'], $keyboard, 'HTML');
-                    $texterros = "
-⭕️ خطا در ساخت اکانت در بخش انبوه
-<blockquote>✍️ دلیل خطا :
-{$dataoutput['msg']}</blockquote>
-<blockquote>آیدی کابر : $from_id</blockquote>
-<blockquote>نام کاربری کاربر : @$username</blockquote>
-<blockquote>نام پنل : {$marzban_list_get['name_panel']}</blockquote>";
-                    if (strlen($setting['Channel_Report'] ?? '') > 0) {
-                        telegram('sendmessage', [
-                            'chat_id' => $setting['Channel_Report'],
-                            'message_thread_id' => $errorreport,
-                            'text' => $texterros,
-                            'parse_mode' => "HTML"
-                        ]);
-                    }
-                    \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
-                    return;
+                    break;
                 }
-                $username_acc = \Faoxima\Services\Panels\PanelMessages::rx_adopt_created_username($dataoutput, $username_acc);
+                $username_acc = \Faoxima\Services\Panels\PanelMessages::rx_adopt_created_username($dataoutput, $username_acc, $orderId);
+                if (!\Faoxima\Services\Fulfillment\Purchase::persistProvisionedUserInfo($pdo, $orderId, $dataoutput)
+                    || !\Faoxima\Services\Fulfillment\Purchase::finishWalletInvoice($pdo, $ownerId, $orderId, 'active')) {
+                    sendmessage($from_id, 'اشتراک ساخته شد و ثبت نتیجه نیاز به بررسی دارد. شمارهٔ سفارش ' . $orderId, $keyboard, 'HTML');
+                    break;
+                }
                 \Faoxima\Services\Panels\PanelMessages::rx_notify_username_renamed($from_id, $dataoutput, $marzban_list_get);
-                $invoiceIpLimit = (string)(isset($info_product['ip_limit']) ? intval($info_product['ip_limit']) : 0);
-                $invoiceHwidLimit = (string)(isset($info_product['hwid_limit']) ? intval($info_product['hwid_limit']) : 0);
-                $invoiceSymbolicLimitEnabled = (string)($info_product['symbolic_limit_enabled'] ?? '0');
-                $invoiceSymbolicLimitUsers = (string)(isset($info_product['symbolic_limit_users']) ? intval($info_product['symbolic_limit_users']) : 0);
-                $stmt = $connect->prepare("INSERT IGNORE INTO invoice (id_user, id_invoice, username,time_sell, Service_location, name_product, price_product, Volume, Service_time,Status,notifctions,ip_limit,hwid_limit,symbolic_limit_enabled,symbolic_limit_users) VALUES (?, ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?)");
-                $Status = "active";
-                $stmt->bind_param("sssssssssssssss", $from_id, $randomString, $username_acc, $date, $user['Processing_value'], $info_product['name_product'], $info_product['price_product'], $info_product['Volume_constraint'], $info_product['Service_time'], $Status, $notifctions, $invoiceIpLimit, $invoiceHwidLimit, $invoiceSymbolicLimitEnabled, $invoiceSymbolicLimitUsers);
-                $stmt->execute();
-                $invoiceInserted = $stmt->affected_rows === 1;
-                $stmt->close();
-                if ($pdo instanceof \PDO && ($marzban_list_get['type'] ?? '') !== 'Manualsale') {
-                    \Faoxima\Services\Fulfillment\Purchase::persistProvisionedUserInfo($pdo, (string) $randomString, is_array($dataoutput) ? $dataoutput : []);
-                }
-                if ($invoiceInserted) {
-                    $purchaseSnapshot = ($parts[0] ?? '') === 'customvolume'
-                        ? \Faoxima\Orders\Pricing\CustomDuration::fx_custom_snapshot($marzban_list_get, $user['agent'], $parts[2], $parts[1], $__bulkItemCharge, null)
-                        : null;
-                    \Faoxima\Telegram\Support\ServiceProductIdentity::recordPurchase($randomString, $info_product, $purchaseSnapshot);
-                }
                 $config = "";
                 $deliveryPanel = \Faoxima\Services\Delivery\ServiceDelivery::rxPurchaseDeliveryPanel($marzban_list_get, $dataoutput['subscription_url'] ?? '');
                 $output_config_link = \Faoxima\Services\Delivery\ServiceDelivery::rxShouldShowConnectionLink($deliveryPanel, $dataoutput['file_ext'] ?? null) ? \Faoxima\Services\Delivery\ServiceDelivery::rxResolveConnectionLink($deliveryPanel, $dataoutput['subscription_url'], $dataoutput['file_ext'] ?? null) : "";
@@ -355,24 +323,15 @@ final class ConfirmBulkPurchase
                     $textcreatuser .= \Faoxima\Orders\Pricing\CustomDuration::fx_custom_price_text($marzban_list_get, $user['agent'], $parts[2], $parts[1], $__bulkItemCharge);
                 }
                 $textcreatuser = \Faoxima\Core\Database\Db::applyConnectionPlaceholders($textcreatuser, $output_config_link, $config);
-                $rxBulkFilesPaid = (float) $__bulkItemCharge <= 0;
-                if (is_callable([\Faoxima\Wallet\Balance\Balances::class, 'charge'])) {
-                    $__bulkChargeLive = \Faoxima\Wallet\Balance\Balances::charge($pdo, $from_id, (float)$__bulkItemCharge, $__bulkAllowNeg);
-                    $rxBulkFilesPaid = $rxBulkFilesPaid || !empty($__bulkChargeLive['ok']);
-                    if (!empty($__bulkChargeLive['ok']) && is_callable([\Faoxima\Wallet\Ledger\Ledger::class, 'record'])) {
-                        \Faoxima\Wallet\Ledger\Ledger::record($pdo, $from_id, 'debit', $__bulkItemCharge, 'purchase', 'خرید انبوه سرویس', (string)$randomString, 'invoice', (string)$randomString);
-                    }
-                } else {
-                    $rxBulkDebit = $pdo->prepare('UPDATE user SET Balance = Balance - :amount WHERE id = :uid AND Balance >= :minimum');
-                    $rxBulkDebit->execute([':amount' => $__bulkItemCharge, ':uid' => $from_id, ':minimum' => (float) $__bulkItemCharge - max(0.0, (float) $__bulkAllowNeg)]);
-                    $rxBulkFilesPaid = $rxBulkFilesPaid || $rxBulkDebit->rowCount() > 0;
-                    \Faoxima\Core\Database\SelectCache::clearSelectCache('user');
-                }
-                if ($rxBulkFilesPaid) {
-                    \Faoxima\Services\Delivery\AutoFileQueue::enqueue($pdo, $marzban_list_get, (string) $randomString, (string) $from_id);
-                    \Faoxima\Services\Delivery\ServiceDelivery::sendMessageService($deliveryPanel, $dataoutput['configs'], $output_config_link, $dataoutput['username'], $Shoppinginfo, $textcreatuser, $randomString);
-                }
-                $__bulkChargedTotal += $__bulkItemCharge;
+                \Faoxima\Services\Delivery\AutoFileQueue::enqueue($pdo, $marzban_list_get, $orderId, $ownerId);
+                \Faoxima\Services\Fulfillment\WalletPurchaseEffects::send($pdo, $ownerId, $orderId, 'delivery',
+                    static fn () => \Faoxima\Services\Delivery\ServiceDelivery::sendMessageService($deliveryPanel, $dataoutput['configs'], $output_config_link, $dataoutput['username'], $Shoppinginfo, $textcreatuser, $orderId));
+                $deliveredCount++;
+            }
+            if ($deliveredCount !== $__bulkQty) {
+                sendmessage($from_id, "خرید گروهی متوقف شد. اشتراک‌های ثبت‌شده: $deliveredCount از $__bulkQty.", $keyboard, 'HTML');
+                \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+                return;
             }
             sendmessage($from_id, $textbotlang['users']['selectoption'], $keyboard, 'HTML');
             $__bulkBalanceRow = \Faoxima\Core\Database\Db::select("user", "*", "id", $from_id, "select");
