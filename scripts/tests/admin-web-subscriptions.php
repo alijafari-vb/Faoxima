@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Faoxima\Admin\Web\Pages\SubscriptionActions;
+use Faoxima\Admin\Web\Pages\SubscriptionWorkspace;
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\BulkDelete;
 use Faoxima\Cron\Services\ServiceMonitor;
@@ -185,6 +186,31 @@ check(BulkDelete::fx_bulk_delete_ids($pdo, 'service_other', 'id', [$record], sco
 
 $invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
 $current = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
+$fixedExpiry = time() + 8 * 86400;
+$expiryPreview = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'expiry', '', 'تغییر تاریخ آزمایشی',
+    ['expiry_date' => (string)$fixedExpiry]);
+check(isset($expiryPreview['plan']) && $expiryPreview['plan']['expire'] === $fixedExpiry
+    && $expiryPreview['plan']['data_limit'] === $current['data_limit'] && !$expiryPreview['plan']['reset_usage'], 'Absolute expiry preserves quota and usage');
+check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $expiryPreview)['success']), 'Fixed expiry is applied by the real provider driver');
+$invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
+$current = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
+check($current['expire'] === $fixedExpiry, 'Exact expiry does not drift between preview and execution');
+
+SubscriptionWorkspace::ensureSchema($pdo);
+check(SubscriptionWorkspace::addNote($pdo, $invoice, '1', 'یادداشت آزمایشی')
+    && !SubscriptionWorkspace::addNote($pdo, $invoice, '1', 'https://secret.test/token'), 'Private notes reject URLs');
+check(count(SubscriptionWorkspace::notes($pdo, $invoice)) === 1
+    && SubscriptionWorkspace::notes($pdo, array_replace($invoice, ['id_user'=>'46'])) === [], 'Notes are isolated by subscription identity');
+$sampleTime = time() - 43200;
+SubscriptionWorkspace::record($pdo, $invoice, array_replace($current, ['checked_at'=>$sampleTime, 'used_traffic'=>100]));
+SubscriptionWorkspace::record($pdo, $invoice, array_replace($current, ['checked_at'=>$sampleTime+1, 'used_traffic'=>200]));
+SubscriptionWorkspace::record($pdo, $invoice, array_replace($current, ['checked_at'=>$sampleTime, 'used_traffic'=>999]));
+SubscriptionWorkspace::record($pdo, $invoice, array_replace($current, ['checked_at'=>$sampleTime+21600, 'used_traffic'=>300]));
+$samples = SubscriptionWorkspace::samples($pdo, $invoice);
+check(count($samples) === 2 && (int)$samples[0]['used_bytes'] === 200 && (int)$samples[1]['used_bytes'] === 300,
+    'Observed samples use bounded buckets and reject stale overwrites');
+check(!SubscriptionWorkspace::verifiedIdentity($invoice, array_replace($current, ['panel_user_id'=>'999'])), 'Mismatched panel identity is rejected');
+
 $renew = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'renew', '5', 'تمدید آزمایشی',
     ['days' => '10', 'policy' => 'reset_all']);
 check(!empty($renew['plan']['reset_usage']) && $renew['plan']['target_remaining'] === 5 * 1024 ** 3, 'Renewal previews the resulting quota and usage reset');
