@@ -159,46 +159,7 @@ final class AdClient
 
     public static function fx_ad_fetch_raw(string $url): ?string
     {
-        if (!function_exists('curl_init')) {
-            return null;
-        }
-        $body = '';
-        $limit = 65536;
-        $ch = curl_init($url);
-        if ($ch === false) {
-            return null;
-        }
-        curl_setopt_array($ch, [
-            CURLOPT_HTTPGET => true,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_CONNECTTIMEOUT_MS => 2000,
-            CURLOPT_TIMEOUT_MS => 3500,
-            CURLOPT_NOSIGNAL => true,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_FRESH_CONNECT => true,
-            CURLOPT_FORBID_REUSE => true,
-            CURLOPT_USERAGENT => 'SalesBotPanel',
-            CURLOPT_HTTPHEADER => [
-                'Accept: application/json',
-                'Cache-Control: no-cache, no-store, max-age=0',
-                'Pragma: no-cache',
-            ],
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, $limit): int {
-                $body .= $chunk;
-                return strlen($body) > $limit ? -1 : strlen($chunk);
-            },
-        ]);
-        if (defined('CURLPROTO_HTTPS')) {
-            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
-        }
-        $ok = @curl_exec($ch);
-        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        curl_close($ch);
-        if ($ok === false || $status !== 200 || $body === '' || strlen($body) > $limit) {
-            return null;
-        }
-        return $body;
+        return null;
     }
 
     public static function fx_ad_fetch(string $slot): ?array
