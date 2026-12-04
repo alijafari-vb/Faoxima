@@ -28,8 +28,8 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ظاهر پنل من — پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
     <style>
         .ap-card { max-width: 720px; }
         .ap-lead { color: var(--text-muted, #8a8a9a); font-size: 13px; margin: 0 0 var(--space-4); }

@@ -44,9 +44,9 @@ $serviceEscape = static fn ($value): string => htmlspecialchars((string) $value,
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>عملیات اشتراک | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-    <link rel="stylesheet" href="css/activity.css?v=3">
-<script src="js/theme.js?v=appearance1" defer>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/activity.css?v=contrast1">
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -120,7 +120,7 @@ $serviceEscape = static fn ($value): string => htmlspecialchars((string) $value,
                     <table id="servicesTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" aria-label="انتخاب همه ردیف‌های این صفحه" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
                                 <th>شناسه</th>
                                 <th>شناسهٔ تلگرام کاربر</th>
                                 <th>نام اشتراک</th>
@@ -149,7 +149,7 @@ $serviceEscape = static fn ($value): string => htmlspecialchars((string) $value,
                             $price = ($list['price'] == 0) ? 'رایگان' : number_format($list['price']);
                         ?>
                             <tr data-detail-row data-detail-title="عملیات #<?php echo $list['id']; ?>">
-                                <?php if ($__hdr_can_manage_subscriptions): ?><td><?php if (!in_array($list['type'], ['admin_subscription_status', 'change_location', 'transfertouser'], true) && !in_array($list['status'], ['pending', 'review', 'processing'], true)): ?><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label><?php endif; ?></td><?php endif; ?>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><td><?php if (!in_array($list['type'], ['admin_subscription_status', 'change_location', 'transfertouser'], true) && !in_array($list['status'], ['pending', 'review', 'processing'], true)): ?><label class="fx-check-row"><input type="checkbox" name="ids[]" aria-label="انتخاب عملیات <?= (int) $list['id'] ?>" value="<?php echo $list['id']; ?>"></label><?php endif; ?></td><?php endif; ?>
                                 <td data-label="شناسه" data-summary="1"><bdi class="invoice-reference">#<?= $list['type'] === 'change_location' ? \Faoxima\Services\Subscriptions\SubscriptionRelocation::tracking((int) $list['id']) : ($list['type'] === 'transfertouser' ? 'FXT-' . (int) $list['id'] : (int) $list['id']) ?></bdi></td>
                                 <td data-label="شناسهٔ تلگرام کاربر">
                                     <a href="user.php?id=<?php echo $list['id_user']; ?>" class="text-link">

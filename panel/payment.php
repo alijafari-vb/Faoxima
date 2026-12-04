@@ -46,8 +46,8 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>تراکنش‌ها | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-<script src="js/theme.js?v=appearance1" defer>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -107,7 +107,7 @@ unset($adminWebPage);
                     <table id="paymentTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th>
+                                <th><input type="checkbox" id="check-all" aria-label="انتخاب همه ردیف‌های این صفحه" onclick="faoximaToggleAll(this)"></th>
                                 <th>شناسهٔ تلگرام کاربر</th>
                                 <th>کد پیگیری پرداخت</th>
                                 <th>مبلغ (تومان)</th>
@@ -131,7 +131,7 @@ unset($adminWebPage);
                             }
                         ?>
                             <tr data-detail-row data-detail-title="پرداخت <?php echo htmlspecialchars($list['id_order'], ENT_QUOTES, 'UTF-8'); ?>">
-                                <td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo (int)$list['id']; ?>"></label></td>
+                                <td><label class="fx-check-row"><input type="checkbox" name="ids[]" aria-label="انتخاب تراکنش <?= htmlspecialchars((string) $list['id_order'], ENT_QUOTES, 'UTF-8') ?>" value="<?php echo (int)$list['id']; ?>"></label></td>
                                 <td data-label="شناسهٔ تلگرام کاربر">
                                     <a href="user.php?id=<?php echo $list['id_user']; ?>" class="text-link">
                                         <?php echo $list['id_user']; ?>

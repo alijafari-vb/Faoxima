@@ -60,6 +60,9 @@ final class InvoiceRequest
         if ($sensitive) { $invQ = ''; }
         $df = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
         $invStatusOptions = ['unpaid' => 'در انتظار پرداخت'] + SubscriptionsPage::statuses() + [
+            'nm_refund_pending' => 'استرداد شبکهٔ ملی در انتظار بررسی',
+            'pending' => 'در انتظار تحویل',
+            'refunded' => 'مبلغ بازگشت داده شد',
             'removebyuser'  => 'حذف توسط کاربر',
             'removebyadmin' => 'حذف توسط ادمین',
         ];

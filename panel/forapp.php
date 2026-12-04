@@ -80,9 +80,9 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت فوراپ | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-    <link rel="stylesheet" href="css/admin-extra.css?v=flat40">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/admin-extra.css?v=flat41">
+    <script src="js/theme.js?v=contrast1" defer></script>
 </head>
 <body>
 
@@ -563,7 +563,7 @@ unset($adminWebPage);
                             <table id="forappReceiptsTable" class="display app-table app-table--summary" style="width:100%">
                                 <thead>
                                     <tr>
-                                        <th><input type="checkbox" id="check-all-forapp" onclick="fxForappToggleAll(this)"></th>
+                                        <th><input type="checkbox" id="check-all-forapp" aria-label="انتخاب همهٔ پرداخت‌های نمایش‌داده‌شده" onclick="fxForappToggleAll(this)"></th>
                                         <th>وضعیت</th>
                                         <th>کاربر</th>
                                         <th>کد سفارش</th>

@@ -82,9 +82,9 @@
 .subscription-tabs a[aria-current] { color: var(--accent-ink); border-color: var(--accent-ink); }
 .subscription-tabs a:hover { color: var(--text-main); }
 .subscription-dot { width: 7px; height: 7px; display: inline-block; flex: none; border-radius: 50%; background-color: currentColor; }
-:is(.fx-subscription-admin, .user-subscriptions) [data-tone="good"] { --sub-tone: var(--color-success); --sub-tone-bg: var(--color-success-soft); }
-:is(.fx-subscription-admin, .user-subscriptions) [data-tone="warn"] { --sub-tone: var(--color-warning); --sub-tone-bg: var(--color-warning-soft); }
-:is(.fx-subscription-admin, .user-subscriptions) [data-tone="danger"] { --sub-tone: var(--color-danger); --sub-tone-bg: var(--color-danger-soft); }
+:is(.fx-subscription-admin, .user-subscriptions) [data-tone="good"] { --sub-tone: var(--sem-success-fg); --sub-tone-bg: var(--sem-success-bg); }
+:is(.fx-subscription-admin, .user-subscriptions) [data-tone="warn"] { --sub-tone: var(--sem-warning-fg); --sub-tone-bg: var(--sem-warning-bg); }
+:is(.fx-subscription-admin, .user-subscriptions) [data-tone="danger"] { --sub-tone: var(--sem-danger-fg); --sub-tone-bg: var(--sem-danger-bg); }
 .subscription-dot[data-tone] { color: var(--sub-tone); }
 
 .subscription-filter-form {
@@ -172,7 +172,7 @@
 .subscription-data > div:last-child { border: 0; }
 .subscription-data dt { color: var(--text-muted); font-size: 12px; }
 .subscription-data dt svg { width: 13px; height: 13px; vertical-align: middle; margin-inline-end: 3px; }
-.subscription-data dd { margin: 0; overflow-wrap: anywhere; text-align: end; }
+.subscription-data dd { margin: 0; color: var(--text-main); overflow-wrap: anywhere; text-align: end; }
 .subscription-identity > .subscription-data { padding: 6px 18px; }
 .subscription-live-error { align-items: start; margin-top: 16px; }
 .subscription-link { padding: 11px 18px 5px; border-top: 1px solid var(--sub-line); }
@@ -238,10 +238,6 @@
     .subscription-filter-fields select { padding-inline: 5px; }
     .subscription-operation-fields { grid-template-columns: 1fr; }
 }
-
-[data-theme="light"] :is(.fx-subscription-admin, .user-subscriptions) [data-tone="good"] { --sub-tone: #176637; }
-[data-theme="light"] :is(.fx-subscription-admin, .user-subscriptions) [data-tone="warn"] { --sub-tone: #8a4b11; }
-[data-theme="light"] :is(.fx-subscription-admin, .user-subscriptions) [data-tone="danger"] { --sub-tone: #b42328; }
 
 .subscription-search {
     --filter-button: 151px;
@@ -397,7 +393,7 @@
 .subscription-reservation__detail summary { cursor: pointer; }
 .subscription-reservation__detail dl { margin-top: 5px; }
 .subscription-reservation__detail form { margin-top: 7px; }
-.subscription-reservation__issue { color: var(--color-warning) !important; }
+.subscription-reservation__issue { color: var(--sem-warning-fg) !important; }
 
 @media (max-width: 480px) {
     .subscription-operation-fields:has([data-renewal-field]:not([hidden])) { grid-template-columns: 1fr; }

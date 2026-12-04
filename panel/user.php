@@ -47,11 +47,11 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت کاربر <?php echo htmlspecialchars($user['username'], ENT_QUOTES, 'UTF-8'); ?></title>
-    <link rel="stylesheet" href="css/theme.css?v=identity104">
-    <link rel="stylesheet" href="css/subscriptions.css?v=3">
-    <link rel="stylesheet" href="css/activity.css?v=3">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/subscriptions.css?v=6">
+    <link rel="stylesheet" href="css/activity.css?v=contrast1">
 <script src="js/money-input.js?v=fx1" defer></script>
-<script src="js/theme.js?v=appearance1" defer>
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -136,6 +136,10 @@ unset($adminWebPage);
 </body>
 </html>
 <?php return; endif; ?>
+
+            <?php if (isset($activityUser)): ?>
+                <div class="fx-workspace"><?php require __DIR__ . '/lib/subscriptions/profile.php'; ?></div>
+            <?php endif; ?>
 
             <?php if ($__hdr_can_manage_subscriptions && isset(\Faoxima\Wallet\Balance\ResellerCredit::LEVELS[$user['agent'] ?? ''])):
                 $creditOverride = \Faoxima\Wallet\Balance\ResellerCredit::override($user);
@@ -409,7 +413,6 @@ unset($adminWebPage);
             <?php endif; ?>
             <?php if (isset($activityUser)): ?>
                 <div class="fx-workspace">
-                    <?php require __DIR__ . '/lib/subscriptions/profile.php'; ?>
                     <?php require __DIR__ . '/lib/activity/timeline.php'; ?>
                 </div>
             <?php endif; ?>

@@ -65,14 +65,14 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ورود به پنل مدیریت | فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=toman75">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/ads.css?v=adtheme112">
     <style>
         [data-theme="dark"] .login-page .login-card {
             background: radial-gradient(ellipse at 0% 0%, var(--accent-soft), transparent 65%), var(--surface-1);
         }
     </style>
-<script src="js/theme.js?v=appearance1" defer>
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -106,19 +106,19 @@ unset($adminWebPage);
             <form method="post">
                 <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
                 <div class="form-group">
-                    <label class="form-label">نام کاربری</label>
+                    <label class="form-label" for="loginUsername">نام کاربری</label>
                     <div class="input-icon-wrap">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('user', 'svg-icon'); ?>
-                        <input type="text" name="username" autocomplete="username" class="form-control" placeholder="نام کاربری..." required autofocus>
+                        <input type="text" id="loginUsername" name="username" autocomplete="username" class="form-control" placeholder="نام کاربری..." required autofocus>
                     </div>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">رمز عبور</label>
+                    <label class="form-label" for="passwordInput">رمز عبور</label>
                     <div class="input-icon-wrap">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('lock', 'svg-icon'); ?>
                         <input type="password" name="password" autocomplete="current-password" id="passwordInput" class="form-control" placeholder="••••••••" required>
-                        <button type="button" class="toggle-pass" onclick="togglePass()" aria-label="نمایش رمز">
+                        <button type="button" class="toggle-pass" onclick="togglePass(this)" aria-controls="passwordInput" aria-label="نمایش رمز">
                             <span id="eye-icon"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('eye', 'svg-icon'); ?></span>
                         </button>
                     </div>
@@ -175,16 +175,18 @@ unset($adminWebPage);
 <script>
     var SVG_EYE      = '<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
     var SVG_EYE_SLASH = '<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
-    function togglePass() {
+    function togglePass(button) {
         var inp = document.getElementById('passwordInput');
         var icn = document.getElementById('eye-icon');
         if (!inp || !icn) return;
         if (inp.type === 'password') {
             inp.type = 'text';
             icn.innerHTML = SVG_EYE_SLASH;
+            button.setAttribute('aria-label', 'پنهان کردن رمز');
         } else {
             inp.type = 'password';
             icn.innerHTML = SVG_EYE;
+            button.setAttribute('aria-label', 'نمایش رمز');
         }
     }
 </script>

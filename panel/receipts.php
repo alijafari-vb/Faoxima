@@ -64,9 +64,9 @@ $receiptDates = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>رسیدهای پرداخت | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-    <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/admin-extra.css?v=flat41">
+    <script src="js/theme.js?v=contrast1" defer></script>
 </head>
 <body>
 
@@ -138,7 +138,7 @@ $receiptDates = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
                     <table id="receiptsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="rx-check-all" onclick="rxToggleAll(this)"></th>
+                                <th><input type="checkbox" id="rx-check-all" aria-label="انتخاب همهٔ رسیدهای نمایش‌داده‌شده" onclick="rxToggleAll(this)"></th>
                                 <th>وضعیت</th>
                                 <th>کاربر</th>
                                 <th>کد پیگیری</th>
@@ -166,7 +166,7 @@ $receiptDates = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
                             $rowKeepQs = $rxKeepQsString;
                         ?>
                             <tr data-detail-row data-detail-title="رسید <?php echo htmlspecialchars((string) $row['id_order'], ENT_QUOTES, 'UTF-8'); ?>">
-                                <td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo htmlspecialchars((string) $row['id_order'], ENT_QUOTES, 'UTF-8'); ?>"></label></td>
+                                <td><label class="fx-check-row"><input type="checkbox" name="ids[]" aria-label="انتخاب رسید <?= htmlspecialchars((string) $row['id_order'], ENT_QUOTES, 'UTF-8') ?>" value="<?php echo htmlspecialchars((string) $row['id_order'], ENT_QUOTES, 'UTF-8'); ?>"></label></td>
                                 <td data-label="وضعیت" data-summary="1"><span class="badge <?php echo $meta['class']; ?>"><?php echo htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?></span></td>
                                 <td data-label="کاربر">
                                     <a href="user.php?id=<?php echo urlencode((string) $row['id_user']); ?>" class="text-link"><?php echo htmlspecialchars((string) $row['id_user'], ENT_QUOTES, 'UTF-8'); ?></a>
@@ -189,14 +189,14 @@ $receiptDates = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
                                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('eye', 'svg-icon svg-sm'); ?>
                                     </button>
                                     <?php if ($isWaiting): ?>
-                                        <button type="button" class="btn btn-soft-success btn-sm" onclick="rxOpenConfirm('<?php echo htmlspecialchars(addslashes((string) $row['id_order']), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo number_format((int) $row['price']); ?>', '<?php echo htmlspecialchars(addslashes((string) $row['id_user']), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars($rowKeepQs, ENT_QUOTES, 'UTF-8'); ?>')">
+                                        <button type="button" class="btn btn-soft-success btn-sm" aria-label="تأیید رسید" onclick="rxOpenConfirm('<?php echo htmlspecialchars(addslashes((string) $row['id_order']), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo number_format((int) $row['price']); ?>', '<?php echo htmlspecialchars(addslashes((string) $row['id_user']), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars($rowKeepQs, ENT_QUOTES, 'UTF-8'); ?>')">
                                             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-check', 'svg-icon svg-sm'); ?>
                                         </button>
-                                        <button type="button" class="btn btn-soft-danger btn-sm" onclick="rxOpenReject('<?php echo htmlspecialchars(addslashes((string) $row['id_order']), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars($rowKeepQs, ENT_QUOTES, 'UTF-8'); ?>')">
+                                        <button type="button" class="btn btn-soft-danger btn-sm" aria-label="رد رسید" onclick="rxOpenReject('<?php echo htmlspecialchars(addslashes((string) $row['id_order']), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars($rowKeepQs, ENT_QUOTES, 'UTF-8'); ?>')">
                                             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('xmark', 'svg-icon svg-sm'); ?>
                                         </button>
                                     <?php elseif ($isReject): ?>
-                                        <button type="button" class="btn btn-outline btn-sm" onclick="rxOpenReopen('<?php echo htmlspecialchars(addslashes((string) $row['id_order']), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars($rowKeepQs, ENT_QUOTES, 'UTF-8'); ?>')">
+                                        <button type="button" class="btn btn-outline btn-sm" aria-label="بازگشایی رسید" onclick="rxOpenReopen('<?php echo htmlspecialchars(addslashes((string) $row['id_order']), ENT_QUOTES, 'UTF-8'); ?>', '<?php echo htmlspecialchars($rowKeepQs, ENT_QUOTES, 'UTF-8'); ?>')">
                                             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon svg-sm'); ?>
                                         </button>
                                     <?php endif; ?>

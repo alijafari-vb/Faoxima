@@ -75,9 +75,9 @@ $revision = $posted && is_string($_POST['revision'] ?? null) ? $_POST['revision'
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>راهنماهای اتصال | فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=workspace1">
-    <link rel="stylesheet" href="css/admin-workspace.css?v=2">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>

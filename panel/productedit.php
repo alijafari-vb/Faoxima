@@ -35,11 +35,11 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ویرایش محصول | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=left94">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/product-pricing.css?v=compact-1">
 <script src="js/money-input.js?v=fx1" defer></script>
 <script src="js/product-pricing.js?v=compact-1" defer></script>
-<script src="js/theme.js?v=appearance1" defer>
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -78,18 +78,18 @@ unset($adminWebPage);
                     <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
 
                     <div class="form-group">
-                        <label class="form-label">نام محصول</label>
-                        <input type="text" name="name_product" class="form-control" value="<?php echo htmlspecialchars($product['name_product'], ENT_QUOTES, 'UTF-8'); ?>" required>
+                        <label for="product-name" class="form-label">نام محصول</label>
+                        <input type="text" id="product-name" name="name_product" class="form-control" value="<?php echo htmlspecialchars($product['name_product'], ENT_QUOTES, 'UTF-8'); ?>" required>
                     </div>
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label class="form-label">حجم (گیگابایت)</label>
-                            <input type="number" name="Volume_constraint" class="form-control" min="0" step="any" value="<?= htmlspecialchars($product['Volume_constraint'], ENT_QUOTES, 'UTF-8') ?>" required>
+                            <label for="product-volume" class="form-label">حجم (گیگابایت)</label>
+                            <input type="number" id="product-volume" name="Volume_constraint" class="form-control" min="0" step="any" value="<?= htmlspecialchars($product['Volume_constraint'], ENT_QUOTES, 'UTF-8') ?>" required>
                         </div>
                         <div class="form-group">
-                            <label class="form-label">مدت (روز)</label>
-                            <input type="number" name="Service_time" class="form-control" min="0" value="<?= htmlspecialchars($product['Service_time'], ENT_QUOTES, 'UTF-8') ?>" required>
+                            <label for="product-duration" class="form-label">مدت (روز)</label>
+                            <input type="number" id="product-duration" name="Service_time" class="form-control" min="0" value="<?= htmlspecialchars($product['Service_time'], ENT_QUOTES, 'UTF-8') ?>" required>
                         </div>
                     </div>
                     <?php $pricingProduct = $product; $pricingPrefix = 'edit'; require __DIR__ . '/lib/product_pricing.php'; ?>

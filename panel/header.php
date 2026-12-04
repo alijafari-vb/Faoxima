@@ -85,7 +85,7 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
         var html = document.documentElement;
         var s = html.style;
         var PRESET = { red:'#ef4444', blue:'#3b82f6', purple:'#a855f7', yellow:'#facc15', orange:'#f97316', green:'#22c55e' };
-        function fg(r,g,b){ function lin(v){ v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); } var L=0.2126*lin(r)+0.7152*lin(g)+0.0722*lin(b); return L>0.45?'#14121d':'#ffffff'; }
+        function fg(r,g,b){ var L=relLum(r,g,b); return ratioOn(0,0,0,L)>=ratioOn(255,255,255,L)?'#000000':'#ffffff'; }
         function lin(v){ v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); }
         function relLum(r,g,b){ return 0.2126*lin(r)+0.7152*lin(g)+0.0722*lin(b); }
         function ratioOn(r,g,b,bgL){ var L=relLum(r,g,b); var hi=L>bgL?L:bgL, lo=L>bgL?bgL:L; return (hi+0.05)/(lo+0.05); }
@@ -109,7 +109,8 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
                 html.setAttribute('data-color','custom'); }
             else { hex=PRESET.blue; html.setAttribute('data-color','blue'); }
         }
-        var pn=parseInt(hex.slice(1),16); s.setProperty('--accent-fg', fg((pn>>16)&255,(pn>>8)&255,pn&255));
+        var renderedAccent=/^#?([0-9a-f]{6})$/i.exec(getComputedStyle(html).getPropertyValue('--accent').trim());
+        var pn=parseInt(renderedAccent ? renderedAccent[1] : hex.slice(1),16); s.setProperty('--accent-fg', fg((pn>>16)&255,(pn>>8)&255,pn&255));
     } catch (e) {  }
 })();
 </script>
@@ -292,10 +293,10 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
 .hdr-search__res-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr-search__group-label { padding: 8px 10px 4px; font-size: 11px; font-weight: 700; color: var(--text-dim); }
 .hdr-search__empty { padding: 16px 10px; text-align: center; color: var(--text-muted); font-size: 12.5px; }
-.hdr-search__dd { max-height: min(70vh, 420px); overflow-y: auto; }
+.hdr-search__dd { max-height: min(70vh, 420px); overflow-y: auto; visibility: hidden; }
 .hdr-search.has-query .hdr-search__quick { display: none; }
 .hdr-search:not(.has-query) .hdr-search__results { display: none; }
-.hdr-search.is-open .hdr-search__dd { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.hdr-search.is-open .hdr-search__dd { visibility: visible; opacity: 1; transform: translateY(0); pointer-events: auto; }
 @media (max-width: 600px) {
     .hdr-search__mobtoggle { display: inline-flex; }
     .hdr-search { display: none; }
@@ -356,7 +357,7 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
             </div>
         </div>
 
-        <button class="btn-icon hdr-search__mobtoggle" id="hdrSearchMob" type="button" aria-label="جستجو">
+        <button class="btn-icon hdr-search__mobtoggle" id="hdrSearchMob" type="button" aria-label="جستجو" aria-controls="hdrSearch" aria-expanded="false">
             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('search', 'svg-icon'); ?>
         </button>
 
@@ -508,7 +509,7 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
 <div class="sidebar-overlay"></div>
 
 <?php if (isset($_SESSION['user']) && $_SESSION['user'] !== ''): ?>
-<link rel="stylesheet" href="css/panel-directory.css?v=4">
+<link rel="stylesheet" href="css/panel-directory.css?v=5">
 <script src="js/panel-navigation.js?v=3" defer></script>
 <link rel="stylesheet" href="css/ads.css?v=adtheme112">
 <div id="fxAdModalHost" data-endpoint="ad_api.php" hidden></div>
@@ -649,27 +650,42 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
             wrap.classList.add('has-query');
             timer = setTimeout(function () { doSearch(q); }, 250);
         });
-        input.addEventListener('focus', function () { wrap.classList.add('is-open'); });
+        function openSearch() {
+            wrap.classList.add('is-open');
+        }
+
+        function closeSearch() {
+            wrap.classList.remove('is-open', 'is-mobile-open');
+            if (mob) mob.setAttribute('aria-expanded', 'false');
+        }
+
+        input.addEventListener('focus', openSearch);
+        input.addEventListener('click', openSearch);
+        wrap.addEventListener('focusout', function (ev) {
+            if (!wrap.contains(ev.relatedTarget) && ev.relatedTarget !== mob) closeSearch();
+        });
 
         document.addEventListener('mousedown', function (ev) {
-            if (wrap.contains(ev.target) || (mob && mob.contains(ev.target))) return;
-            wrap.classList.remove('is-open');
-            wrap.classList.remove('is-mobile-open');
+            if (!wrap.contains(ev.target) && !(mob && mob.contains(ev.target))) closeSearch();
         });
-        document.addEventListener('keydown', function (ev) {
-            if (ev.key === 'Escape') {
-                wrap.classList.remove('is-open');
-                wrap.classList.remove('is-mobile-open');
-                input.blur();
-            }
+        wrap.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Escape' || !wrap.classList.contains('is-open')) return;
+            ev.preventDefault();
+            var mobileOpen = mob && wrap.classList.contains('is-mobile-open');
+            (mobileOpen ? mob : input).focus({preventScroll: true});
+            closeSearch();
         });
 
         if (mob) {
-            mob.addEventListener('click', function (ev) {
-                ev.stopPropagation();
-                var open = wrap.classList.toggle('is-mobile-open');
-                if (open) { wrap.classList.add('is-open'); setTimeout(function () { input.focus(); }, 50); }
-                else { wrap.classList.remove('is-open'); }
+            mob.addEventListener('click', function () {
+                if (wrap.classList.contains('is-mobile-open')) {
+                    closeSearch();
+                    return;
+                }
+                wrap.classList.add('is-mobile-open');
+                mob.setAttribute('aria-expanded', 'true');
+                input.focus({preventScroll: true});
+                openSearch();
             });
         }
     }

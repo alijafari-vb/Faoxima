@@ -106,8 +106,8 @@ $ticketLink = static fn ($tracking, array $extra = []): string => htmlspecialcha
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>تیکت‌ها | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
     <style>
         .tk-chat { display:flex; flex-direction:column; gap:12px; max-height:60vh; overflow-y:auto; padding:6px 2px; }
         .tk-row { display:flex; }
@@ -272,7 +272,7 @@ $ticketLink = static fn ($tracking, array $extra = []): string => htmlspecialcha
                     <table id="ticketsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <?php if ($__hdr_can_manage_subscriptions): ?><th data-no-sort="1"><input type="checkbox" id="tk-select-all"></th><?php endif; ?>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th data-no-sort="1"><input type="checkbox" id="tk-select-all" aria-label="انتخاب همهٔ تیکت‌های این صفحه"></th><?php endif; ?>
                                 <th>کد پیگیری</th>
                                 <th>کاربر</th>
                                 <th>دپارتمان</th>
@@ -287,7 +287,7 @@ $ticketLink = static fn ($tracking, array $extra = []): string => htmlspecialcha
                         <?php foreach ($tickets as $tt):
                             [$slabel, $sclass] = \Faoxima\Admin\Web\Pages\TicketsRequestHelpers::tk_status_badge((string)$tt['status']); ?>
                             <tr data-detail-row data-detail-title="تیکت <?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?>">
-                                <?php if ($__hdr_can_manage_subscriptions): ?><td><input type="checkbox" class="tk-row-check" value="<?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?>"></td><?php endif; ?>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><td><input type="checkbox" class="tk-row-check" aria-label="انتخاب تیکت <?= htmlspecialchars((string) $tt['Tracking'], ENT_QUOTES, 'UTF-8') ?>" value="<?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?>"></td><?php endif; ?>
                                 <td data-label="کد پیگیری" style="direction:ltr; text-align:right;" data-summary="1"><bdi class="invoice-reference"><?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?></bdi></td>
                                 <td data-label="کاربر">
                                     <a href="user.php?id=<?php echo urlencode((string)$tt['iduser']); ?>" class="text-link" style="direction:ltr; display:inline-block;"><?php echo htmlspecialchars((string)$tt['iduser'], ENT_QUOTES, 'UTF-8'); ?></a>
@@ -304,7 +304,7 @@ $ticketLink = static fn ($tracking, array $extra = []): string => htmlspecialcha
                                         <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars($_csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="_action" value="delete">
                                         <input type="hidden" name="t" value="<?php echo htmlspecialchars((string)$tt['Tracking'], ENT_QUOTES, 'UTF-8'); ?>">
-                                        <button type="submit" class="btn btn-sm btn-soft-danger"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('trash', 'svg-icon'); ?></button>
+                                        <button type="submit" class="btn btn-sm btn-soft-danger" aria-label="حذف تیکت"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('trash', 'svg-icon'); ?></button>
                                     </form><?php endif; ?>
                                 </td>
                             </tr>

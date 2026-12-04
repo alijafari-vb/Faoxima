@@ -194,7 +194,7 @@
     --accent-ring:   rgba(59, 130, 246, 0.40);
 }
 [data-theme="light"][data-color="purple"] {
-    --accent-ink:    #7C3AED;
+    --accent-ink:    #6D28D9;
     --accent-ring:   rgba(139, 92, 246, 0.40);
 }
 [data-theme="light"][data-color="yellow"] {
@@ -1297,7 +1297,7 @@ table.dataTable tbody tr:hover td:first-child, table.app-table tbody tr:hover td
 .tg-btn {
     display: inline-flex; align-items: center; gap: 8px;
     padding: 8px 16px;
-    background: #229ED9;
+    background: #0876a7;
     color: #fff;
     border-radius: 999px;
     font-size: 13px;
@@ -7164,7 +7164,7 @@ body.fx-service-keyboard .sv-more-menu { border-radius: var(--radius-lg); }
    js/), so this block cannot reach another surface.
 
    Deliberate non-migrations, recorded so they are not "corrected" later:
-     * .tg-btn keeps its Telegram brand blue (#229ED9, and the
+     * .tg-btn keeps a Telegram blue fill (and the
        rgba(34,158,217,...) hover shadow).  Those declarations stay with the
        legacy rule at L1294/L1301 and no colour literal is re-declared here —
        only shape and spacing are tokenised.  Its :hover state is likewise

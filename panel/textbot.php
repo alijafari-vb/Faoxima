@@ -62,11 +62,11 @@ unset($adminWebPage);
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <?php if (($_GET['view'] ?? '') === 'base'): ?><link rel="stylesheet" href="css/admin-workspace.css?v=5"><?php endif; ?>
+    <?php if (($_GET['view'] ?? '') === 'base'): ?><link rel="stylesheet" href="css/admin-workspace.css?v=contrast1"><?php endif; ?>
     <title>متن‌های ربات | پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=toman75">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/textbot_savemode.css?v=sm4">
-    <script src="js/theme.js?v=appearance1" defer>
+    <script src="js/theme.js?v=contrast1" defer>
 
 </script>
     <style>
@@ -1038,6 +1038,7 @@ unset($adminWebPage);
                                     <?php endif; ?>
                                 </code>
                                 <textarea id="ta-<?php echo htmlspecialchars($k, ENT_QUOTES); ?>"
+                                        aria-label="ویرایش متن <?= htmlspecialchars($k, ENT_QUOTES, 'UTF-8') ?>"
                                         class="text-edit-source"
                                         data-key="<?php echo htmlspecialchars($k, ENT_QUOTES); ?>"
                                         data-orig="<?php echo htmlspecialchars($v, ENT_QUOTES, 'UTF-8'); ?>"

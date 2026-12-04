@@ -14,9 +14,8 @@
     function parts(hex) { var n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
     function contrastFg(hex) {
         var p = parts(hex);
-        function lin(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
-        var L = 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]);
-        return L > 0.45 ? '#14121d' : '#ffffff';
+        var L = relLum(p[0], p[1], p[2]);
+        return ratioOn(0, 0, 0, L) >= ratioOn(255, 255, 255, L) ? '#000000' : '#ffffff';
     }
 
     var INK_MIN = 4.5;
@@ -87,7 +86,8 @@
             applyCustomAccent(hex);
             document.documentElement.setAttribute('data-color', 'custom');
         }
-        s.setProperty('--accent-fg', contrastFg(hex));
+        var renderedAccent = normHex(getComputedStyle(document.documentElement).getPropertyValue('--accent'));
+        s.setProperty('--accent-fg', contrastFg(renderedAccent || hex));
 
         try { localStorage.setItem(COLOR_KEY, preset ? preset : hex); } catch (e) {}
 

@@ -40,9 +40,9 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>بنرهای ربات | پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/admin-extra.css?v=flat41">
+    <script src="js/theme.js?v=contrast1" defer></script>
     <style>
         .bn-card { max-width: 720px; margin: 0 auto; }
         .bn-savebar { max-width: 720px; margin: 0 auto; justify-content: flex-end; }

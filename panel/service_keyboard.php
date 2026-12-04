@@ -165,8 +165,8 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="csrf-token" content="<?= htmlspecialchars(\Faoxima\Admin\Web\Support\Csrf::fx_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
     <title>دکمه‌های بخش‌های ربات — پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
     <style>
         body { padding-top:0 !important; --skb-top-h:58px; }
         .skb-top {
@@ -374,7 +374,7 @@ echo json_encode([
     <div class="skb-top-actions">
         <span class="skb-chip" id="skb-count" title="تعداد دکمه‌های قابل ویرایش در این صفحه">۰ دکمه</span>
         <label class="skb-toggle" title="رنگ‌های پیش‌فرض و موروثی را فعال می‌کند. برای حذف رنگ دستی از «حذف رنگ این بخش» استفاده کنید.">
-            <input type="checkbox" id="skb-use-defaults" <?php echo $useBuiltinDefaults ? 'checked' : ''; ?>>
+            <input type="checkbox" id="skb-use-defaults" aria-label="استفاده از رنگ‌های پیش‌فرض" <?php echo $useBuiltinDefaults ? 'checked' : ''; ?>>
             <span>پیش‌فرض‌ها</span>
         </label>
         <div class="skb-badge" id="skb-badge"><span class="dot"></span><span id="skb-badge-text">ذخیره خودکار</span></div>
@@ -382,7 +382,7 @@ echo json_encode([
             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('rotate-left', 'svg-icon svg-sm'); ?>
             <span>حذف رنگ این بخش</span>
         </button>
-        <a class="btn btn-outline btn-sm" href="keyboard.php">
+        <a class="btn btn-outline btn-sm" href="keyboard.php" aria-label="ویرایش چیدمان کیبورد اصلی">
             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('keyboard', 'svg-icon svg-sm'); ?>
             <span>چیدمان کیبورد</span>
         </a>

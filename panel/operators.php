@@ -59,8 +59,8 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $isOwner ? 'حساب‌های مدیریتی' : 'حساب من' ?> | فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=2">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1"><link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>

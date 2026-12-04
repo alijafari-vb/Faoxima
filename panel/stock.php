@@ -107,11 +107,11 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>انبار شبکه ملی | پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=stock110">
-    <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/admin-extra.css?v=flat41">
     <link rel="stylesheet" href="css/components.css?v=flat33">
     <script src="js/money-input.js?v=fx1" defer></script>
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <script src="js/theme.js?v=contrast1" defer></script>
     <style>
         .stock-grid {
             display: grid;

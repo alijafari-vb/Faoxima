@@ -61,13 +61,13 @@ if (is_string($nameProduct)) {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت محصولات | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=catalog-1">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/product-pricing.css?v=1">
     <link rel="stylesheet" href="css/order_modal.css?v=ord1">
     <link rel="stylesheet" href="css/bulk_price.css?v=bp5">
 <script src="js/money-input.js?v=fx1" defer></script>
 <script src="js/product-pricing.js?v=1" defer></script>
-<script src="js/theme.js?v=appearance1" defer>
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -132,7 +132,7 @@ if (is_string($nameProduct)) {
                     <table id="productsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" aria-label="انتخاب همه ردیف‌های این صفحه" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
                                 <th>شناسه</th>
                                 <th>نام پلن</th>
                                 <th>قیمت و عرضه</th>
@@ -154,7 +154,7 @@ if (is_string($nameProduct)) {
                             $overrides = \Faoxima\Orders\Pricing\PlanPrices::overrides($list);
                         ?>
                             <tr data-detail-row data-detail-title="<?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?>">
-                                <?php if ($__hdr_can_manage_subscriptions): ?><td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label></td><?php endif; ?>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><td><label class="fx-check-row"><input type="checkbox" name="ids[]" aria-label="انتخاب پلن <?= htmlspecialchars((string) $list['name_product'], ENT_QUOTES, 'UTF-8') ?>" value="<?php echo $list['id']; ?>"></label></td><?php endif; ?>
                                 <td data-label="شناسه" data-summary="1"><bdi class="product-id">#<?php echo (int)$list['id']; ?></bdi></td>
                                 <td data-label="نام پلن" data-summary="1"><span class="product-name"><?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?></span></td>
                                 <td data-label="قیمت و عرضه" data-summary="1" class="product-prices-cell">

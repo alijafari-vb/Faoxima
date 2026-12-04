@@ -50,8 +50,8 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>سفارش‌های خرید | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-<script src="js/theme.js?v=appearance1" defer>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -114,7 +114,7 @@ unset($adminWebPage);
                     <table id="invoiceTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><th><input type="checkbox" id="check-all" aria-label="انتخاب همه ردیف‌های این صفحه" onclick="faoximaToggleAll(this)"></th><?php endif; ?>
                                 <th>شماره سفارش</th>
                                 <th>شناسهٔ تلگرام کاربر</th>
                                 <th>نام اشتراک</th>
@@ -130,7 +130,7 @@ unset($adminWebPage);
                         <?php foreach ($listinvoice as $list):
                             $time_sell = $list['time_sell'];
                             if (is_numeric($time_sell)) $time_sell = jdate('Y/m/d | H:i', $time_sell);
-                            $statusText = 'نامشخص';
+                            $statusText = htmlspecialchars($invStatusOptions[$list['Status']] ?? 'وضعیت نامشخص', ENT_QUOTES, 'UTF-8');
                             $statusClass = 'badge-gray';
                             switch ($list['Status']) {
                                 case 'unpaid':         $statusText = 'در انتظار پرداخت'; $statusClass = 'badge-unpaid'; break;
@@ -143,12 +143,13 @@ unset($adminWebPage);
                                 case 'send_on_hold':   $statusText = 'در انتظار اولین اتصال'; $statusClass = 'badge-info'; break;
                                 case 'removebyuser':   $statusText = 'حذف توسط کاربر';   $statusClass = 'badge-gray';   break;
                                 case 'removebyadmin':  $statusText = 'حذف توسط ادمین';   $statusClass = 'badge-danger'; break;
-                                default:               $statusText = htmlspecialchars($invStatusOptions[$list['Status']] ?? $list['Status'], ENT_QUOTES, 'UTF-8');
+                                case 'nm_refund_pending':
+                                case 'pending':       $statusClass = 'badge-warning'; break;
                             }
                             $price = ($list['price_product'] == 0) ? 'رایگان' : number_format($list['price_product']);
                         ?>
                             <tr data-detail-row data-detail-title="سفارش <?php echo htmlspecialchars((string)$list['id_invoice'], ENT_QUOTES, 'UTF-8'); ?>">
-                                <?php if ($__hdr_can_manage_subscriptions): ?><td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo htmlspecialchars($list['id_invoice'], ENT_QUOTES, 'UTF-8'); ?>"></label></td><?php endif; ?>
+                                <?php if ($__hdr_can_manage_subscriptions): ?><td><label class="fx-check-row"><input type="checkbox" name="ids[]" aria-label="انتخاب سفارش <?= htmlspecialchars((string) $list['id_invoice'], ENT_QUOTES, 'UTF-8') ?>" value="<?php echo htmlspecialchars($list['id_invoice'], ENT_QUOTES, 'UTF-8'); ?>"></label></td><?php endif; ?>
                                 <td data-label="شماره سفارش" data-summary="1"><bdi class="invoice-reference">#<?php echo htmlspecialchars((string)$list['id_invoice'], ENT_QUOTES, 'UTF-8'); ?></bdi></td>
                                 <td data-label="شناسهٔ تلگرام کاربر">
                                     <a href="user.php?id=<?php echo $list['id_user']; ?>" class="text-link">

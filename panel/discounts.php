@@ -85,9 +85,9 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>کدهای تخفیف | پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=tickets105">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <script src="js/money-input.js?v=fx1" defer></script>
-    <script src="js/theme.js?v=appearance1" defer>
+    <script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -148,7 +148,7 @@ unset($adminWebPage);
                     <table id="discountsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="check-all-1" onclick="faoximaToggleAll(this, 'bulk-scope-1')"></th>
+                                <th><input type="checkbox" id="check-all-1" aria-label="انتخاب همهٔ کدهای تخفیف" onclick="faoximaToggleAll(this, 'bulk-scope-1')"></th>
                                 <th>کد</th>
                                 <th>نوع</th>
                                 <th>مقدار</th>
@@ -295,7 +295,7 @@ unset($adminWebPage);
                     <table id="giftsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="check-all-2" onclick="faoximaToggleAll(this, 'bulk-scope-2')"></th>
+                                <th><input type="checkbox" id="check-all-2" aria-label="انتخاب همهٔ کدهای هدیه" onclick="faoximaToggleAll(this, 'bulk-scope-2')"></th>
                                 <th>کد</th>
                                 <th>مبلغ</th>
                                 <th>سقف کل</th>

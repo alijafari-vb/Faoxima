@@ -233,10 +233,10 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
-    <link rel="stylesheet" href="css/theme.css?v=identity104">
-    <link rel="stylesheet" href="css/subscriptions.css?v=5">
-    <link rel="stylesheet" href="css/activity.css?v=3">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/subscriptions.css?v=6">
+    <link rel="stylesheet" href="css/activity.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
     <script src="js/subscriptions.js?v=3" defer></script>
 </head>
 <body>

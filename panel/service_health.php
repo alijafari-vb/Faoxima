@@ -43,9 +43,9 @@ $num = static fn (mixed $value): string => Pagination::fx_persian_num(number_for
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>سلامت موقعیت‌ها</title>
-    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-    <link rel="stylesheet" href="css/activity.css?v=3">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/activity.css?v=contrast1">
+    <script src="js/theme.js?v=contrast1" defer></script>
 </head>
 <body>
 <section id="container">

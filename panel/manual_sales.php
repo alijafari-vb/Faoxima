@@ -307,10 +307,10 @@ $formatKind = ManualSales::kindLabel(...);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>فروش دستی مدیریت | فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=workspace1">
-    <link rel="stylesheet" href="css/admin-workspace.css?v=1">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
     <link rel="stylesheet" href="css/manual-sales.css?v=3">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <script src="js/theme.js?v=contrast1" defer></script>
     <script src="js/subscriptions.js?v=1" defer></script>
 </head>
 <body><div id="container">

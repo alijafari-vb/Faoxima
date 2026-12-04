@@ -41,9 +41,9 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت کاربران | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=userstable102">
-<link rel="stylesheet" href="css/admin-workspace.css?v=3">
-<script src="js/theme.js?v=appearance1" defer>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+<link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
+<script src="js/theme.js?v=contrast1" defer>
 
 </script>
 </head>
@@ -59,7 +59,7 @@ unset($adminWebPage);
                 <div>
                     <div class="page-head__title">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('users', 'svg-icon svg-lg'); ?>
-                        لیست کاربران
+                        کاربران
                     </div>
                     <div class="page-head__sub">مدیریت و مشاهده اطلاعات کاربران ربات</div>
                 </div>

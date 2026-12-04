@@ -48,8 +48,8 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>درخواست‌های مالی | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-<script src="js/theme.js?v=appearance1" defer></script>
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+<script src="js/theme.js?v=contrast1" defer></script>
 </head>
 <body>
 
@@ -109,7 +109,7 @@ unset($adminWebPage);
                     <table id="requestsTable" class="display app-table app-table--summary" style="width:100%">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="check-all" onclick="faoximaToggleAll(this)"></th>
+                                <th><input type="checkbox" id="check-all" aria-label="انتخاب همه ردیف‌های این صفحه" onclick="faoximaToggleAll(this)"></th>
                                 <th>شناسه</th>
                                 <th>نوع درخواست</th>
                                 <th>منبع</th>
@@ -127,7 +127,7 @@ unset($adminWebPage);
                                 <td>
                                     <label class="fx-check-row">
                                     <?php if (!empty($row['fdok'])): ?>
-                                        <input type="checkbox" name="ids[]" value="<?php echo htmlspecialchars($row['pk'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <input type="checkbox" name="ids[]" aria-label="انتخاب درخواست <?= htmlspecialchars((string) $row['idlabel'], ENT_QUOTES, 'UTF-8') ?>" value="<?php echo htmlspecialchars($row['pk'], ENT_QUOTES, 'UTF-8'); ?>">
                                     <?php else: ?>
                                         <input type="checkbox" disabled title="این ردیف قابل حذف نیست">
                                     <?php endif; ?>

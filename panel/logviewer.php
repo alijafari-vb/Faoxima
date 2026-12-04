@@ -27,10 +27,10 @@ header('Cache-Control: no-store');
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="robots" content="noindex,nofollow">
     <title>گزارش خطاها | پنل فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
+    <link rel="stylesheet" href="css/theme.css?v=contrast1">
+    <link rel="stylesheet" href="css/admin-extra.css?v=flat41">
     <link rel="stylesheet" href="css/logviewer.css?v=lv1">
-    <script src="js/theme.js?v=appearance1" defer></script>
+    <script src="js/theme.js?v=contrast1" defer></script>
     <script src="js/logviewer.js?v=lv2" defer></script>
 </head>
 <body>

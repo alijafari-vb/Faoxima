@@ -147,7 +147,7 @@
 .ux-queue a { display: flex; gap: .75rem; align-items: center; padding: .75rem 0; color: var(--text-main); border-bottom: 1px solid var(--border-soft); }
 .ux-queue a span { flex: 1; color: var(--text-muted); }
 .ux-query button, .kb-actions :is(a,button) { min-height: 44px; }
-.fx-ops-badge[data-result="stale"] { color: var(--color-warning); background: var(--color-warning-soft); }
+.fx-ops-badge[data-result="stale"] { color: var(--sem-warning-fg); background: var(--sem-warning-bg); }
 
 #main-content .wrapper.fx-page-users > .users-totals { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; }
 @media (max-width: 900px) {
