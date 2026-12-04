@@ -1,6 +1,6 @@
 <?php
 use Faoxima\Admin\Web\Support\Icons;
-$shortcutIcons = ['vol'=>'gift','days'=>'clock','renew'=>'refresh','reserve'=>'hourglass','active'=>'circle-check','disabled'=>'xmark'];
+$shortcutIcons = ['vol'=>'gift','days'=>'clock','expiry'=>'clock','renew'=>'refresh','reserve'=>'hourglass','active'=>'circle-check','disabled'=>'xmark'];
 ?>
 <section class="subscription-surface subscription-control-center" aria-labelledby="subscription-control-title">
     <div class="subscription-section-head"><h2 id="subscription-control-title"><?= Icons::icon('sliders') ?> مرکز کنترل اشتراک</h2></div>
