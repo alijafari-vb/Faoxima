@@ -170,6 +170,7 @@ if ($invoice !== null) {
         : ServiceSearch::cachedPanelUserId($invoice);
     $actions = SubscriptionActions::available($invoice, $panel, $snapshot);
     $history = SubscriptionsPage::detailsHistory($pdo, $id);
+    require __DIR__ . '/lib/subscriptions/workspace-request.php';
     $feedback = $_SESSION['fx_subscription_feedback'] ?? [];
     if (($feedback['id'] ?? '') === $id) {
         foreach ($feedback['messages'] as $kind => $message) {
@@ -237,8 +238,8 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <link rel="stylesheet" href="css/subscriptions.css?v=6">
     <link rel="stylesheet" href="css/activity.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>
-    <link rel="stylesheet" href="css/subscription-detail.css?v=2">
-    <script src="js/subscriptions.js?v=5" defer></script>
+    <link rel="stylesheet" href="css/subscription-detail.css?v=3">
+    <script src="js/subscriptions.js?v=6" defer></script>
 </head>
 <body>
 <section id="container">
@@ -284,6 +285,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
                 <a href="#subscription-details"><?= Icons::icon('circle-info') ?> جزئیات اشتراک</a>
                 <?php if ($actions !== []): ?><a href="#subscription-operations"><?= Icons::icon('sliders') ?> عملیات اشتراک</a><?php endif; ?>
                 <?php if ($history['reservations'] !== []): ?><a href="#subscription-reservations"><?= Icons::icon('hourglass') ?> رزروها</a><?php endif; ?>
+                <a href="#subscription-tools"><?= Icons::icon('link') ?> ابزارهای اشتراک</a>
                 <a href="#subscription-diagnostics"><?= Icons::icon('server') ?> عیب‌یابی</a>
                 <a href="#activity-history"><?= Icons::icon('clock') ?> سوابق فعالیت</a>
             </nav>
@@ -302,6 +304,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
             <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
             <?php require __DIR__ . '/lib/subscriptions/workspace.php'; ?>
             <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
+            <?php require __DIR__ . '/lib/subscriptions/tools.php'; ?>
             <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
         </div>
     <?php endif; ?>
