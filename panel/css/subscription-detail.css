@@ -29,3 +29,23 @@
 .subscription-control-tile:hover { border-color:var(--accent-mid); background:var(--accent-soft); }
 .subscription-diagnostics > dl { padding:8px 18px; }
 @media(max-width:480px) { .subscription-control-grid { grid-template-columns:repeat(2,minmax(0,1fr)); padding:12px; gap:8px; } }
+
+.subscription-chart { padding:16px; }
+.subscription-chart svg { width:100%; display:block; max-height:240px; overflow:visible; }
+.subscription-chart-grid { stroke:var(--border-mid); stroke-width:1; }
+.subscription-chart-line { stroke:var(--accent-ink); stroke-linecap:round; stroke-linejoin:round; }
+.subscription-chart-point { fill:var(--accent-ink); }
+.subscription-chart-caption { display:flex; justify-content:space-between; gap:8px; color:var(--text-muted); font-size:.75rem; direction:ltr; }
+.subscription-chart details { margin-top:12px; }
+.subscription-chart summary { cursor:pointer; padding:8px; color:var(--accent-text); }
+.subscription-tools-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:16px; }
+.subscription-tool-card { display:grid; align-content:start; gap:12px; min-width:0; border:1px solid var(--border-mid); border-radius:12px; padding:16px; background:var(--surface-2); }
+.subscription-tool-card p,.subscription-tool-card label { color:var(--text-muted); font-size:.85rem; line-height:1.75; }
+.subscription-tool-card label:has(input[type=checkbox]) { display:flex; align-items:center; gap:8px; }
+.subscription-tool-card .form-control { width:100%; min-width:0; }
+.subscription-tool-card textarea { resize:vertical; }
+.subscription-notes { display:grid; gap:8px; padding:0 16px 16px; }
+.subscription-notes article { padding:12px; border:1px solid var(--border-mid); border-radius:10px; }
+.subscription-notes small { color:var(--text-muted); }
+.subscription-notes p { white-space:pre-wrap; overflow-wrap:anywhere; margin-top:6px; }
+@media(max-width:640px) { .subscription-tools-grid { grid-template-columns:1fr; padding:12px; } }
