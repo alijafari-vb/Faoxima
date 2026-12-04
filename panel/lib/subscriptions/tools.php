@@ -17,7 +17,7 @@ $forecast = TrafficTrend::forecast($invoice, time());
     <?php if (!$workspaceReady): ?>
         <p class="subscription-data-note">ذخیره‌سازی در دسترس نیست؛ نصب نسخه را بررسی کنید.</p>
     <?php elseif (count($workspaceSamples) < 2): ?>
-        <p class="subscription-data-note">برای نمایش روند حداقل دو نمونه در بازه‌های متفاوت لازم است. نمونه‌ها هنگام بررسی جزئیات سرویس ثبت می‌شوند.</p>
+        <p class="subscription-data-note">برای نمایش روند حداقل دو نمونه در بازه‌های متفاوت لازم است. نمونه‌ها هنگام بررسی جزئیات یا همگام‌سازی عادی سرویس ثبت می‌شوند.</p>
     <?php else:
         $first = (int) $workspaceSamples[0]['checked_at'];
         $last = (int) $workspaceSamples[array_key_last($workspaceSamples)]['checked_at'];
@@ -68,6 +68,30 @@ $forecast = TrafficTrend::forecast($invoice, time());
             <label>شناسه تلگرام مقصد<input name="recipient" inputmode="numeric" dir="ltr" maxlength="24" required class="form-control"></label>
             <label><input type="checkbox" name="confirmed" value="1" required> انتقال مالکیت به شناسه واردشده را تأیید می‌کنم</label>
             <button type="submit" class="btn btn-soft-danger">انتقال مالکیت</button>
+        </form>
+        <?php endif; ?>
+        <?php if ($workspaceIdentity && ($panel['type'] ?? '') === 'rebecca' && in_array($snapshot['status'], ['active','limited','expired'], true)): ?>
+        <form method="post" action="<?= $subscriptionEscape($detailUrl) ?>" class="subscription-tool-card">
+            <?php $workspaceForm('workspace_rotate'); ?>
+            <h3>بازنشانی لینک اتصال</h3><p>لینک قبلی ممکن است از کار بیفتد. پس از تأیید، لینک جدید را به مالک تحویل دهید.</p>
+            <label><input type="checkbox" name="confirmed" value="1" required> بازنشانی لینک را تأیید می‌کنم</label>
+            <button type="submit" class="btn btn-soft-danger">بازنشانی لینک</button>
+        </form>
+        <?php endif; ?>
+        <?php if ($workspaceDestinations !== []): ?>
+        <form method="post" action="<?= $subscriptionEscape($detailUrl) ?>" class="subscription-tool-card">
+            <?php $workspaceForm('workspace_move'); ?>
+            <h3>تغییر موقعیت سرویس</h3><p>مانده زمان و حجم به مقصد منتقل می‌شود. هزینه مطابق سیاست عادی بات از مالک کسر می‌شود.</p>
+            <label>پنل مقصد و هزینه
+                <select name="destination" class="form-control" required>
+                    <option value="">انتخاب مقصد</option>
+                    <?php foreach ($workspaceDestinations as $code => $destination): ?>
+                        <option value="<?= $subscriptionEscape($code) ?>"><?= $subscriptionEscape($destination['panel']['name_panel']) ?> — <?= $subscriptionNum(number_format($destination['price'])) ?> تومان</option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label><input type="checkbox" name="confirmed" value="1" required> مقصد و هزینه نمایش‌داده‌شده را تأیید می‌کنم</label>
+            <button type="submit" class="btn btn-soft-danger">انتقال به پنل مقصد</button>
         </form>
         <?php endif; ?>
         <form method="post" action="<?= $subscriptionEscape($detailUrl) ?>" class="subscription-tool-card">
