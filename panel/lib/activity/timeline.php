@@ -242,7 +242,7 @@ foreach (ActivityHistory::GROUPS as $key => [, $kinds]) {
                                 <span><?= $escapeActivity($actor) ?><?php if ($entry['actor_id'] !== null): ?> <bdi><?= $escapeActivity($entry['actor_id']) ?></bdi><?php endif; ?></span>
                                 <span><?= $escapeActivity($channel) ?></span>
                                 <?php if ($activityInvoice === '' && $subscription !== null): ?>
-                                    <a href="subscriptions.php?id=<?= rawurlencode($entry['invoice_id']) ?>#activity-history">اشتراک <bdi><?= $escapeActivity($subscription['username'] ?: $entry['invoice_id']) ?></bdi></a>
+                                    <a href="subscriptions.php?id=<?= rawurlencode($entry['invoice_id']) ?>&amp;detail_view=history#activity-history">اشتراک <bdi><?= $escapeActivity($subscription['username'] ?: $entry['invoice_id']) ?></bdi></a>
                                 <?php endif; ?>
                             </div>
                         </div>

@@ -1,4 +1,20 @@
 (() => {
+    const url = new URL(location.href);
+    const legacyViews = new Map([
+        ['#subscription-operations', 'operations'],
+        ['#subscription-reservations', 'operations'],
+        ['#activity-history', 'history'],
+    ]);
+    const legacyView = legacyViews.get(url.hash);
+    if (legacyView && !url.searchParams.has('detail_view')) {
+        const tab = document.querySelector(`[data-subscription-view="${legacyView}"]`);
+        if (tab) {
+            url.searchParams.set('detail_view', legacyView);
+            location.replace(url.href);
+            return;
+        }
+    }
+
     const link = document.getElementById('subscription-url');
     const copy = document.querySelector('[data-copy-subscription]');
     const notice = document.querySelector('[data-copy-notice]');

@@ -61,6 +61,9 @@ $directoryNow = time();
                     </a>
                     <div class="subscription-directory__meta">
                         <span><?= $rowIdentity ?> <bdi><?= $escapeSubscriptionRow($rowPanelId ?? $subscriptionRow['id_invoice']) ?></bdi></span>
+                        <?php if (!empty($subscriptionRow['needs_followup'])): ?>
+                            <span class="subscription-status subscription-followup-marker" data-tone="warn"><?= Icons::icon('flag') ?> نیازمند پیگیری</span>
+                        <?php endif; ?>
                         <?php if (!$showSubscriptionOwner): ?><span class="subscription-directory__location"><?= $escapeSubscriptionRow($rowLocation) ?></span><?php endif; ?>
                         <?php if ($rowPanelId !== null && $showSubscriptionOwner): ?><small>سفارش <bdi><?= $escapeSubscriptionRow($subscriptionRow['id_invoice']) ?></bdi></small><?php endif; ?>
                         <?php if ($missingAt > $directoryNow - 86400): ?><small>ناموجود در آخرین بررسی · <bdi><?= $escapeSubscriptionRow(jdate('Y/m/d H:i', $missingAt)) ?></bdi></small><?php endif; ?>

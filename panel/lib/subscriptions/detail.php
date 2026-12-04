@@ -2,7 +2,6 @@
 
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\Icons;
-use Faoxima\Services\Subscriptions\PlanLabel;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 use Faoxima\Cron\Monitoring\PanelHealth;
 use Faoxima\Services\Subscriptions\SubscriptionTable;
@@ -17,10 +16,10 @@ $liveLabel = match ($liveState) {
     default => $liveLabels[$liveState] ?? 'وضعیت نامشخص',
 };
 ?>
-<div class="subscription-detail-grid">
+<div class="subscription-detail-grid" id="subscription-details">
     <section class="subscription-surface subscription-live">
         <div class="subscription-section-head">
-            <h2><?= Icons::icon('server') ?> وضعیت زندهٔ پنل</h2>
+            <h2><?= Icons::icon('server') ?> وضعیت و مصرف</h2>
             <span class="subscription-status" data-tone="<?= SubscriptionsPage::statusTone($liveState) ?>"><span class="subscription-dot"></span><?= $subscriptionEscape($liveLabel) ?></span>
         </div>
         <?php if ($live):
@@ -101,9 +100,17 @@ $liveLabel = match ($liveState) {
             <div><dt>شناسهٔ اشتراک</dt><dd><bdi><?= $subscriptionEscape($panelId ?? '—') ?></bdi></dd></div>
             <div><dt>شماره سفارش</dt><dd><a class="text-link" href="invoice.php?q=<?= $subscriptionEscape(rawurlencode('order:' . $id)) ?>"><bdi><?= $subscriptionEscape($id) ?></bdi></a></dd></div>
             <div><dt>شناسهٔ تلگرام کاربر</dt><dd><a class="text-link" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><bdi><?= $subscriptionEscape($invoice['id_user']) ?></bdi></a></dd></div>
-            <div><dt>موقعیت</dt><dd><?= $subscriptionEscape($invoice['Service_location']) ?></dd></div>
-            <div><dt>نام پلن</dt><dd><?= PlanLabel::escapedDisplay($invoice) ?></dd></div>
-            <div><dt>وضعیت ثبت‌شده</dt><dd><span class="subscription-status" data-tone="<?= SubscriptionsPage::statusTone($invoice['Status']) ?>"><span class="subscription-dot"></span><?= $subscriptionEscape($statusLabels[$invoice['Status']] ?? 'نامشخص') ?></span></dd></div>
         </dl>
+        <div class="subscription-context-links">
+            <?php if (isset($actions['renew'])): ?>
+                <a class="btn btn-primary" href="<?= $subscriptionEscape($detailLink('operations', ['operation' => 'renew'])) ?>"><?= Icons::icon('refresh') ?> تمدید اشتراک</a>
+            <?php elseif ($actions !== []): ?>
+                <a class="btn btn-primary" href="<?= $subscriptionEscape($detailLink('operations')) ?>"><?= Icons::icon('sliders') ?> انتخاب عملیات</a>
+            <?php endif; ?>
+            <?php if ($followupAvailable): ?>
+                <a class="btn btn-outline" href="<?= $subscriptionEscape($detailLink('followup')) ?>#subscription-notes"><?= Icons::icon('flag') ?> یادداشت و پیگیری</a>
+            <?php endif; ?>
+            <a class="btn btn-outline" href="guides.php"><?= Icons::icon('circle-info') ?> راهنمای اتصال</a>
+        </div>
     </section>
 </div>

@@ -1,6 +1,7 @@
 <?php
 
 use Faoxima\Admin\Web\Pages\SubscriptionActions;
+use Faoxima\Admin\Web\Pages\SubscriptionFollowups;
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\Csrf;
 use Faoxima\Admin\Web\Support\Icons;
@@ -39,6 +40,7 @@ $location = $input($filterInput, 'panel');
 $location = strlen($location) <= 200 ? $location : '';
 $online = $input($filterInput, 'online') === '1';
 $missing = !$online && $input($filterInput, 'observation') === 'missing';
+$followupOnly = $input($filterInput, 'followup') === '1';
 $product = $input($filterInput, 'product');
 $product = mb_strlen($product) <= 200 ? $product : '';
 $maxDays = ServiceSearch::asciiDigits($input($filterInput, 'max_days'));
@@ -53,7 +55,7 @@ $sort = isset(SubscriptionsPage::SORTS[$sort]) ? $sort : 'recent:d';
 if ($online && !in_array($status, ['', 'active', 'sendedwarn'], true)) {
     $status = '';
 }
-$filters = ['owner' => $owner, 'status' => $status, 'panel' => $location, 'online' => $online ? '1' : '', 'sort' => $sort === 'recent:d' ? '' : $sort, 'product' => $product, 'max_days' => $maxDays, 'max_gb' => $maxGb, 'observation' => $missing ? 'missing' : ''];
+$filters = ['owner' => $owner, 'status' => $status, 'panel' => $location, 'online' => $online ? '1' : '', 'sort' => $sort === 'recent:d' ? '' : $sort, 'product' => $product, 'max_days' => $maxDays, 'max_gb' => $maxGb, 'observation' => $missing ? 'missing' : '', 'followup' => $followupOnly ? '1' : ''];
 $notices = [];
 if ($isPost && $action === 'service_lookup') {
     $query = $input($_POST, 'q');
@@ -109,11 +111,12 @@ $amount = $reason = $selectedAction = '';
 $renewalFields = ['days' => '', 'policy' => 'carry_all', 'trigger' => 'either', 'date' => ''];
 if ($id !== '') {
     $invoice = strlen($id) <= 800 ? SubscriptionsPage::find($pdo, $id) : null;
-    if ($invoice !== null && $owner !== '' && (string) $invoice['id_user'] !== $owner) {
+    $hasOwnerScope = $input($_GET, 'owner') !== '';
+    if ($invoice !== null && $hasOwnerScope && (string) $invoice['id_user'] !== $owner) {
         $invoice = null;
     }
     if ($invoice === null) {
-        if (!$isPost && $owner === '' && strlen($id) <= 800) {
+        if (!$isPost && !$hasOwnerScope && strlen($id) <= 800) {
             $archived = \Faoxima\Admin\Activity\ActivityHistory::archive($pdo, $id);
         }
         if ($archived === null) {
@@ -128,11 +131,50 @@ if ($id !== '') {
 
 $listUrl = $url($filters + ['p' => $pageNumber > 1 ? $pageNumber : '']);
 $detailParams = $filters + ['id' => $id, 'p' => $pageNumber > 1 ? $pageNumber : ''];
-$detailUrl = $url($detailParams);
+$detailTabs = [
+    'overview' => ['نمای کلی', 'circle-info'],
+    'operations' => ['عملیات', 'sliders'],
+    'followup' => ['پیگیری', 'flag'],
+    'history' => ['سوابق', 'clock'],
+];
+$requestedView = $input($_GET, 'detail_view');
+$detailView = match ($action) {
+    'add_note', 'set_followup' => 'followup',
+    'preview', 'confirm', 'cancel', 'cancel_reservation' => 'operations',
+    default => isset($detailTabs[$requestedView]) ? $requestedView : 'overview',
+};
+$detailLink = static fn (string $view, array $params = []): string => $url($detailParams + ['detail_view' => $view] + $params);
+$detailUrl = $detailLink($detailView);
 if ($invoice !== null) {
-    require_once __DIR__ . '/../panels.php';
-    $provider = new ManagePanel();
-    $panel = SubscriptionsPage::panel($invoice);
+    $followupAvailable = SubscriptionFollowups::available($pdo);
+    $followupState = $followupAvailable ? SubscriptionFollowups::latestState($pdo, $invoice) : null;
+    $needsFollowup = (int) ($followupState['followup'] ?? 0) === 1;
+    $noteDraft = '';
+    $panelId = ServiceSearch::cachedPanelUserId($invoice);
+    if ($action === 'add_note' || $action === 'set_followup') {
+        $body = $input($_POST, 'body');
+        $targetState = $input($_POST, 'followup_state');
+        try {
+            $feedback = match (true) {
+                !$followupAvailable => ['error' => 'پیگیری پس از اجرای ارتقای پایگاه داده در دسترس است.'],
+                $action === 'add_note' => SubscriptionFollowups::record($pdo, $invoice, $adminId, $input($_POST, 'request'), $body),
+                in_array($targetState, ['0', '1'], true) => SubscriptionFollowups::record($pdo, $invoice, $adminId, $input($_POST, 'request'),
+                    '', (int) $targetState, $input($_POST, 'expected')),
+                default => ['error' => 'وضعیت پیگیری معتبر نیست.'],
+            };
+        } catch (Throwable $error) {
+            error_log('[admin subscription] follow-up failed (' . $error::class . ')');
+            $feedback = ['error' => 'ثبت پیگیری تأیید نشد. دوباره تلاش کنید.'];
+        }
+        $_SESSION['fx_subscription_feedback'] = ['id' => $id, 'messages' => $feedback];
+        if ($action === 'add_note' && isset($feedback['error']) && strlen($body) <= SubscriptionFollowups::NOTE_LENGTH * 4
+            && mb_check_encoding($body, 'UTF-8') && mb_strlen($body, 'UTF-8') <= SubscriptionFollowups::NOTE_LENGTH) {
+            $_SESSION['fx_subscription_feedback']['draft'] = $body;
+        }
+        header('Location: ' . $detailUrl, true, 303);
+        exit;
+    }
+
     $sessionKey = 'fx_subscription_previews';
     if ($action === 'cancel_reservation') {
         $reservation = $input($_POST, 'reservation');
@@ -140,6 +182,10 @@ if ($invoice !== null) {
         $_SESSION['fx_subscription_feedback'] = ['id' => $id, 'messages' => $feedback];
         header('Location: ' . $detailUrl, true, 303);
         exit;
+    }
+    if ($detailView === 'overview' || $detailView === 'operations') {
+        require_once __DIR__ . '/../panels.php';
+        $provider = new ManagePanel();
     }
     if ($action === 'confirm' || $action === 'cancel') {
         $token = $input($_POST, 'preview');
@@ -163,18 +209,30 @@ if ($invoice !== null) {
         header('Location: ' . $detailUrl, true, 303);
         exit;
     }
-    $snapshot = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
-    $invoice['Status'] = $snapshot['invoice_status'] ?? $invoice['Status'];
-    $panelId = $snapshot['state'] === 'live'
-        ? ServiceSearch::detailPanelUserId($pdo, $invoice, $snapshot['panel_user_id'])
-        : ServiceSearch::cachedPanelUserId($invoice);
-    $actions = SubscriptionActions::available($invoice, $panel, $snapshot);
-    $history = SubscriptionsPage::detailsHistory($pdo, $id);
+    if (isset($provider)) {
+        $panel = SubscriptionsPage::panel($invoice);
+        $snapshot = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
+        $invoice['Status'] = $snapshot['invoice_status'] ?? $invoice['Status'];
+        if ($snapshot['state'] === 'live') {
+            $panelId = ServiceSearch::detailPanelUserId($pdo, $invoice, $snapshot['panel_user_id']);
+        }
+        $actions = SubscriptionActions::available($invoice, $panel, $snapshot);
+    }
+    if ($detailView === 'operations') {
+        $reservations = SubscriptionsPage::reservations($pdo, $id);
+    } elseif ($detailView === 'history') {
+        $history = SubscriptionsPage::detailsHistory($pdo, $id);
+    } elseif ($detailView === 'followup' && $followupAvailable) {
+        $notesBefore = $input($_GET, 'notes_before');
+        $notesBefore = preg_match('/\A[1-9][0-9]{0,19}\z/', $notesBefore) ? $notesBefore : '';
+        $notes = SubscriptionFollowups::notes($pdo, $invoice, $notesBefore);
+    }
     $feedback = $_SESSION['fx_subscription_feedback'] ?? [];
     if (($feedback['id'] ?? '') === $id) {
         foreach ($feedback['messages'] as $kind => $message) {
             $notices[$kind] = isset($notices[$kind]) ? $notices[$kind] . ' ' . $message : $message;
         }
+        $noteDraft = $feedback['draft'] ?? '';
         unset($_SESSION['fx_subscription_feedback']);
     }
     if ($action === 'preview') {
@@ -193,9 +251,17 @@ if ($invoice !== null) {
             $previews[$preview['token']] = $preview;
             $_SESSION[$sessionKey] = array_slice($previews, -8, null, true);
         }
+    } elseif ($detailView === 'operations') {
+        $selectedAction = $input($_GET, 'operation');
     }
 } elseif ($id === '') {
-    $listing = $searchValid ? SubscriptionsPage::listing($pdo, $owner, $search, $status, $location, $pageNumber, sort: $sort, online: $online, product: $product, maximums: $maximums, missing: $missing)
+    $followupAvailable = SubscriptionFollowups::available($pdo);
+    if ($followupOnly && !$followupAvailable) {
+        $searchValid = false;
+        $notices['error'] = 'فهرست پیگیری پس از اجرای ارتقای پایگاه داده در دسترس است.';
+    }
+    $listing = $searchValid ? SubscriptionsPage::listing($pdo, $owner, $search, $status, $location, $pageNumber, sort: $sort, online: $online,
+        product: $product, maximums: $maximums, missing: $missing, followupOnly: $followupOnly, showFollowup: $followupAvailable)
         : ['rows' => [], 'page' => 1, 'pages' => 1, 'total' => 0, 'unavailable' => 0];
     $panels = $pdo->query('SELECT DISTINCT name_panel FROM marzban_panel ORDER BY name_panel')->fetchAll(PDO::FETCH_COLUMN);
     if ($listing['rows']) {
@@ -234,16 +300,17 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
-    <link rel="stylesheet" href="css/subscriptions.css?v=6">
+    <link rel="stylesheet" href="css/subscriptions.css?v=7">
     <link rel="stylesheet" href="css/activity.css?v=contrast1">
+    <?php if ($id !== ''): ?><link rel="stylesheet" href="css/subscription-profile.css?v=1"><?php endif; ?>
     <script src="js/theme.js?v=contrast1" defer></script>
-    <script src="js/subscriptions.js?v=3" defer></script>
+    <script src="js/subscriptions.js?v=4" defer></script>
 </head>
 <body>
 <section id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <section id="main-content">
-<div class="wrapper fx-subscription-admin">
+<div class="wrapper fx-subscription-admin<?= $id === '' ? '' : ' subscription-profile' ?>">
     <?php if ($id === ''): ?>
         <div class="subscription-heading">
             <div class="subscription-heading__identity">
@@ -258,32 +325,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
             <?php if ($owner !== ''): ?><a class="btn btn-outline" href="subscriptions.php">نمایش همهٔ اشتراک‌ها</a><?php endif; ?>
         </div>
     <?php else: ?>
-        <nav class="subscription-crumb" aria-label="مسیر صفحه">
-            <a href="<?= $subscriptionEscape($listUrl) ?>"><?= Icons::icon('arrow-right') ?> بازگشت به <?= $online ? 'اشتراک‌های آنلاین' : 'فهرست اشتراک‌ها' ?></a>
-        </nav>
-        <div class="subscription-heading">
-            <div class="subscription-heading__identity">
-                <span class="subscription-icon"><?= Icons::icon('package') ?></span>
-                <div><span class="subscription-eyebrow"><?= $archived !== null ? 'سابقهٔ اشتراک بایگانی‌شده' : 'جزئیات اشتراک' ?></span>
-                    <h1><bdi><?= $subscriptionEscape($invoice['username'] ?? $id) ?></bdi></h1>
-                </div>
-            </div>
-            <?php if ($invoice !== null): ?>
-                <div class="subscription-buttons">
-                    <a class="btn btn-outline" href="guides.php"><?= Icons::icon('circle-info') ?> راهنمای اتصال</a>
-                    <a class="btn btn-outline" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><?= Icons::icon('user') ?> مدیریت کاربر</a>
-                    <a class="btn btn-outline subscription-refresh" href="<?= $subscriptionEscape($detailUrl) ?>"><?= Icons::icon('refresh') ?> بررسی دوباره</a>
-                </div>
-            <?php endif; ?>
-        </div>
-        <?php if ($invoice !== null): ?>
-            <nav class="fx-workspace-links" aria-label="بخش‌های اشتراک">
-                <a href="#subscription-details"><?= Icons::icon('circle-info') ?> جزئیات اشتراک</a>
-                <?php if ($actions !== []): ?><a href="#subscription-operations"><?= Icons::icon('sliders') ?> عملیات اشتراک</a><?php endif; ?>
-                <?php if ($history['reservations'] !== []): ?><a href="#subscription-reservations"><?= Icons::icon('hourglass') ?> رزروها</a><?php endif; ?>
-                <a href="#activity-history"><?= Icons::icon('clock') ?> سوابق فعالیت</a>
-            </nav>
-        <?php endif; ?>
+        <?php require __DIR__ . '/lib/subscriptions/heading.php'; ?>
     <?php endif; ?>
 
     <?php foreach ($notices as $kind => $message): ?>
@@ -292,19 +334,28 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
 
     <?php if ($id === ''): ?>
         <?php require __DIR__ . '/lib/subscriptions/list.php'; ?>
-    <?php endif; ?>
-    <?php if ($invoice !== null): ?>
-        <div id="subscription-details" class="fx-workspace">
-            <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
-            <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
-            <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
+    <?php elseif ($invoice !== null): ?>
+        <div class="subscription-profile-content">
+            <?php if ($detailView === 'overview'): ?>
+                <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
+            <?php elseif ($detailView === 'operations'): ?>
+                <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
+                <?php require __DIR__ . '/lib/subscriptions/reservations.php'; ?>
+            <?php elseif ($detailView === 'followup'): ?>
+                <?php require __DIR__ . '/lib/subscriptions/followup.php'; ?>
+            <?php else: ?>
+                <?php if ($history['reservations'] !== []): ?>
+                    <a class="btn btn-outline subscription-history-link" href="<?= $subscriptionEscape($detailLink('operations')) ?>#subscription-reservations"><?= Icons::icon('hourglass') ?> تمدیدهای رزروی</a>
+                <?php endif; ?>
+                <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
-    <?php if ($invoice !== null || $archived !== null):
+    <?php if (($invoice !== null && $detailView === 'history') || $archived !== null):
         $activityUser = (string) ($invoice['id_user'] ?? $archived['user_id']);
         $activityInvoice = $id;
         $activityPath = 'subscriptions.php';
-        $activityScope = array_filter($detailParams, static fn ($value): bool => $value !== '');
+        $activityScope = array_filter($detailParams + ['detail_view' => 'history'], static fn ($value): bool => $value !== '');
         $activityCurrentPanelId = $panelId ?? null;
         require __DIR__ . '/lib/activity/timeline.php';
     endif; ?>

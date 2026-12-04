@@ -6,7 +6,7 @@ use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\Pagination;
 
 $clearFilters = $url(['owner' => $owner, 'online' => $filters['online']]);
-$filtered = $query !== '' || isset($filters['lookup']) || $status !== '' || $location !== '' || $filters['sort'] !== '' || $product !== '' || $maxDays !== '' || $maxGb !== '' || $missing;
+$filtered = $query !== '' || isset($filters['lookup']) || $status !== '' || $location !== '' || $filters['sort'] !== '' || $product !== '' || $maxDays !== '' || $maxGb !== '' || $missing || $followupOnly;
 $statusOptions = SubscriptionsPage::statusOptions();
 if ($online) {
     $statusOptions = array_intersect_key($statusOptions, ['active' => true, 'sendedwarn' => true]);
@@ -16,6 +16,7 @@ $activeSubscriptionFilters = array_filter([
     'panel' => $location,
     'product' => $product,
     'observation' => $missing ? 'مشاهدهٔ ناموجود در ۲۴ ساعت اخیر' : '',
+    'followup' => $followupOnly ? 'نیازمند پیگیری' : '',
     'max_days' => $maxDays !== '' ? 'حداکثر ' . $subscriptionNum($maxDays) . ' روز' : '',
     'max_gb' => $maxGb !== '' ? 'حداکثر ' . $subscriptionNum($maxGb) . ' گیگ' : '',
     'sort' => $filters['sort'] !== '' ? SubscriptionsPage::SORTS[$sort] : '',
@@ -25,7 +26,7 @@ $lookupActive = isset($filters['lookup']);
 <section class="subscription-workspace">
     <div class="subscription-toolbar">
         <nav class="subscription-tabs" aria-label="نوع فهرست">
-            <a href="<?= $subscriptionEscape($url(array_replace($filters, ['online' => '']))) ?>" <?= !$online ? 'aria-current="page"' : '' ?>>
+            <a href="<?= $subscriptionEscape($url(array_replace($filters, ['online' => '', 'followup' => '']))) ?>" <?= !$online && !$followupOnly ? 'aria-current="page"' : '' ?>>
                 <?= Icons::icon('list') ?> همهٔ اشتراک‌ها
             </a>
             <a href="<?= $subscriptionEscape($url(array_replace($filters, ['online' => '1', 'observation' => '']))) ?>" <?= $online ? 'aria-current="page"' : '' ?>>
@@ -35,12 +36,16 @@ $lookupActive = isset($filters['lookup']);
         <?php if ($online): ?>
             <a class="btn btn-outline" href="<?= $subscriptionEscape($url($filters)) ?>"><?= Icons::icon('refresh') ?> تازه‌سازی</a>
         <?php endif; ?>
+        <?php if ($followupAvailable && !$online): ?>
+            <a class="btn btn-outline subscription-followup-filter" href="<?= $subscriptionEscape($url(array_replace($filters, ['followup' => $followupOnly ? '' : '1']))) ?>"
+                <?= $followupOnly ? 'aria-current="page"' : '' ?>><?= Icons::icon('flag') ?> <?= $followupOnly ? 'نمایش همه' : 'نیازمند پیگیری' ?></a>
+        <?php endif; ?>
     </div>
 
     <form class="subscription-filter-form" method="post" action="subscriptions.php">
         <?= Csrf::fx_csrf_field() ?>
         <input type="hidden" name="action" value="service_lookup">
-        <?php foreach (array_intersect_key($filters, array_flip(['owner', 'online', 'lookup', 'observation'])) as $name => $value): ?>
+        <?php foreach (array_intersect_key($filters, array_flip(['owner', 'online', 'lookup', 'observation', 'followup'])) as $name => $value): ?>
             <?php if ($value !== ''): ?><input type="hidden" name="<?= $subscriptionEscape($name) ?>" value="<?= $subscriptionEscape($value) ?>"><?php endif; ?>
         <?php endforeach; ?>
         <div class="subscription-search">
@@ -121,13 +126,13 @@ $lookupActive = isset($filters['lookup']);
 
     <div class="subscription-results">
         <div class="subscription-results__heading">
-            <h2><?= $online ? 'اشتراک‌های آنلاین' : 'فهرست اشتراک‌ها' ?></h2>
+            <h2><?= $followupOnly ? 'اشتراک‌های نیازمند پیگیری' : ($online ? 'اشتراک‌های آنلاین' : 'فهرست اشتراک‌ها') ?></h2>
             <?php if ($searchValid): ?><span><?= $subscriptionNum($listing['total']) ?> اشتراک</span><?php endif; ?>
         </div>
         <?php if ($listing['rows'] === []): ?>
             <div class="subscription-empty">
                 <span class="subscription-icon"><?= Icons::icon('search') ?></span>
-                <strong><?= !$searchValid ? 'نتیجه در دسترس نیست' : ($online ? 'اشتراک آنلاینی پیدا نشد' : 'اشتراکی پیدا نشد') ?></strong>
+                <strong><?= !$searchValid ? 'نتیجه در دسترس نیست' : ($followupOnly ? 'اشتراک نیازمند پیگیری پیدا نشد' : ($online ? 'اشتراک آنلاینی پیدا نشد' : 'اشتراکی پیدا نشد')) ?></strong>
                 <p><?= $filtered ? 'عبارت جست‌وجو یا فیلترها را تغییر دهید.' : ($online ? 'می‌توانید وضعیت آنلاین را دوباره بررسی کنید.' : 'هنوز اشتراکی در این فهرست ثبت نشده است.') ?></p>
                 <?php if ($filtered): ?><a href="<?= $subscriptionEscape($clearFilters) ?>" class="btn btn-outline">پاک‌کردن فیلترها</a><?php endif; ?>
             </div>

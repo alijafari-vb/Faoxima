@@ -2934,6 +2934,11 @@ try {
     error_log('[panels] ' . $e->getMessage());
 }
 try {
+    \Faoxima\Admin\Web\Pages\SubscriptionFollowups::ensureSchema($pdo);
+} catch (Exception $e) {
+    error_log('[table.php] admin subscription notes: ' . $e->getMessage());
+}
+try {
     $result = $connect->query("SHOW TABLES LIKE 'service_other'");
     $table_exists = ($result->num_rows > 0);
 

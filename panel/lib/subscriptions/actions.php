@@ -17,7 +17,7 @@ $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string 
 <section class="subscription-surface subscription-actions" id="subscription-operations" aria-labelledby="subscription-actions-heading">
     <div class="subscription-section-head">
         <h2 id="subscription-actions-heading"><?= Icons::icon('sliders') ?> عملیات اشتراک</h2>
-        <?php if ($history['reservations'] !== []): ?><a class="text-link" href="#subscription-reservations">سوابق رزرو</a><?php endif; ?>
+        <?php if ($reservations !== []): ?><a class="text-link" href="#subscription-reservations">تمدیدهای رزروی</a><?php endif; ?>
     </div>
     <?php if ($preview !== null): ?>
         <div class="subscription-form subscription-preview">
@@ -123,5 +123,14 @@ $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string 
     <?php else: ?>
         <div class="subscription-form"><div class="alert alert-error" role="alert"><?= $subscriptionEscape($previewError) ?></div></div>
     <?php endif; ?>
+</section>
+<?php else: ?>
+<section class="subscription-surface subscription-actions" id="subscription-operations">
+    <div class="subscription-section-head"><h2><?= Icons::icon('sliders') ?> عملیات اشتراک</h2></div>
+    <div class="subscription-notice" data-tone="warn">
+        <?= Icons::icon('circle-exclamation') ?>
+        <p><?= $snapshot['state'] === 'live' ? 'با وضعیت فعلی اشتراک، عملیاتی از پنل وب در دسترس نیست.' : 'برای انجام عملیات، دریافت وضعیت و تأیید هویت اشتراک از پنل ضروری است.' ?></p>
+        <a class="text-link" href="<?= $subscriptionEscape($detailLink('overview')) ?>">وضعیت اشتراک</a>
+    </div>
 </section>
 <?php endif; ?>

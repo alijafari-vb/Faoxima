@@ -16,6 +16,7 @@ final class Icons
                 'chevron-down'=> '<polyline points="6 9 12 15 18 9"/>',
                 'chevron-up'  => '<polyline points="18 15 12 9 6 15"/>',
                 'chevron-left'=> '<polyline points="15 18 9 12 15 6"/>',
+                'flag'        => '<path d="M4 22V3m0 1c6-5 10 5 16 0v11c-6 5-10-5-16 0"/>',
                 'chevron-right'=> '<polyline points="9 18 15 12 9 6"/>',
                 'arrow-left'  => '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
                 'arrow-right' => '<line x1="5"  y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',

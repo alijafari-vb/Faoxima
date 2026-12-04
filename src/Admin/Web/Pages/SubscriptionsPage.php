@@ -29,16 +29,18 @@ final class SubscriptionsPage
 
     private const STATUS_ALIASES = ['expired' => 'end_of_time', 'limited' => 'end_of_volume', 'on_hold' => 'send_on_hold'];
 
-    public static function find(PDO $pdo, string $id): ?array
+    public static function find(PDO $pdo, string $id, bool $lock = false): ?array
     {
-        $select = $pdo->prepare('SELECT * FROM invoice WHERE id_invoice = ? AND BINARY id_invoice = ? AND ' . ServiceSearch::ADMIN_STATUS . ' LIMIT 2');
+        $select = $pdo->prepare('SELECT * FROM invoice WHERE id_invoice = ? AND BINARY id_invoice = ? AND '
+            . ServiceSearch::ADMIN_STATUS . ' LIMIT 2' . ($lock ? ' FOR UPDATE' : ''));
         $select->execute([$id, $id]);
         $rows = $select->fetchAll(PDO::FETCH_ASSOC);
         return count($rows) === 1 ? $rows[0] : null;
     }
 
     public static function listing(PDO $pdo, string $owner, string $search, string $status, string $location, int $page,
-        int $perPage = 20, string $sort = 'recent:d', bool $online = false, string $product = '', array $maximums = [], bool $missing = false): array
+        int $perPage = 20, string $sort = 'recent:d', bool $online = false, string $product = '', array $maximums = [],
+        bool $missing = false, bool $followupOnly = false, bool $showFollowup = false): array
     {
         $where = ServiceSearch::ADMIN_STATUS;
         $params = [];
@@ -61,6 +63,9 @@ final class SubscriptionsPage
             $params[':location'] = $location;
         }
         if ($missing) $where .= ' AND ' . self::observedMissingScope();
+        if ($followupOnly) {
+            $where .= ' AND ' . SubscriptionFollowups::STATE_SQL . ' = 1';
+        }
         if ($product !== '') {
             $where .= ' AND name_product = :product AND BINARY name_product = :product_exact';
             $params[':product'] = $params[':product_exact'] = $product;
@@ -106,7 +111,8 @@ final class SubscriptionsPage
         [$metric, $direction] = explode(':', isset(self::SORTS[$sort]) ? $sort : 'recent:d');
         $rows = ServiceSearch::invoicePage($pdo, $where, $params, $perPage, ($page - 1) * $perPage, $metric, $direction === 'a',
             'id_invoice, id_user, username, Service_location, Status, user_info,
-             (SELECT u.username FROM user u WHERE u.id = CONVERT(invoice.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci LIMIT 1) AS owner_username',
+             (SELECT u.username FROM user u WHERE u.id = CONVERT(invoice.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci LIMIT 1) AS owner_username'
+                . ($showFollowup ? ', ' . SubscriptionFollowups::STATE_SQL . ' AS needs_followup' : ''),
             liveUsage: false, enrichPage: $search !== '');
         return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'total' => $total, 'unavailable' => $unavailable, 'unsupported' => $unsupported];
     }
@@ -176,18 +182,22 @@ final class SubscriptionsPage
             'link' => ServiceDelivery::rxValidSubscriptionUrl($link) ? ServiceDelivery::rxNormalizeSubscriptionUrl($link) : ''] + $snapshot;
     }
 
-    public static function detailsHistory(PDO $pdo, string $id): array
+    public static function reservations(PDO $pdo, string $id): array
     {
-        $reservations = self::optionalRows($pdo, 'SELECT id, status, new_limit_gb, time_day, trigger_type, conditions, trigger_at, policy,
+        return self::optionalRows($pdo, 'SELECT id, status, new_limit_gb, time_day, trigger_type, conditions, trigger_at, policy,
             fulfillment, before_state, result_state, updated_at, last_error, attempt_count, stage FROM queued_renewal
             WHERE id_invoice = ? AND BINARY id_invoice = ? AND (status IN (' . ReservationStore::unresolvedSql() . ")
             OR payment_ref LIKE 'web-admin:%') ORDER BY id DESC LIMIT 10", [$id, $id]);
+    }
+
+    public static function detailsHistory(PDO $pdo, string $id): array
+    {
         $history = self::optionalRows($pdo, "SELECT op_id, state, before_state, target_state, result_state, finalize_context, finalize_state, updated_at
             FROM renewal_operation WHERE service_key = ? AND BINARY id_invoice = ? AND source = 'admin' ORDER BY id DESC LIMIT 20",
             [ReservationStore::serviceKey($id, '', ''), $id]);
         $status = self::optionalRows($pdo, "SELECT time, status, output FROM service_other
             WHERE type = 'admin_subscription_status' AND BINARY value = ? ORDER BY id DESC LIMIT 20", [$id]);
-        return ['reservations' => $reservations, 'renewals' => $history, 'status' => $status];
+        return ['reservations' => self::reservations($pdo, $id), 'renewals' => $history, 'status' => $status];
     }
 
     private static function optionalRows(PDO $pdo, string $sql, array $params): array

@@ -17,7 +17,7 @@ $subjectLabel = $subscription !== null ? 'اشتراک هنگام اقدام' : 
                 <?php if ($subscription !== null): ?>
                     <div><dt>شماره سفارش</dt><dd>
                         <?php if ($activityInvoice === ''): ?>
-                            <a href="subscriptions.php?id=<?= rawurlencode($entry['invoice_id']) ?>#activity-history"><bdi><?= $escapeActivity($entry['invoice_id']) ?></bdi></a>
+                            <a href="subscriptions.php?id=<?= rawurlencode($entry['invoice_id']) ?>&amp;detail_view=history#activity-history"><bdi><?= $escapeActivity($entry['invoice_id']) ?></bdi></a>
                         <?php else: ?><bdi><?= $escapeActivity($entry['invoice_id']) ?></bdi><?php endif; ?>
                     </dd></div>
                     <?php foreach (['username' => 'نام اشتراک', 'panel_user_id' => 'شناسهٔ اشتراک', 'panel' => 'پنل'] as $key => $label):

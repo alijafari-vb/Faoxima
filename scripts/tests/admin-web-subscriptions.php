@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Faoxima\Admin\Web\Pages\SubscriptionActions;
+use Faoxima\Admin\Web\Pages\SubscriptionFollowups;
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\BulkDelete;
 use Faoxima\Cron\Services\ServiceMonitor;
@@ -113,6 +114,43 @@ check(ids('https://t.me/real_owner', location: 'elsewhere') === [], 'Telegram li
 check(ids('order:Exact-Order') === ['Exact-Order'] && ids('order:exact-order') === [], 'Order lookup is exact and case-sensitive');
 check(ids('11111111-2222-4333-8444-555555555555') === ['Exact-Order'] && ids('https://subscriptions.test/sub/test-only-secret') === ['Exact-Order'], 'UUID and subscription link lookup work for depleted subscriptions');
 check(ids('46', '46') === ['other-46'] && ids('order:unpaid-order') === [] && ids('order:newer-depleted') === [], 'Owner scope and unpaid/archive exclusion');
+
+check(!SubscriptionFollowups::available($pdo), 'A pre-upgrade database has no follow-up table');
+SubscriptionFollowups::ensureSchema($pdo);
+SubscriptionFollowups::ensureSchema($pdo);
+check(SubscriptionFollowups::available($pdo), 'Follow-up migration can be retried');
+$followupInvoice = SubscriptionsPage::find($pdo, 'Exact-Order');
+$request = static fn (): string => bin2hex(random_bytes(16));
+$noteToken = $request();
+$body = "پیگیری\nچک بعد از تمدید";
+check(isset(SubscriptionFollowups::record($pdo, $followupInvoice, 'admin', $noteToken, $body)['success'])
+    && isset(SubscriptionFollowups::record($pdo, $followupInvoice, 'admin', $noteToken, $body)['success'])
+    && isset(SubscriptionFollowups::record($pdo, $followupInvoice, 'admin2', $noteToken, $body)['error']), 'A note is idempotent and bound to its author');
+check(SubscriptionFollowups::notes($pdo, array_replace($followupInvoice, ['id_invoice' => 'exact-order']), '')['rows'] === []
+    && SubscriptionFollowups::notes($pdo, array_replace($followupInvoice, ['id_user' => '46']), '')['rows'] === []
+    && array_column(SubscriptionFollowups::notes($pdo, $followupInvoice, '')['rows'], 'body') === [$body]
+    && SubscriptionFollowups::latestState($pdo, $followupInvoice) === null, 'Notes use exact order and owner identity and do not open follow-up');
+check(isset(SubscriptionFollowups::record($pdo, $followupInvoice, 'admin', $request(), str_repeat('آ', 801))['error'])
+    && isset(SubscriptionFollowups::record($pdo, array_replace($followupInvoice, ['id_user' => '46']), 'admin', $request(), $body)['error']),
+    'Updating requires a valid note and the current owner');
+check(isset(SubscriptionFollowups::record($pdo, $followupInvoice, 'admin', $request(), '', 1, '0')['success']), 'Open follow-up');
+$defaultList = SubscriptionsPage::listing($pdo, '100', '', '', '', 1, showFollowup: true);
+$flaggedList = SubscriptionsPage::listing($pdo, '100', '', 'end_of_volume', 'main', 1, perPage: 1, followupOnly: true);
+check(array_column(array_filter($defaultList['rows'], static fn (array $row): bool => (int) $row['needs_followup'] === 1), 'id_invoice') === ['Exact-Order']
+    && $flaggedList['total'] === 1 && array_column($flaggedList['rows'], 'id_invoice') === ['Exact-Order']
+    && SubscriptionsPage::listing($pdo, '46', '', '', '', 1, followupOnly: true)['total'] === 0, 'Follow-up markers and filtering honor subscription and owner scope');
+$opened = (string) SubscriptionFollowups::latestState($pdo, $followupInvoice)['id'];
+check(isset(SubscriptionFollowups::record($pdo, $followupInvoice, 'admin2', $request(), '', 0, '0')['error'])
+    && isset(SubscriptionFollowups::record($pdo, $followupInvoice, 'admin2', $request(), '', 0, $opened)['success'])
+    && SubscriptionsPage::listing($pdo, '', '', '', '', 1, followupOnly: true)['total'] === 0, 'Only the current revision can be closed and it leaves the queue');
+for ($i = 1; $i <= 15; $i++) {
+    SubscriptionFollowups::record($pdo, $followupInvoice, 'admin', $request(), "Note $i");
+}
+$latestNotes = SubscriptionFollowups::notes($pdo, $followupInvoice, '');
+$olderNotes = SubscriptionFollowups::notes($pdo, $followupInvoice, $latestNotes['older']);
+check(count($latestNotes['rows']) === 15 && $latestNotes['rows'][0]['body'] === 'Note 15'
+    && count($olderNotes['rows']) === 3 && $olderNotes['rows'][0]['actor_id'] === 'admin2'
+    && $olderNotes['older'] === '', 'Notes and state changes paginate without overlap');
 
 $provider = new ManagePanel();
 $invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
