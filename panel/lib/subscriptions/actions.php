@@ -87,6 +87,7 @@ $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string 
                 <?php if ($canRenew || isset($actions['vol']) || isset($actions['days'])): ?>
                     <label data-subscription-amount><span>مقدار (گیگابایت یا روز)</span>
                         <input type="text" dir="ltr" inputmode="decimal" name="amount" maxlength="8" class="form-control" value="<?= $subscriptionEscape($amount) ?>" placeholder="۰">
+                        <span class="subscription-presets" data-subscription-presets aria-label="مقادیر سریع"><?php foreach ([1, 5, 10, 30] as $preset): ?><button type="button" class="btn btn-outline" data-amount-preset="<?= $preset ?>"><?= $subscriptionNum($preset) ?></button><?php endforeach; ?></span>
                     </label>
                 <?php endif; ?>
                 <?php if ($canRenew): ?>
@@ -118,6 +119,7 @@ $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string 
                     <input type="text" name="reason" required maxlength="200" class="form-control" value="<?= $subscriptionEscape($reason) ?>">
                 </label>
             </div>
+            <p class="subscription-data-note">تغییرات تنها پس از بررسی پیش‌نمایش و تأیید نهایی اعمال می‌شوند.</p>
             <button type="submit" class="btn btn-primary">پیش‌نمایش <?= Icons::icon('chevron-left') ?></button>
         </form>
     <?php else: ?>
