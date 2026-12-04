@@ -50,7 +50,7 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="csrf-token" content="<?= htmlspecialchars(\Faoxima\Admin\Web\Support\Csrf::fx_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
-    <title>چیدمان حساب — پنل فاکسیما</title>
+    <title>چیدمان حساب</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>
     <script src="js/account_layout_editor.js?v=colors3" defer></script>

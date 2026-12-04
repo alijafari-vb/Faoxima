@@ -306,7 +306,7 @@ $formatKind = ManualSales::kindLabel(...);
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>فروش دستی مدیریت | فاکسیما</title>
+    <title>فروش دستی مدیریت</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
     <link rel="stylesheet" href="css/manual-sales.css?v=3">

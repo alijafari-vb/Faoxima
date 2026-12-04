@@ -74,7 +74,7 @@ $revision = $posted && is_string($_POST['revision'] ?? null) ? $_POST['revision'
 <html lang="fa" dir="rtl" data-theme="dark">
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>راهنماهای اتصال | فاکسیما</title>
+    <title>راهنماهای اتصال</title>
     <link rel="stylesheet" href="css/theme.css?v=contrast1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>
