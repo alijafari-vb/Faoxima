@@ -22,7 +22,7 @@ use Throwable;
 final class SubscriptionActions
 {
     public const LABELS = [
-        'vol' => 'هدیهٔ حجم', 'days' => 'هدیهٔ روز',
+        'vol' => 'هدیهٔ حجم', 'days' => 'هدیهٔ روز', 'expiry' => 'تغییر تاریخ انقضا',
         'renew' => 'تمدید فوری', 'reserve' => 'رزرو تمدید',
         'active' => 'فعال‌سازی', 'disabled' => 'غیرفعال‌سازی',
     ];
@@ -45,6 +45,9 @@ final class SubscriptionActions
             }
             if ($snapshot['expire'] > 0 || ($snapshot['pending_duration'] ?? 0) > 0) {
                 $actions[] = 'days';
+            }
+            if ($panel['type'] === 'rebecca' && !$snapshot['pending'] && in_array($status, ['active','expired'], true)) {
+                $actions[] = 'expiry';
             }
             if ($panel['type'] !== 'WGDashboard') {
                 $actions[] = 'renew';
@@ -87,7 +90,7 @@ final class SubscriptionActions
         if (in_array($action, ['active', 'disabled'], true)) {
             return $preview;
         }
-        $amount = self::positiveAmount($amount, 10000);
+        $amount = $action === 'expiry' ? 0.0 : self::positiveAmount($amount, 10000);
         if ($amount === null) {
             return ['error' => 'مقدار باید بیشتر از صفر و حداکثر ۱۰٬۰۰۰ باشد، با حداکثر دو رقم اعشار.'];
         }
@@ -96,7 +99,13 @@ final class SubscriptionActions
             'web' => true, 't' => $token, 'mode' => 'custom', 'm' => 'carry_all',
             'nf' => 0, 'reason' => $reason, 'vt' => 'unchanged', 'dt' => 'unchanged',
         ]);
-        if (in_array($action, ['vol', 'days'], true)) {
+        if ($action === 'expiry') {
+            $target = ReservationCriteria::reservationParseDate(ServiceSearch::asciiDigits($options['expiry_date'] ?? ''), time());
+            if ($target === null || $target <= time() + 300) {
+                return ['error'=>'تاریخ انقضا باید حداقل پنج دقیقه و حداکثر یک سال در آینده باشد.'];
+            }
+            $draft = array_replace($draft, ['quick'=>'expiry', 'm'=>'carry_traffic_reset_time', 'dt'=>'finite', 'dg'=>1, 'absolute_expire'=>$target]);
+        } elseif (in_array($action, ['vol', 'days'], true)) {
             $draft['quick'] = $action;
             $draft[$action === 'vol' ? 'vt' : 'dt'] = 'finite';
             $draft[$action === 'vol' ? 'vg' : 'dg'] = $amount;
@@ -203,7 +212,7 @@ final class SubscriptionActions
             $usesExecutionTime = $planned['time_mode'] === 'reset'
                 || ($planned['time_mode'] === 'append' && $planned['before_expire'] <= $preview['expires_at'] - 300);
             if ($planned['data_limit'] !== $built['plan']['data_limit']
-                || ($planned['expire'] !== $built['plan']['expire'] && !$usesExecutionTime)
+                || ($planned['expire'] !== $built['plan']['expire'] && (!$usesExecutionTime || $action === 'expiry'))
                 || $planned['target_pending_duration'] !== $built['plan']['target_pending_duration']) {
                 return $stale;
             }

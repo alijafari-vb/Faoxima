@@ -8,7 +8,7 @@ use Faoxima\Services\Renewal\ReservationCriteria;
 use Faoxima\Services\Renewal\Reservations;
 use Faoxima\Services\Renewal\RenewalText;
 
-$operationIcons = ['vol' => 'gift', 'days' => 'clock', 'renew' => 'refresh', 'reserve' => 'hourglass', 'active' => 'circle-check', 'disabled' => 'xmark'];
+$operationIcons = ['vol' => 'gift', 'days' => 'clock', 'expiry' => 'clock', 'renew' => 'refresh', 'reserve' => 'hourglass', 'active' => 'circle-check', 'disabled' => 'xmark'];
 $canRenew = isset($actions['renew']) || isset($actions['reserve']);
 $triggerAvailability = isset($actions['reserve']) ? ReservationCriteria::reservationTriggerAvailability($snapshot) : [];
 $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string $key): bool => !empty($triggerAvailability[$key]['available']), ARRAY_FILTER_USE_KEY);
@@ -84,14 +84,24 @@ $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string 
                 </div>
             </fieldset>
             <div class="subscription-operation-fields">
+                <?php if (isset($actions['expiry'])): ?>
+                    <label data-expiry-field>تاریخ انقضا (شمسی، ساعت تهران)
+                        <input type="text" dir="ltr" name="expiry_date" maxlength="24" class="form-control" value="<?= $subscriptionEscape($renewalFields['expiry_date']) ?>" placeholder="<?= $subscriptionEscape($date(time() + 30 * 86400)) ?>">
+                    </label>
+                <?php endif; ?>
                 <?php if ($canRenew || isset($actions['vol']) || isset($actions['days'])): ?>
                     <label data-subscription-amount><span>مقدار (گیگابایت یا روز)</span>
                         <input type="text" dir="ltr" inputmode="decimal" name="amount" maxlength="8" class="form-control" value="<?= $subscriptionEscape($amount) ?>" placeholder="۰">
+                        <span class="subscription-presets" data-subscription-presets aria-label="مقادیر سریع"><?php foreach ([1, 5, 10, 30] as $preset): ?><button type="button" class="btn btn-outline" data-amount-preset="<?= $preset ?>"><?= $subscriptionNum($preset) ?></button><?php endforeach; ?></span>
                     </label>
                 <?php endif; ?>
                 <?php if ($canRenew): ?>
+                    <?php if (is_numeric($invoice['Volume'] ?? null) && is_numeric($invoice['Service_time'] ?? null) && (float)$invoice['Volume'] > 0 && (float)$invoice['Service_time'] > 0 && (float)$invoice['Volume'] <= 10000 && (float)$invoice['Service_time'] <= 3650): ?>
+                        <div data-renewal-preset><button class="btn btn-outline" type="button" data-plan-volume="<?= $subscriptionEscape((string)round((float)$invoice['Volume'], 2)) ?>" data-plan-days="<?= $subscriptionEscape((string)round((float)$invoice['Service_time'], 2)) ?>">استفاده از حجم و مدت خرید قبلی</button></div>
+                    <?php endif; ?>
                     <label data-renewal-field>مدت تمدید (روز)
                         <input type="text" dir="ltr" inputmode="decimal" name="days" maxlength="8" class="form-control" value="<?= $subscriptionEscape($renewalFields['days']) ?>">
+                        <span class="subscription-presets" aria-label="مدت سریع"><?php foreach ([7, 15, 30, 60, 90] as $preset): ?><button type="button" class="btn btn-outline" data-days-preset="<?= $preset ?>"><?= $subscriptionNum($preset) ?></button><?php endforeach; ?></span>
                     </label>
                     <label data-renewal-field>روش برخورد با ماندهٔ قبلی
                         <select name="policy" class="form-control">
@@ -115,9 +125,10 @@ $triggerOptions = array_filter(SubscriptionActions::TRIGGERS, static fn (string 
                     <?php endif; ?>
                 <?php endif; ?>
                 <label class="subscription-operation-reason">دلیل عملیات
-                    <input type="text" name="reason" required maxlength="200" class="form-control" value="<?= $subscriptionEscape($reason) ?>">
+                    <input type="text" name="reason" required maxlength="200" placeholder="مثلاً جبران قطعی سرویس" class="form-control" value="<?= $subscriptionEscape($reason) ?>">
                 </label>
             </div>
+            <p class="subscription-data-note">تغییرات تنها پس از بررسی پیش‌نمایش و تأیید نهایی اعمال می‌شوند.</p>
             <button type="submit" class="btn btn-primary">پیش‌نمایش <?= Icons::icon('chevron-left') ?></button>
         </form>
     <?php else: ?>

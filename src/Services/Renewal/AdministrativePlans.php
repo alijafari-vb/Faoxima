@@ -84,6 +84,14 @@ final class AdministrativePlans
         if (empty($q['ok'])) {
             return ['ok' => false, 'reason' => (string) $q['reason'], 'text' => \Faoxima\Services\Renewal\AdminRenewalFlow::rxArReasonText((string) $q['reason'])];
         }
+        if (($d['quick'] ?? '') === 'expiry' && !empty($d['web'])) {
+            $target = (int)($d['absolute_expire'] ?? 0);
+            if (($panel['type'] ?? '') !== 'rebecca' || $target <= $now || $target > $now + 31622400
+                || !empty($snapshot['pending']) || !$q['keep_traffic'] || $q['keep_time']) {
+                return ['ok'=>false, 'reason'=>'expiry_invalid', 'text'=>'تاریخ یا وضعیت سرویس برای تغییر انقضا معتبر نیست.'];
+            }
+            $q['days'] = ($target - $now) / 86400;
+        }
         $policy = \Faoxima\Services\Renewal\Plans::renewalAdminPolicy((string) ($d['m'] ?? ''), $q['keep_traffic'], $q['keep_time']);
         $label = \Faoxima\Services\Renewal\RenewalText::rxRenewalAdminMethodLabel((string) ($d['m'] ?? ''));
         if ($policy === null || $label === null) {
