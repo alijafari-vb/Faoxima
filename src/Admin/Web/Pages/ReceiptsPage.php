@@ -51,7 +51,13 @@ final class ReceiptsPage
         [$rxWhereSql, $rxWhereParams] = \Faoxima\Admin\Web\Pages\ReceiptsRequestHelpers::fx_receipts_filter($rxQ, $rxDf, $rxStatus, $rxStatusOptions, $rxAf, $rxType);
 
         $rxStatusActive = $rxStatus !== '' && isset($rxStatusOptions[$rxStatus]);
-        $rxFilterActive = $rxQ !== '' || $rxDf['active'] || $rxStatusActive || $rxAf['active'] || $rxType !== '';
+        $order = is_string($query['order'] ?? null) ? trim($query['order']) : '';
+        if ($order !== '') {
+            $rxWhereSql .= ' AND BINARY id_order = :receipt_order';
+            $rxWhereParams[':receipt_order'] = $order;
+            $rxExtraKeep['order'] = $order;
+        }
+        $rxFilterActive = $order !== '' || $rxQ !== '' || $rxDf['active'] || $rxStatusActive || $rxAf['active'] || $rxType !== '';
         $rxFilterParams = array_merge(['q' => $rxQ !== '' ? $rxQ : null, 'status' => $rxStatusActive ? $rxStatus : null], $rxDateKeep, $rxExtraKeep);
         $rxExtraCriteria = array_filter([
             'مبلغ' => $rxAf['label'],

@@ -83,6 +83,7 @@ final class ShopsettingsRequest
                     }
                 }
             } catch (\Throwable $e) {
+                $tableMissing = true;
                 error_log('[panel/shopsettings] load failed: ' . $e->getMessage());
             }
         }
@@ -92,8 +93,18 @@ final class ShopsettingsRequest
 
         $savedCount = 0;
         if (!$tableMissing && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['_save'])) {
-            $savedCount = \Faoxima\Admin\Web\Pages\ShopsettingsRequestHelpers::fx_shop_save_settings($pdo, $SHOP_GROUPS, $_POST, $shopRows);
-            header('Location: shopsettings.php?saved=' . $savedCount);
+            try {
+                $savedCount = ShopsettingsRequestHelpers::fx_shop_save_settings($pdo, $SHOP_GROUPS, $_POST);
+                $redirect = 'shopsettings.php?saved=' . $savedCount;
+            } catch (\DomainException $error) {
+                $_SESSION['shop_save_error'] = $error->getMessage();
+                $redirect = 'shopsettings.php';
+            } catch (\Throwable $error) {
+                error_log('[panel/shopsettings] save failed: ' . $error->getCode());
+                $_SESSION['shop_save_error'] = 'ذخیرهٔ تنظیمات انجام نشد. دوباره تلاش کنید.';
+                $redirect = 'shopsettings.php';
+            }
+            header('Location: ' . $redirect, true, 303);
             exit;
         }
 

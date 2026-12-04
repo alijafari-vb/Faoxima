@@ -69,10 +69,14 @@ unset($adminWebPage);
             <?php if ($tableMissing): ?>
                 <div class="alert alert-warning">
                     <?php echo \Faoxima\Admin\Web\Support\Icons::icon('circle-exclamation', 'svg-icon'); ?>
-                    <span>جدول <code>shopSetting</code> در دیتابیس هنوز ساخته نشده. لطفاً یک‌بار از این صفحه خارج شده و دوباره وارد شوید — جدول به‌صورت خودکار ساخته می‌شود.</span>
+                    <span>خواندن تنظیمات فروشگاه از پایگاه داده امکان‌پذیر نشد.</span>
                 </div>
             <?php endif; ?>
 
+            <?php if (isset($_SESSION['shop_save_error'])): ?>
+                <p class="alert alert-warning" role="alert"><?= htmlspecialchars($_SESSION['shop_save_error'], ENT_QUOTES, 'UTF-8') ?></p>
+                <?php unset($_SESSION['shop_save_error']); ?>
+            <?php endif; ?>
             <?php if ($showSaved): ?>
                 <div class="alert <?php echo $savedNum > 0 ? 'alert-success' : 'alert-warning'; ?>">
                     <?php echo \Faoxima\Admin\Web\Support\Icons::icon($savedNum > 0 ? 'circle-check' : 'circle-exclamation', 'svg-icon'); ?>
@@ -85,6 +89,7 @@ unset($adminWebPage);
             <?php if (!$tableMissing): ?>
                 <form method="POST" action="shopsettings.php" autocomplete="off">
                 <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars($_csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="revision" value="<?= \Faoxima\Admin\Web\Pages\ShopsettingsRequestHelpers::revision($SHOP_GROUPS, $shopRows) ?>">
                     <input type="hidden" name="_save" value="1">
                     <div class="setting-grid">
                         <?php foreach ($SHOP_GROUPS as $gKey => $group): ?>

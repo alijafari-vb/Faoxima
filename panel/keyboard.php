@@ -59,7 +59,7 @@ unset($adminWebPage);
     <script src="js/theme.js?v=dark62" defer>
 
 </script>
-    <script src="js/keyboard_editor.js?v=colors3" defer>
+    <script src="js/keyboard_editor.js?v=reset2" defer>
 
 </script>
     <style>
@@ -103,6 +103,7 @@ unset($adminWebPage);
             display: block;
         }
         .kb-topbar__grow { flex: 1 1 auto; }
+        .kb-actions :is(a, button) { min-width: 44px; min-height: 44px; }
         @media (max-width: 600px) {
             .kb-topbar { padding: 10px 13px; gap: 10px; flex-wrap: nowrap; }
             .kb-topbar__brand { min-width: 0; }
@@ -141,15 +142,18 @@ unset($adminWebPage);
         <span>چیدمان کیبورد</span>
     </div>
     <div class="kb-actions">
-    <a class="btn btn-outline btn-sm" href="index.php">
+    <a class="btn btn-outline btn-sm" href="workspace.php?area=settings" aria-label="بازگشت به تنظیمات">
         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right', 'svg-icon svg-sm'); ?>
         <span>بازگشت</span>
     </a>
-    <a class="btn btn-soft-warning btn-sm" href="keyboard.php?action=reset"
-       onclick="return confirm('چیدمان فعلی به حالت پیش‌فرض بازمی‌گردد. ادامه می‌دهید؟');">
+    <form method="post" action="keyboard.php" id="keyboard-reset" onsubmit="return confirm('چیدمان کیبورد ربات برای کاربران به پیش‌فرض برگردد؟');">
+        <?= \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field() ?>
+        <input type="hidden" name="action" value="reset">
+        <button type="submit" class="btn btn-soft-warning btn-sm" aria-label="بازگرداندن چیدمان پیش‌فرض کیبورد ربات">
         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('rotate-left', 'svg-icon svg-sm'); ?>
         <span>بازگرداندن پیش‌فرض</span>
-    </a>
+        </button>
+    </form>
     </div>
 </div>
 

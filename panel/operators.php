@@ -58,14 +58,14 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
 <html lang="fa" dir="rtl" data-theme="dark">
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>حساب‌های مدیریتی | فاکسیما</title>
+    <title><?= $isOwner ? 'حساب‌های مدیریتی' : 'حساب من' ?> | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=2">
     <script src="js/theme.js?v=workspace1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <main id="main-content"><div class="wrapper aw">
-    <header class="aw-page-title"><h1>حساب‌های مدیریتی</h1></header>
+    <header class="aw-page-title"><h1><?= $isOwner ? 'حساب‌های مدیریتی' : 'حساب من' ?></h1></header>
     <?php if ($flash !== null): ?><p role="status" class="aw-notice aw-notice--success"><?= $escape($flash) ?></p><?php endif; ?>
     <?php if ($error !== ''): ?><p role="alert" class="aw-notice aw-notice--error"><?= $escape($error) ?></p><?php endif; ?>
     <?php if ($isOwner): $rows[] = ['id_admin' => '', 'username' => '', 'rule' => 'support', 'web_enabled' => 0, 'iplogin' => '']; endif; ?>

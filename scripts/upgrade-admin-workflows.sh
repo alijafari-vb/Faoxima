@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Install the admin workflow release over a supported Faoxima working copy.
+set -Eeuo pipefail
+umask 077
+target=${1:?Pass the full release commit}
+src=${SRC:-/source}
+app=${APP:-/var/lib/rebecca/external-apps/apps/dcf6a4bf6086}
+app_user=${APP_USER:-rbphp_dcf6a4bf6086}
+php=${PHP_BIN:-/usr/bin/php8.3}
+service=${FPM_SERVICE:-php8.3-fpm}
+oldest=ce8f7737b01357bd3c67efffeb9170a16c83aeea
+bases=(ac049aa6a5bccab6e6bbe199ec8da8cf62922859 11a9b6bfae91832656d1fa3704d132b52655b47d "$oldest")
+[[ $target =~ ^[0-9a-f]{40}$ ]]
+git -C "$src" merge-base --is-ancestor "${bases[0]}" "$target"
+exec 9>"${LOCK_DIR:-/run/lock}/faoxima-$(basename "$app")-upgrade.lock"
+flock -n 9 || { echo 'Another upgrade holds the application lock.' >&2; exit 1; }
+as_app() (umask 022; runuser -u "$app_user" -- "$@")
+systemctl is-active --quiet "$service"
+backup=$(mktemp -d "${BACKUP_PARENT:-/root}/faoxima-admin-workflows.XXXXXX")
+patch=$backup/update.patch
+: > "$patch"
+cd "$app"
+git -C "$src" diff --name-only -z --no-renames "$oldest" "$target" -- panel src > "$backup/paths"
+test -s "$backup/paths"
+: > "$backup/originals"
+: > "$backup/added"
+: > "$backup/expected"
+
+while IFS= read -r -d '' path; do
+    dest=$(git -C "$src" rev-parse --verify "$target:$path")
+    parent=$(realpath -m -- "$(dirname "$path")")
+    [[ "$parent" = "$PWD" || "$parent" = "$PWD/"* ]] && [[ ! -L "$path" ]] || { echo "Unsafe path: $path" >&2; exit 1; }
+    current=missing
+    if [[ -e "$path" ]]; then
+        [[ -f "$path" ]]
+        current=$(git hash-object --no-filters "$path")
+    fi
+    printf '%s\t%s\n' "$dest" "$path" >> "$backup/expected"
+    [[ $current != "$dest" ]] || continue
+    matched=''
+    for base in "${bases[@]}"; do
+        original=$(git -C "$src" rev-parse --verify "$base:$path" 2>/dev/null) || original=missing
+        if [[ $current = "$original" ]]; then matched=$base; break; fi
+    done
+    [[ -n $matched ]] || { echo "Local file needs review: $path" >&2; exit 1; }
+    git -C "$src" diff --binary --full-index --no-ext-diff --no-renames "$matched" "$target" -- "$path" >> "$patch"
+    if [[ $current = missing ]]; then
+        printf '%s\0' "$path" >> "$backup/added"
+    else
+        printf '%s\0' "$path" >> "$backup/originals"
+    fi
+    if [[ $path = *.php ]]; then git -C "$src" show "$target:$path" | as_app "$php" -l >/dev/null; fi
+done < "$backup/paths"
+
+if [[ -s $patch ]]; then
+    as_app git apply --check < "$patch"
+    tar --acls --xattrs -cpf "$backup/originals.tar" --null -T "$backup/originals"
+    tar -tf "$backup/originals.tar" >/dev/null
+    printf 'Backup: %s\n' "$backup"
+    rollback() {
+        local rc=$?
+        trap - EXIT INT TERM
+        if ((rc != 0)); then
+            xargs -0r rm -f -- < "$backup/added"
+            tar --acls --xattrs -xpf "$backup/originals.tar"
+            systemctl reload "$service"
+            printf 'Restored application files from %s\n' "$backup" >&2
+        fi
+        exit "$rc"
+    }
+    trap rollback EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    as_app git apply < "$patch"
+fi
+
+while IFS=$'\t' read -r expected path; do
+    [[ $(git hash-object --no-filters "$path") = "$expected" ]] || { echo "Verification failed: $path" >&2; exit 1; }
+done < "$backup/expected"
+as_app "$php" -d display_errors=0 > "$backup/schema.log" <<'PHP'
+<?php
+define('RX_INSTALLER_RUNNING', true);
+define('FAOXIMA_LAZY_MYSQLI', true);
+require 'src/bootstrap.php';
+require 'config.php';
+if (!$pdo instanceof PDO) throw new RuntimeException('Database unavailable');
+Faoxima\Admin\Agents\AgentRequests::ensureSchema($pdo);
+echo "\nAGENT_SCHEMA_READY\n";
+PHP
+grep -qx AGENT_SCHEMA_READY "$backup/schema.log"
+systemctl reload "$service"
+systemctl is-active --quiet "$service"
+trap - EXIT INT TERM
+printf 'UPDATE OK %s\n' "$target"

@@ -158,11 +158,15 @@ final class TicketsRequestHelpers
     return $reactionsByMsg;
 }
 
+    /** One current message per conversation, including legacy threads with mixed statuses. */
+    public const LATEST = 'SELECT MAX(id) FROM support_message GROUP BY Tracking';
+    public const UNANSWERED = "IN ('Unseen','Customerresponse')";
+
     public static function tk_admin_ticket_page(PDO $pdo, string $tkWhereSql, array $tkParams): array
 {
     $ticketSubjects = [];
     $tkPg = \Faoxima\Admin\Web\Support\Pagination::fx_paginate($pdo, "SELECT COUNT(*) FROM (SELECT 1 FROM support_message WHERE $tkWhereSql GROUP BY Tracking, iduser, name_departman) t", $tkParams, 5);
-    $tkStmt = $pdo->prepare("SELECT Tracking, iduser, name_departman, MAX(id) last_id, MAX(time) last_time, MAX(status) status, COUNT(*) cnt FROM support_message WHERE $tkWhereSql GROUP BY Tracking, iduser, name_departman ORDER BY last_id DESC LIMIT :perPage OFFSET :offset");
+    $tkStmt = $pdo->prepare("SELECT g.*, m.status FROM (SELECT Tracking, iduser, name_departman, MAX(id) last_id, MAX(time) last_time, COUNT(*) cnt FROM support_message WHERE $tkWhereSql GROUP BY Tracking, iduser, name_departman ORDER BY last_id DESC LIMIT :perPage OFFSET :offset) g JOIN support_message m ON m.id = g.last_id ORDER BY g.last_id DESC");
     foreach ($tkParams as $k => $v) $tkStmt->bindValue($k, $v, PDO::PARAM_STR);
     $tkStmt->bindValue(':perPage', $tkPg['perPage'], PDO::PARAM_INT);
     $tkStmt->bindValue(':offset', $tkPg['offset'], PDO::PARAM_INT);

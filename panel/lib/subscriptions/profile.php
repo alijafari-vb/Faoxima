@@ -15,7 +15,7 @@ $profileSubscriptionsUrl = $ownerUrl . ($profileStatus === '' ? '' : '&status=' 
 $escapeProfile = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $subscriptionRows = $profileSubscriptionList['rows'];
 $showSubscriptionOwner = false;
-$subscriptionRowUrl = static fn (array $row): string => $ownerUrl . '&id=' . rawurlencode($row['id_invoice']);
+$subscriptionRowUrl = static fn (array $row): string => $profileSubscriptionsUrl . '&id=' . rawurlencode($row['id_invoice']);
 ?>
 <section class="user-subscriptions subscription-surface" id="user-subscriptions" aria-labelledby="user-subscriptions-title">
     <div class="subscription-section-head user-subscriptions__head">

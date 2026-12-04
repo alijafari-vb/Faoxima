@@ -10,7 +10,7 @@ final class PanelNavigation
         'customers' => ['کاربران و پشتیبانی', 'users', [
             'کاربران و نمایندگان' => [
                 ['users.php', 'کاربران', 'users', 'جست‌وجوی کاربر، نمایندگان، کیف پول و اشتراک‌های شخصی'],
-                ['agent_requests.php', 'درخواست‌های نمایندگی', 'user-shield', 'صف درخواست، مشخصات متقاضی و نتیجهٔ بررسی در بات'],
+                ['agent_requests.php', 'درخواست‌های نمایندگی', 'user-shield', 'صف نمایندگی، هزینهٔ ثبت‌شده، بررسی و اعلام نتیجه'],
             ],
             'پشتیبانی و ارتباطات' => [
                 ['tickets.php', 'تیکت‌ها', 'message', 'صف درخواست‌های پشتیبانی و پاسخ به کاربران'],
@@ -24,7 +24,6 @@ final class PanelNavigation
                 ['invoice.php', 'سفارش‌های خرید', 'receipt', 'پیگیری خرید، شمارهٔ سفارش و وضعیت تحویل'],
                 ['service.php', 'عملیات اشتراک', 'sliders', 'پیگیری تغییرات و عملیات تمدید یا خرید حجم'],
                 ['manual_sales.php', 'فروش دستی مدیریت', 'cart-check', 'ساخت یا اتصال اشتراک و ثبت تمدید و تسویهٔ دستی'],
-                ['cancelService.php', 'بازگشت وجه', 'rotate-left', 'بررسی درخواست‌های لغو و بازگشت وجه'],
             ],
             'کاتالوگ و موجودی' => [
                 ['product.php', 'پلن‌ها و قیمت‌گذاری', 'cart-shopping', 'محصولات، پلن‌ها و قیمت سطوح کاربری'],
@@ -37,6 +36,7 @@ final class PanelNavigation
         'finance' => ['مالی و پرداخت', 'wallet', [
             'رسید و تراکنش' => [
                 ['payment.php', 'تراکنش‌ها', 'credit-card', 'سوابق پرداخت و واریزهای کیف پول'],
+                ['cancelService.php', 'درخواست‌های مالی', 'rotate-left', 'پیگیری پرداخت‌ها، رسیدها و درخواست‌های بازگشت وجه'],
                 ['receipts.php', 'رسیدهای پرداخت', 'receipt', 'بررسی و تصمیم‌گیری دربارهٔ رسیدها'],
                 ['forapp.php', 'تطبیق فوراپ', 'credit-card', 'تطبیق پیامک و رسید بانکی'],
             ],
@@ -55,15 +55,13 @@ final class PanelNavigation
                 ['logviewer.php', 'گزارش خطاها', 'folder', 'مشاهدهٔ گزارش‌های اجرایی و خطاها'],
             ],
         ]],
-        'infrastructure' => ['زیرساخت و امنیت', 'shield-halved', [
+        'settings' => ['تنظیمات', 'gear', [
             'پنل‌ها و دسترسی' => [
                 ['providers.php', 'موقعیت‌ها و پنل‌ها', 'server', 'اتصال ربکا و سایر پنل‌ها، ظرفیت و محدودیت اشتراک'],
                 ['inbound.php', 'اینباندها', 'list', 'مدیریت مسیرهای اتصال'],
                 ['seeting_x_ui.php', 'پیکربندی X-UI', 'sliders', 'تنظیمات اختصاصی پنل X-UI'],
                 ['operators.php', 'حساب‌های مدیریتی', 'user-shield', 'مدیران، تغییر رمز و دسترسی‌های پنل وب'],
             ],
-        ]],
-        'settings' => ['ربات و مینی‌اپ', 'gear', [
             'رفتار و دسترسی' => [
                 ['settings.php', 'تنظیمات ربات و مینی‌اپ', 'gear', 'ثبت‌نام، احراز هویت، ضد هرزنامه، کرون و گروه گزارش'],
                 ['shopsettings.php', 'قابلیت‌های فروشگاه', 'cart-shopping', 'فروش، خرید حجم و زمان و تنظیمات اشتراک‌ها'],
@@ -74,16 +72,16 @@ final class PanelNavigation
                 ['textbot.php', 'متن‌های ربات', 'text', 'پیام‌ها و متن‌های قابل ویرایش بات'],
                 ['keyboard.php', 'کیبورد اصلی', 'keyboard', 'ترتیب و گزینه‌های منوی بات'],
                 ['account_layout.php', 'چیدمان حساب', 'wallet', 'نمای حساب و کیف پول'],
-                ['service_keyboard.php', 'دکمه‌های اشتراک', 'sliders', 'چیدمان و سبک دکمه‌های اشتراک'],
+                ['service_keyboard.php', 'دکمه‌های بخش‌های ربات', 'sliders', 'چیدمان و رنگ دکمه‌های اشتراک، پشتیبانی و پرداخت'],
                 ['trust_channel.php', 'کانال اعتماد', 'shield-halved', 'گزارش عمومی خرید و تمدید'],
-                ['appearance.php', 'ظاهر مینی‌اپ و ربات', 'sparkles', 'پوسته و هویت بصری'],
-                ['banner.php', 'بنر شروع', 'image', 'رسانهٔ خوش‌آمدگویی بات'],
+                ['appearance.php', 'ظاهر پنل من', 'sparkles', 'رنگ پنل وب در همین مرورگر'],
+                ['banner.php', 'بنرهای ربات', 'image', 'تصاویر شروع، کارت‌به‌کارت و خرید اشتراک'],
             ],
         ]],
     ];
 
     private const PARENTS = [
-        'user.php' => 'users.php', 'productedit.php' => 'product.php', 'miscsettings.php' => 'settings.php',
+        'refund_review.php' => 'cancelservice.php', 'user.php' => 'users.php', 'productedit.php' => 'product.php', 'miscsettings.php' => 'settings.php',
         'bulk_price.php' => 'product.php', 'order.php' => 'invoice.php', 'text.php' => 'textbot.php',
     ];
 
@@ -94,6 +92,12 @@ final class PanelNavigation
             $available = [];
             foreach ($sections as $section => $items) {
                 $items = array_filter($items, static fn (array $item): bool => PanelAccess::allows($admin, $item[0], 'GET', $owner));
+                foreach ($items as $index => $item) {
+                    if ($item[0] === 'operators.php' && !PanelAccess::allows($admin, 'settings.php', 'GET', $owner)) {
+                        $items[$index][1] = 'حساب من';
+                        $items[$index][3] = 'تغییر رمز حساب مدیریتی خودم';
+                    }
+                }
                 if ($items !== []) {
                     $available[$section] = array_values($items);
                 }

@@ -22,7 +22,17 @@ $__owner = $adminnumber ?? null;
 $__hdr_can_manage_subscriptions = \Faoxima\Admin\Web\Support\PanelAccess::allows($__header_admin, 'subscriptions.php', 'GET', $__owner);
 $__user = htmlspecialchars((string) ($_SESSION['user'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $__title = \Faoxima\Admin\Web\Support\PanelNavigation::title($__current);
+if ($__current === 'operators.php' && !\Faoxima\Admin\Web\Support\PanelAccess::allows($__header_admin, 'settings.php', 'GET', $__owner)) $__title = 'حساب من';
 $__areas = \Faoxima\Admin\Web\Support\PanelNavigation::areas($__header_admin, $__owner);
+$__secondaryTools = [];
+if (isset($__areas['settings']) && $__hdr_can_manage_subscriptions) {
+    try {
+        $types = $pdo->query('SELECT DISTINCT type FROM marzban_panel LIMIT 2')->fetchAll(PDO::FETCH_COLUMN);
+        if ($types === ['rebecca']) $__secondaryTools = ['inbound.php', 'seeting_x_ui.php', 'stock.php', 'manual_service.php'];
+    } catch (Throwable $error) {
+        // Keep the entire directory accessible when provider information is unavailable.
+    }
+}
 $__shortcuts = \Faoxima\Admin\Web\Support\PanelNavigation::shortcuts($__header_admin, $__owner);
 $__area = $__current === 'workspace.php' && is_string($_GET['area'] ?? null)
     ? $_GET['area'] : \Faoxima\Admin\Web\Support\PanelNavigation::area($__current);
@@ -53,8 +63,10 @@ $__hdr_ticket_latest = 0;
 $__hdr_ticket_seen = 0;
 if (isset($pdo) && $pdo instanceof PDO) {
     try {
-        $__hdr_open_tickets = (int)$pdo->query("SELECT COUNT(DISTINCT Tracking) FROM support_message WHERE status IN ('Unseen','Customerresponse')")->fetchColumn();
-        $__hdr_ticket_latest = (int)$pdo->query("SELECT COALESCE(MAX(id),0) FROM support_message WHERE status IN ('Unseen','Customerresponse')")->fetchColumn();
+        [$__hdr_open_tickets, $__hdr_ticket_latest] = array_map('intval', $pdo->query(
+            'SELECT COUNT(*), COALESCE(MAX(id),0) FROM support_message WHERE id IN (' . \Faoxima\Admin\Web\Pages\TicketsRequestHelpers::LATEST
+            . ') AND status ' . \Faoxima\Admin\Web\Pages\TicketsRequestHelpers::UNANSWERED
+        )->fetch(PDO::FETCH_NUM));
         $__seenStmt = $pdo->prepare("SELECT last_ticket_seen FROM admin WHERE username = :u LIMIT 1");
         $__seenStmt->execute([':u' => $_SESSION['user'] ?? '']);
         $__hdr_ticket_seen = (int)($__seenStmt->fetchColumn() ?: 0);
@@ -376,7 +388,7 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
             <div class="hdr-dd">
                 <div class="hdr-dd__head">اعلان‌ها</div>
                 <?php if ($__hdr_open_tickets > 0): ?>
-                    <a href="tickets.php" class="hdr-dd__item">
+                    <a href="tickets.php?status=unanswered" class="hdr-dd__item">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('message', 'svg-icon'); ?>
                         <span><?php echo htmlspecialchars((string)$__hdr_open_tickets, ENT_QUOTES, 'UTF-8'); ?> تیکت بی‌پاسخ</span>
                     </a>
@@ -412,6 +424,7 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
                 </div>
 
                 <?php if ($__hdr_can_manage_subscriptions): ?>
+                <a href="appearance.php" class="menu-item"><?= Icons::icon('palette') ?><span>ظاهر پنل من</span></a>
                 <a href="settings.php" class="menu-item">
                     <?= \Faoxima\Admin\Web\Support\Icons::icon('gear', 'svg-icon svg-sm') ?>
                     <span>تنظیمات ربات</span>
@@ -465,6 +478,7 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
                             <ul class="sidebar-menu" aria-label="<?= $__section ?>">
                                 <?php foreach ($__items as [$__link, $__itemLabel]):
                                     $__selected = PanelNavigation::selected($__current, $__link);
+                                    if (!$__selected && in_array($__link, $__secondaryTools, true)) continue;
                                 ?>
                                     <li><a href="<?= $__link ?>"<?= $__selected ? ' class="active" aria-current="' . ($__current === strtolower($__link) ? 'page' : 'location') . '"' : '' ?>><?= $__itemLabel ?></a></li>
                                 <?php endforeach; ?>
@@ -490,7 +504,7 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
 <div class="sidebar-overlay"></div>
 
 <?php if (isset($_SESSION['user']) && $_SESSION['user'] !== ''): ?>
-<link rel="stylesheet" href="css/panel-directory.css?v=2">
+<link rel="stylesheet" href="css/panel-directory.css?v=3">
 <script src="js/panel-navigation.js?v=1" defer></script>
 <link rel="stylesheet" href="css/ads.css?v=adtheme112">
 <div id="fxAdModalHost" data-endpoint="ad_api.php" hidden></div>

@@ -2,8 +2,7 @@
 
 namespace Faoxima\Telegram\Handlers;
 
-use PDOException;
-use RuntimeException;
+use Faoxima\Admin\Agents\AgentRequests;
 
 /**
  * Handler stage. Inherited by value: $admin_ids, $backuser, $caption, $datain, $datatextbot, $first_name, $from_id, $keyboard, $keyboardagent, $message_id, $pdo, $photo, $photoid, $setting, $telegramRoute, $textbotlang, $update, $user, $username.
@@ -113,11 +112,6 @@ final class AgentAndUserMessages
                     sendmessage($from_id, $textbotlang['users']['agenttext']['requestreport'], null, 'html');
                     return;
                 }
-                // اگر درخواست قبلی رد شده بود، رکورد قدیمی پاک می‌شود تا کاربر بتواند مجدداً درخواست دهد.
-                if ($existingAgentRequest['status'] == "reject") {
-                    $stmtDelOld = $pdo->prepare("DELETE FROM Requestagent WHERE id = :id AND status = 'reject'");
-                    $stmtDelOld->execute([':id' => $from_id]);
-                }
             }
             if ($user['agent'] != "f") {
                 sendmessage($from_id, $textbotlang['users']['agenttext']['isagent'], null, 'html');
@@ -132,85 +126,24 @@ final class AgentAndUserMessages
             break;
         case 'agent_request':
             if (!isset($update['message']) && empty($text)) { return; }
-            // اطمینان از نبود درخواست قدیمیِ رد/تاییدشده تا INSERT جدید با خطای کلید تکراری مواجه نشود.
-            $oldReq = \Faoxima\Core\Database\Db::select("Requestagent", "*", "id", $from_id, "select", ['cache' => false]);
-            if ($oldReq && $oldReq['status'] == "waiting") {
-                // اگر همزمان درخواست در حال بررسی ثبت شده، از ثبت دوباره جلوگیری می‌کنیم.
-                sendmessage($from_id, $textbotlang['users']['agenttext']['requestreport'], $keyboard, 'html');
-                \Faoxima\Telegram\Navigation\Steps::step("home", $from_id);
+            try {
+                $agentToken = AgentRequests::submit($pdo, (string)$from_id, (string)$username, trim((string)$text),
+                    (string)($update['update_id'] ?? $update['message']['message_id'] ?? ''));
+            } catch (\DomainException $error) {
+                sendmessage($from_id, $error->getMessage(), $backuser, 'HTML');
                 return;
             }
-            if ($oldReq) {
-                $stmtDelOld = $pdo->prepare("DELETE FROM Requestagent WHERE id = :id");
-                $stmtDelOld->execute([':id' => $from_id]);
+            \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+            if ($agentToken === null) {
+                sendmessage($from_id, $textbotlang['users']['agenttext']['requestreport'], $keyboard, 'HTML');
+                return;
             }
-            $balancelow = $user['Balance'] - $setting['agentreqprice'];
-            \Faoxima\Core\Database\Db::update("user", "Balance", $balancelow, "id", $from_id);
-            sendmessage($from_id, $textbotlang['users']['agenttext']['endrequest'], $keyboard, 'html');
-            \Faoxima\Telegram\Navigation\Steps::step("home", $from_id);
-            $stmt = $pdo->prepare("INSERT INTO Requestagent (id, username, time, Description, status, type) VALUES (:id, :username, :time, :description, :status, :type)");
-            $status = "waiting";
-            $type = "None";
-            $current_time = time();
-            $description = $text;
-            $requestAgentInserted = false;
-            try {
-                $stmt->execute([
-                    ':id' => $from_id,
-                    ':username' => $username,
-                    ':time' => $current_time,
-                    ':description' => $description,
-                    ':status' => $status,
-                    ':type' => $type,
-                ]);
-                $requestAgentInserted = true;
-            } catch (PDOException $e) {
-                if (strpos($e->getMessage(), 'Incorrect string value') !== false) {
-                    $tableConverted = \Faoxima\Core\Database\Db::ensureTableUtf8mb4('Requestagent');
-                    if ($tableConverted) {
-                        try {
-                            $stmt->execute([
-                                ':id' => $from_id,
-                                ':username' => $username,
-                                ':time' => $current_time,
-                                ':description' => $description,
-                                ':status' => $status,
-                                ':type' => $type,
-                            ]);
-                            $requestAgentInserted = true;
-                        } catch (PDOException $retryException) {
-                            error_log('Retry after charset conversion failed: ' . $retryException->getMessage());
-                        }
-                    }
-
-                    if (!$requestAgentInserted) {
-                        $sanitisedDescription = preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $description);
-                        if ($sanitisedDescription !== $description) {
-                            $stmt->execute([
-                                ':id' => $from_id,
-                                ':username' => $username,
-                                ':time' => $current_time,
-                                ':description' => $sanitisedDescription,
-                                ':status' => $status,
-                                ':type' => $type,
-                            ]);
-                            $requestAgentInserted = true;
-                        } else {
-                            throw $e;
-                        }
-                    }
-                } else {
-                    throw $e;
-                }
-            }
-
-            if (!$requestAgentInserted) {
-                throw new RuntimeException('Failed to persist agent request description.');
-            }
-            $textrequestagent = sprintf($textbotlang['users']['agenttext']['agent-request'], $from_id, $username, $first_name, $text);
+            sendmessage($from_id, $textbotlang['users']['agenttext']['endrequest'], $keyboard, 'HTML');
+            $escape = static fn ($value): string => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $textrequestagent = sprintf($textbotlang['users']['agenttext']['agent-request'], $from_id, $escape($username), $escape($first_name), $escape($text));
             $keyboardmanage = json_encode([
                 'inline_keyboard' => [
-                    [['text' => $textbotlang['users']['agenttext']['acceptrequest'], 'callback_data' => "addagentrequest_" . $from_id], ['text' => $textbotlang['users']['agenttext']['rejectrequest'], 'callback_data' => "rejectrequesta_" . $from_id]],
+                    [['text' => $textbotlang['users']['agenttext']['acceptrequest'], 'callback_data' => "addagentrequest_{$from_id}:{$agentToken}"], ['text' => $textbotlang['users']['agenttext']['rejectrequest'], 'callback_data' => "rejectrequesta_{$from_id}:{$agentToken}"]],
                     [
                         ['text' => $textbotlang['users']['SendMessage'], 'callback_data' => 'Response_' . $from_id],
                     ],

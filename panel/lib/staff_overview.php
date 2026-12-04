@@ -2,9 +2,19 @@
 
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\PanelAccess;
-use Faoxima\Admin\Web\Support\PanelNavigation;
+use Faoxima\Admin\Web\Pages\TicketsRequestHelpers;
 
-$staffGroups = PanelNavigation::groups($result, $adminnumber ?? null);
+$pending = [];
+$queueFailed = false;
+if (PanelAccess::allows($result, 'tickets.php', 'GET', $adminnumber ?? null)) {
+    try {
+        $pending = $pdo->query('SELECT Tracking, name_departman FROM support_message WHERE id IN (' . TicketsRequestHelpers::LATEST
+            . ') AND status ' . TicketsRequestHelpers::UNANSWERED . ' ORDER BY id ASC LIMIT 5')->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $error) {
+        $queueFailed = true;
+        error_log('[staff ticket queue] ' . $error->getCode());
+    }
+}
 $escapeStaff = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
 <!doctype html>
@@ -26,16 +36,23 @@ $escapeStaff = static fn (string $value): string => htmlspecialchars($value, ENT
         </div>
     </header>
     <div class="aw-report-grid">
-        <?php foreach ($staffGroups as [$label, $icon, $items]): ?>
-            <section class="aw-card">
-                <header class="aw-card__head"><h2><?= $escapeStaff($label) ?></h2></header>
-                <nav class="aw-tabs" aria-label="<?= $escapeStaff($label) ?>">
-                    <?php foreach ($items as [$url, $title, $itemIcon]): ?>
-                        <a href="<?= $escapeStaff($url) ?>"><?= Icons::icon($itemIcon) ?> <?= $escapeStaff($title) ?></a>
-                    <?php endforeach; ?>
-                </nav>
-            </section>
-        <?php endforeach; ?>
+        <section class="aw-card">
+            <header class="aw-card__head"><h2>تیکت‌های منتظر پاسخ</h2><a href="tickets.php?status=unanswered" class="text-link">مشاهدهٔ صف</a></header>
+            <?php if ($queueFailed): ?><p role="alert">خواندن صف تیکت‌ها ناموفق بود.</p>
+            <?php elseif (!$pending): ?><p>همهٔ تیکت‌ها پاسخ گرفته‌اند.</p>
+            <?php else: ?><ul class="ux-queue">
+                <?php foreach ($pending as $ticket): ?>
+                    <li><a href="tickets.php?t=<?= rawurlencode((string)$ticket['Tracking']) ?>"><bdi><?= $escapeStaff((string)$ticket['Tracking']) ?></bdi>
+                        <span><?= $escapeStaff((string)$ticket['name_departman']) ?></span><?= Icons::icon('chevron-left') ?></a></li>
+                <?php endforeach; ?>
+            </ul><?php endif; ?>
+        </section>
+        <section class="aw-card"><header class="aw-card__head"><h2>یافتن کاربر</h2></header>
+            <form method="get" action="users.php" class="ux-query" role="search">
+                <label>شناسهٔ تلگرام، نام یا شمارهٔ تماس<input class="form-control" type="search" name="q" required></label>
+                <button class="btn btn-primary">جست‌وجو</button>
+            </form>
+        </section>
     </div>
 </div></main>
 </div></body></html>

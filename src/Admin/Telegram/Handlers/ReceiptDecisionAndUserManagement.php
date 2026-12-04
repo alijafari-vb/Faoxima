@@ -2,8 +2,6 @@
 
 namespace Faoxima\Admin\Telegram\Handlers;
 
-use RuntimeException;
-use Throwable;
 
 /**
  * Handler stage. Inherited by value: $adminAction, $adminExecution, $callback_query_id, $datagetr, $from_id, $keyboardadmin, $message_id, $pdo, $setting, $textbotlang.
@@ -58,51 +56,10 @@ final class ReceiptDecisionAndUserManagement
             }
 
             try {
-                $pdo->beginTransaction();
-
-                $stmt = $pdo->prepare("UPDATE Requestagent SET status = :status, type = :type WHERE id = :id AND status = :expected_status");
-                $stmt->execute([
-                    ':status' => 'reject',
-                    ':type' => 'None',
-                    ':id' => $id_user,
-                    ':expected_status' => 'waiting',
-                ]);
-
-                if ($stmt->rowCount() === 0) {
-                    $pdo->rollBack();
-                    telegram('answerCallbackQuery', array(
-                        'callback_query_id' => $callback_query_id,
-                        'text' => "این درخواست توسط ادمین دیگری بررسی شده است",
-                        'show_alert' => true,
-                        'cache_time' => 0,
-                    ));
-                    return;
-                }
-
-                $rxAgentRefund = intval($setting['agentreqprice']);
-                if ($rxAgentRefund > 0) {
-                    $stmtBalance = $pdo->prepare("UPDATE user SET Balance = Balance + :amount WHERE id = :id");
-                    $stmtBalance->execute([
-                        ':amount' => $rxAgentRefund,
-                        ':id' => $id_user,
-                    ]);
-                    if ($stmtBalance->rowCount() < 1) {
-                        throw new RuntimeException('agent request refund affected no user row');
-                    }
-                    if (method_exists(\Faoxima\Core\Database\SelectCache::class, 'clearSelectCacheRow')) {
-                        \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('user', 'id', $id_user);
-                    }
-                    if (!\Faoxima\Wallet\Ledger\Ledger::record($pdo, $id_user, 'credit', $rxAgentRefund, 'refund', 'بازگشت هزینه درخواست نمایندگی', null, 'Requestagent', (string) $id_user)) {
-                        throw new RuntimeException('agent request refund ledger failed');
-                    }
-                }
-
-                $pdo->commit();
-            } catch (Throwable $e) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                throw $e;
+                \Faoxima\Admin\Agents\AgentRequests::decide($pdo, (string)$id_user, $datagetr[2] ?? '', 'reject', 'telegram:' . $from_id);
+            } catch (\DomainException $error) {
+                telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $error->getMessage(), 'show_alert' => true]);
+                return;
             }
 
             $keyboardreject = json_encode([
@@ -112,7 +69,9 @@ final class ReceiptDecisionAndUserManagement
             ]);
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "✅ درخواست با موفقیت رد گردید.", null, 'HTML');
             sendmessage($id_user, "❌ کاربر گرامی درخواست نمایندگی شما رد گردید.", null, 'HTML');
-            $textrequestagent = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$request_agent['username']}\nتوضیحات :  {$request_agent['Description']} ";
+            $agentName = htmlspecialchars((string)$request_agent['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $agentNote = htmlspecialchars((string)$request_agent['Description'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $textrequestagent = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$agentName}\nتوضیحات :  {$agentNote} ";
             $textrequestagent .= "\nوضعیت: رد شد.";
             Editmessagetext($from_id, $message_id, $textrequestagent, $keyboardreject);
             telegram('answerCallbackQuery', array(
@@ -147,12 +106,14 @@ final class ReceiptDecisionAndUserManagement
             $confirmKeyboard = json_encode([
                 'inline_keyboard' => [
                     [
-                        ['text' => "✅ بله، تایید کن", 'callback_data' => "cfmacea_" . $id_user],
-                        ['text' => "🔙 لغو", 'callback_data' => "cnclagentreq_" . $id_user],
+                        ['text' => "✅ بله، تایید کن", 'callback_data' => "cfmacea_" . $id_user . (empty($datagetr[2]) ? '' : ':' . $datagetr[2])],
+                        ['text' => "🔙 لغو", 'callback_data' => "cnclagentreq_" . $id_user . (empty($datagetr[2]) ? '' : ':' . $datagetr[2])],
                     ],
                 ]
             ], JSON_UNESCAPED_UNICODE);
-            $textConfirm = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$request_agent['username']}\nتوضیحات :  {$request_agent['Description']} ";
+            $agentName = htmlspecialchars((string)$request_agent['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $agentNote = htmlspecialchars((string)$request_agent['Description'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $textConfirm = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$agentName}\nتوضیحات :  {$agentNote} ";
             $textConfirm .= "\n\n⚠️ آیا از <b>تایید</b> این درخواست اطمینان دارید؟";
             Editmessagetext($from_id, $message_id, $textConfirm, $confirmKeyboard);
             telegram('answerCallbackQuery', array(
@@ -187,15 +148,17 @@ final class ReceiptDecisionAndUserManagement
             $keyboardmanage = json_encode([
                 'inline_keyboard' => [
                     [
-                        ['text' => $textbotlang['users']['agenttext']['acceptrequest'], 'callback_data' => "addagentrequest_" . $id_user],
-                        ['text' => $textbotlang['users']['agenttext']['rejectrequest'], 'callback_data' => "rejectrequesta_" . $id_user],
+                        ['text' => $textbotlang['users']['agenttext']['acceptrequest'], 'callback_data' => "addagentrequest_" . $id_user . (empty($datagetr[2]) ? '' : ':' . $datagetr[2])],
+                        ['text' => $textbotlang['users']['agenttext']['rejectrequest'], 'callback_data' => "rejectrequesta_" . $id_user . (empty($datagetr[2]) ? '' : ':' . $datagetr[2])],
                     ],
                     [
                         ['text' => $textbotlang['users']['SendMessage'], 'callback_data' => 'Response_' . $id_user],
                     ],
                 ]
             ], JSON_UNESCAPED_UNICODE);
-            $textrequestagent = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$request_agent['username']}\nتوضیحات :  {$request_agent['Description']} ";
+            $agentName = htmlspecialchars((string)$request_agent['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $agentNote = htmlspecialchars((string)$request_agent['Description'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $textrequestagent = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$agentName}\nتوضیحات :  {$agentNote} ";
             Editmessagetext($from_id, $message_id, $textrequestagent, $keyboardmanage);
             telegram('answerCallbackQuery', array(
                 'callback_query_id' => $callback_query_id,
@@ -233,39 +196,10 @@ final class ReceiptDecisionAndUserManagement
             ];
 
             try {
-                $pdo->beginTransaction();
-
-                $stmt = $pdo->prepare("UPDATE Requestagent SET status = :status, type = :type WHERE id = :id AND status = :expected_status");
-                $stmt->execute([
-                    ':status' => 'accept',
-                    ':type' => $defaultAgentType,
-                    ':id' => $id_user,
-                    ':expected_status' => 'waiting',
-                ]);
-
-                if ($stmt->rowCount() === 0) {
-                    $pdo->rollBack();
-                    telegram('answerCallbackQuery', array(
-                        'callback_query_id' => $callback_query_id,
-                        'text' => "این درخواست توسط ادمین دیگری بررسی شده است",
-                        'show_alert' => true,
-                        'cache_time' => 0,
-                    ));
-                    return;
-                }
-
-                $stmtUser = $pdo->prepare("UPDATE user SET agent = :agent, expire = NULL WHERE id = :id");
-                $stmtUser->execute([
-                    ':agent' => $defaultAgentType,
-                    ':id' => $id_user,
-                ]);
-
-                $pdo->commit();
-            } catch (Throwable $e) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                throw $e;
+                \Faoxima\Admin\Agents\AgentRequests::decide($pdo, (string)$id_user, $datagetr[2] ?? '', 'accept', 'telegram:' . $from_id);
+            } catch (\DomainException $error) {
+                telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => $error->getMessage(), 'show_alert' => true]);
+                return;
             }
 
             sendmessage($id_user, "✅ کاربر گرامی با درخواست نمایندگی شما موافقت و شما نماینده شدید.", null, 'HTML');
@@ -286,7 +220,9 @@ final class ReceiptDecisionAndUserManagement
                     [['text' => "مدیریت کاربر", 'callback_data' => 'manageuser_' . $id_user]]
                 ]
             ], JSON_UNESCAPED_UNICODE);
-            $textrequestagent = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$request_agent['username']}\nتوضیحات :  {$request_agent['Description']} ";
+            $agentName = htmlspecialchars((string)$request_agent['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $agentNote = htmlspecialchars((string)$request_agent['Description'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $textrequestagent = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$agentName}\nتوضیحات :  {$agentNote} ";
             $textrequestagent .= "\nوضعیت: تایید شد ({$agentTypeLabels[$defaultAgentType]})";
             $textrequestagent .= "\nبرای تغییر نوع نماینده از دکمه‌های زیر استفاده کنید.";
             Editmessagetext($from_id, $message_id, $textrequestagent, $keyboardreject);

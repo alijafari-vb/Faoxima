@@ -28,13 +28,13 @@ try {
     $error = true;
     error_log('[panel health] listing failed: ' . $exception::class);
 }
-$checks = ['success' => 0, 'failed' => 0, 'waiting' => 0];
+$checks = ['success' => 0, 'failed' => 0, 'stale' => 0, 'waiting' => 0];
 foreach ($panels as &$panel) {
-    $panel['network_state'] = $panel['checked_at'] === null ? 'waiting' : ((int) $panel['reachable'] === 1 ? 'success' : 'failed');
+    $panel['network_state'] = PanelHealth::sampleState($panel, time());
     $checks[$panel['network_state']]++;
 }
 unset($panel);
-$networkLabels = ['success' => 'در دسترس', 'failed' => 'آزمون ناموفق', 'waiting' => 'بدون نمونه'];
+$networkLabels = ['success' => 'آزمون موفق', 'stale' => 'نیاز به بررسی', 'failed' => 'آزمون ناموفق', 'waiting' => 'بدون نمونه'];
 $num = static fn (mixed $value): string => Pagination::fx_persian_num(number_format((int) $value));
 ?>
 <!doctype html>
@@ -55,7 +55,7 @@ $num = static fn (mixed $value): string => Pagination::fx_persian_num(number_for
             <header class="fx-ops-heading">
                 <div class="fx-activity__heading">
                     <span class="fx-activity__symbol"><?= Icons::icon('chart-bar') ?></span>
-                    <div><h1>سلامت موقعیت‌ها</h1><p>نتیجهٔ آخرین پایش شبکه و وضعیت سفارش و تمدید هر موقعیت</p></div>
+                    <div><h1>سلامت موقعیت‌ها</h1><p>نتیجهٔ آزمون اتصال و صف عملیات هر موقعیت. نمونه‌های قدیمی‌تر از <?= (int)(PanelHealth::FRESH_SECONDS / 60) ?> دقیقه نیاز به بررسی دارند.</p></div>
                 </div>
                 <a class="btn btn-outline" href="service.php?state=open"><?= Icons::icon('list') ?> عملیات معلق</a>
             </header>

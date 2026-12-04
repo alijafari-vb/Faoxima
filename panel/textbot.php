@@ -891,6 +891,7 @@ unset($adminWebPage);
                         ویرایش متن‌های ربات
                     </div>
                     <div class="page-head__sub">تمام برچسب‌های نمایشی و پیام‌های ربات در یک‌جا</div>
+                    <a class="text-link" href="text.php">جست‌وجو در متن‌های پایه و فعلی</a>
                 </div>
             </div>
 

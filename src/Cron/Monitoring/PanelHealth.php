@@ -9,6 +9,17 @@ use Throwable;
 
 final class PanelHealth
 {
+    /** Display horizon for a network sample, in seconds. */
+    public const FRESH_SECONDS = 900;
+
+    public static function sampleState(array $sample, int $now): string
+    {
+        $checked = (int)($sample['checked_at'] ?? 0);
+        if ($checked <= 0) return 'waiting';
+        if ($checked > $now + 60 || $now - $checked > self::FRESH_SECONDS) return 'stale';
+        return (int)$sample['reachable'] === 1 ? 'success' : 'failed';
+    }
+
     public static function record(PDO $pdo, string $panel, bool $reachable): void
     {
         try {

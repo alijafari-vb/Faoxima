@@ -4,6 +4,8 @@
 
     var rows = [];
     var saveTimer = null;
+    var saving = Promise.resolve();
+    var resetting = false;
     var dragSrc = null;
     var editing = null;
 
@@ -18,6 +20,14 @@
 
 
     document.addEventListener('DOMContentLoaded', function () {
+        document.getElementById('keyboard-reset').addEventListener('submit', function (event) {
+            if (event.defaultPrevented) return;
+            event.preventDefault();
+            resetting = true;
+            clearTimeout(saveTimer);
+            var form = this;
+            saving.then(function () { form.submit(); });
+        });
         rowsEl            = document.getElementById('kb-rows');
         modalEl           = document.getElementById('kb-modal');
         modalSelectEl     = document.getElementById('kb-edit-select');
@@ -443,18 +453,20 @@
 
 
     function scheduleSave() {
+        if (resetting) return;
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(function () {
             saveTimer = null;
-            doSave();
+            var payload = JSON.stringify(rows);
+            saving = saving.then(function () { return doSave(payload); });
         }, 500);
     }
-    function doSave() {
+    function doSave(payload) {
         showToast('در حال ذخیره...', '');
-        fetch('keyboard.php', {
+        return fetch('keyboard.php', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(rows),
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('#keyboard-reset [name="_csrf"]').value },
+            body: payload,
             credentials: 'same-origin'
         })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); })

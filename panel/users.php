@@ -21,6 +21,7 @@ if (\Faoxima\Admin\Web\Pages\UsersRequest::handle(
         result: $result,
         u_active: $u_active,
         u_balance: $u_balance,
+        u_debt: $u_debt,
         u_block: $u_block,
         u_total: $u_total,
         userCardLink: $userCardLink,
@@ -62,8 +63,8 @@ unset($adminWebPage);
                 </div>
             </div>
 
-            <div class="stats-grid">
-                <a class="stat-card observe-in" <?php echo $userCardLink(''); ?>>
+            <div class="stats-grid users-totals">
+                <a class="stat-card" <?php echo $userCardLink(''); ?>>
                     <div class="stat-card__top">
                         <div class="stat-card__info">
                             <span class="stat-card__label">کل کاربران</span>
@@ -73,7 +74,7 @@ unset($adminWebPage);
                     </div>
                 <div class="user-stat-metric"><span class="stat-card__value" data-count="<?php echo (int)$u_total; ?>"><?php echo number_format($u_total); ?></span></div>
                 </a>
-                <a class="stat-card observe-in" <?php echo $userCardLink('active'); ?>>
+                <a class="stat-card" <?php echo $userCardLink('active'); ?>>
                     <div class="stat-card__top">
                         <div class="stat-card__info">
                             <span class="stat-card__label">فعال</span>
@@ -83,7 +84,7 @@ unset($adminWebPage);
                     </div>
                 <div class="user-stat-metric"><span class="stat-card__value" data-count="<?php echo (int)$u_active; ?>"><?php echo number_format($u_active); ?></span></div>
                 </a>
-                <a class="stat-card observe-in" <?php echo $userCardLink('block'); ?>>
+                <a class="stat-card" <?php echo $userCardLink('block'); ?>>
                     <div class="stat-card__top">
                         <div class="stat-card__info">
                             <span class="stat-card__label">مسدود</span>
@@ -93,15 +94,22 @@ unset($adminWebPage);
                     </div>
                 <div class="user-stat-metric"><span class="stat-card__value" data-count="<?php echo (int)$u_block; ?>"><?php echo number_format($u_block); ?></span></div>
                 </a>
-                <a class="stat-card observe-in" <?php echo $userCardLink('balance'); ?>>
+                <a class="stat-card" <?php echo $userCardLink('balance'); ?>>
                     <div class="stat-card__top">
                         <div class="stat-card__info">
-                            <span class="stat-card__label">مجموع موجودی</span>
+                            <span class="stat-card__label">اعتبار مثبت کیف پول‌ها</span>
 
                         </div>
                         <span class="stat-card__icon icon-amber"><svg class="svg-icon" viewBox="-1.5 0 33 33" aria-hidden="true"><g transform="translate(-259,-776)" fill="currentColor"><path fill="currentColor" stroke="none" d="M283,799 L289,799 L289,797 L283,797 L283,799 Z M287,787 L259,787 L259,807 C259,808.104 259.896,809 261,809 L287,809 C288.104,809 289,808.104 289,807 L289,801 L282,801 C281.448,801 281,800.553 281,800 L281,796 C281,795.448 281.448,795 282,795 L289,795 L289,789 C289,787.896 288.104,787 287,787 L287,787 Z M287,778 C287,777.447 286.764,777.141 286.25,776.938 C285.854,776.781 285.469,776.875 285,777 L259,785 L287,785 L287,778 L287,778 Z"/></g></svg></span>
                     </div>
                 <div class="user-stat-metric"><span class="stat-card__value"><span data-count="<?php echo (int)$u_balance; ?>"><?php echo number_format($u_balance); ?></span> <small class="currency-unit">تومان</small></span></div>
+                </a>
+                <a class="stat-card" <?= $userCardLink('agent_debt') ?>>
+                    <div class="stat-card__top">
+                        <span class="stat-card__label">بدهی نمایندگان</span>
+                        <span class="stat-card__icon icon-amber"><?= \Faoxima\Admin\Web\Support\Icons::icon('wallet') ?></span>
+                    </div>
+                    <div class="user-stat-metric"><span class="stat-card__value"><bdi><?= \Faoxima\Admin\Web\Support\Pagination::fx_persian_num(number_format($u_debt)) ?></bdi> <small class="currency-unit">تومان</small></span></div>
                 </a>
             </div>
 
@@ -152,7 +160,7 @@ unset($adminWebPage);
                                 <td data-label="زیرمجموعه"><?php echo (int)$list['affiliatescount']; ?> <small class="text-muted">نفر</small></td>
                                 <td data-label="وضعیت" data-summary="1" data-filter-value="<?php echo $statusText; ?>"><span class="badge <?php echo $statusClass; ?>"><?php echo $statusText; ?></span></td>
                                 <td data-label="عملیات" class="cell-actions">
-                                    <a href="user.php?id=<?php echo $list['id']; ?>" class="btn-action" title="مدیریت" aria-label="مدیریت">
+                                    <a href="user.php?<?= htmlspecialchars(http_build_query(array_filter(['id' => $list['id'], 'q' => $userQ, 'ufilter' => $userFilter, 'p' => $pg['page'] > 1 ? $pg['page'] : null], static fn ($value) => $value !== null && $value !== '')), ENT_QUOTES, 'UTF-8') ?>" class="btn-action" title="مدیریت" aria-label="مدیریت">
                                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('pen-to-square', 'svg-icon'); ?>
                                     </a>
                                 </td>

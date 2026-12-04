@@ -76,7 +76,8 @@ unset($adminWebPage);
                         پروفایل کاربر
                     </div>
                     <div class="page-head__sub">
-                        <a href="users.php" class="text-link">
+                        <?php $listQuery = http_build_query(array_filter(array_intersect_key($_GET, array_flip(['q','ufilter','p'])), 'is_string')); ?>
+                        <a href="users.php<?= $listQuery === '' ? '' : '?' . htmlspecialchars($listQuery, ENT_QUOTES, 'UTF-8') ?>" class="text-link">
                             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right', 'svg-icon'); ?> بازگشت به لیست
                         </a>
                     </div>
@@ -88,6 +89,9 @@ unset($adminWebPage);
                     <?php echo \Faoxima\Admin\Web\Support\Icons::icon('user', 'svg-icon'); ?>
                 </div>
                 <div class="profile-identity">
+                    <?php if (empty($user['activity_archive'])): ?>
+                        <strong><?= $agent_display ?> · <bdi><?= number_format((int)$user['Balance']) ?></bdi> تومان</strong>
+                    <?php endif; ?>
                     <p>شناسه عددی: <bdi><?php echo htmlspecialchars((string)$user['id'], ENT_QUOTES, 'UTF-8'); ?></bdi></p>
                 </div>
                 <?php if ($user['username'] !== ''): ?><a href="https://t.me/<?php echo urlencode($user['username']); ?>" target="_blank" rel="noopener noreferrer" class="tg-btn" aria-label="مشاهدهٔ کاربر در تلگرام">
@@ -111,6 +115,7 @@ unset($adminWebPage);
                 <?php if (empty($user['activity_archive'])): ?>
                     <nav class="fx-workspace-links" aria-label="بخش‌های پروفایل">
                         <a href="#user-subscriptions"><?= \Faoxima\Admin\Web\Support\Icons::icon('package') ?> اشتراک‌ها</a>
+                        <a href="user.php?id=<?= rawurlencode($activityUser) ?>&amp;activity_source=wallet_ledger#activity-history"><?= \Faoxima\Admin\Web\Support\Icons::icon('wallet') ?> گردش کیف پول</a>
                         <a href="#activity-history"><?= \Faoxima\Admin\Web\Support\Icons::icon('clock') ?> سوابق فعالیت</a>
                     </nav>
                 <?php endif; ?>
@@ -125,6 +130,7 @@ unset($adminWebPage);
 </html>
 <?php return; endif; ?>
 
+            <details class="profile-disclosure"><summary>مشخصات و آمار حساب</summary>
             <div class="info-grid">
                 <div class="card">
                     <div class="card__head">
@@ -171,10 +177,9 @@ unset($adminWebPage);
                 </div>
             </div>
 
-            <div class="card user-management">
-                <div class="card__head">
-                    <div class="card__title"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('sliders', 'svg-icon svg-md'); ?><span>عملیات مدیریت</span></div>
-                </div>
+            </details>
+
+            <details class="card user-management profile-disclosure"><summary>عملیات مدیریت کاربر</summary>
                 <div class="actions-grid">
                     <?php if ($__hdr_can_manage_subscriptions): ?>
                     <?php if ($user['User_Status'] == 'block'): ?>
@@ -227,13 +232,10 @@ unset($adminWebPage);
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('paper-plane', 'svg-icon'); ?> ارسال پیام
                     </button>
                 </div>
-            </div>
+            </details>
 
             <?php if ($__hdr_can_manage_subscriptions): ?>
-            <div class="card user-private-codes">
-                <div class="card__head">
-                    <div class="card__title"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('ticket', 'svg-icon svg-md'); ?><span>کدهای اختصاصی این کاربر</span></div>
-                </div>
+            <details class="card user-private-codes profile-disclosure"><summary>کدهای اختصاصی این کاربر</summary>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
                     <button onclick="openModal('modal-user-discount')" class="btn btn-soft-info btn-sm">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('plus', 'svg-icon'); ?> کد تخفیف اختصاصی
@@ -317,7 +319,7 @@ unset($adminWebPage);
                         </tbody>
                     </table>
                 </div>
-            </div>
+            </details>
 
             <?php endif; ?>
             <?php if (isset($activityUser)): ?>

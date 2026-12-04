@@ -19,6 +19,7 @@ final class UsersRequest
         &$result,
         &$u_active,
         &$u_balance,
+        &$u_debt,
         &$u_block,
         &$u_total,
         &$userCardLink,
@@ -42,14 +43,14 @@ final class UsersRequest
 
 
 
-        [$u_total, $u_block, $u_active, $u_balance] = \Faoxima\Admin\Web\Pages\UsersRequestHelpers::fx_users_summary($pdo);
+        [$u_total, $u_block, $u_active, $u_balance, $u_debt] = \Faoxima\Admin\Web\Pages\UsersRequestHelpers::fx_users_summary($pdo);
 
         $userQ = \Faoxima\Admin\Web\Support\SearchFilter::fx_search_current();
         $userFilterRaw = $_GET['ufilter'] ?? '';
-        $userFilter = (is_string($userFilterRaw) && in_array($userFilterRaw, ['active', 'block', 'balance'], true)) ? $userFilterRaw : '';
+        $userFilter = (is_string($userFilterRaw) && in_array($userFilterRaw, ['active', 'block', 'balance', 'agent_debt'], true)) ? $userFilterRaw : '';
 
-        $userCardLink = function (string $filter) use ($userQ, $userFilter) {
-            $qs = \Faoxima\Admin\Web\Support\Pagination::fx_qs(['q' => $userQ !== '' ? $userQ : null, 'ufilter' => $filter !== '' ? $filter : null]);
+        $userCardLink = function (string $filter) use ($userFilter) {
+            $qs = \Faoxima\Admin\Web\Support\Pagination::fx_qs(['ufilter' => $filter !== '' ? $filter : null]);
             $href = 'users.php' . ($qs !== '' ? '?' . $qs : '');
             $style = 'text-decoration:none; color:inherit; cursor:pointer;' . ($userFilter === $filter ? ' border-color:var(--accent); box-shadow:0 0 0 1px var(--accent);' : '');
             return 'href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '" style="' . $style . '"' . ($userFilter === $filter ? ' aria-current="true"' : '');

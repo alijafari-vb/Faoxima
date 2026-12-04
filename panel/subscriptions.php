@@ -238,7 +238,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
                     <?php endif; ?>
                 </div>
             </div>
-            <?php if ($owner !== ''): ?><a class="btn btn-outline" href="subscriptions.php">فهرست همهٔ کاربران</a><?php endif; ?>
+            <?php if ($owner !== ''): ?><a class="btn btn-outline" href="subscriptions.php">نمایش همهٔ اشتراک‌ها</a><?php endif; ?>
         </div>
     <?php else: ?>
         <nav class="subscription-crumb" aria-label="مسیر صفحه">

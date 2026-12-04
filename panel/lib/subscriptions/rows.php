@@ -31,6 +31,8 @@ $subscriptionRowStatuses = SubscriptionsPage::statuses();
             $rowDetails = $escapeSubscriptionRow($subscriptionRowUrl($subscriptionRow));
             $rowDays = $subscriptionRow['days_remaining'];
             $rowBytes = $subscriptionRow['remaining_bytes'];
+            $storedInfo = json_decode((string)($subscriptionRow['user_info'] ?? ''), true);
+            $sampleAt = (int)($storedInfo['traffic_sample']['checked_at'] ?? 0);
             $rowDayLabel = match ($rowDays) {
                 null => '—',
                 -1 => 'نامحدود',
@@ -55,6 +57,7 @@ $subscriptionRowStatuses = SubscriptionsPage::statuses();
                     <div class="subscription-directory__meta">
                         <span><?= $rowIdentity ?> <bdi><?= $escapeSubscriptionRow($rowPanelId ?? $subscriptionRow['id_invoice']) ?></bdi></span>
                         <?php if (!$showSubscriptionOwner): ?><span class="subscription-directory__location"><?= $escapeSubscriptionRow($rowLocation) ?></span><?php endif; ?>
+                        <?php if ($sampleAt > 0): ?><small>نمونهٔ مصرف <bdi><?= $escapeSubscriptionRow(jdate('Y/m/d H:i', $sampleAt)) ?></bdi></small><?php endif; ?>
                     </div>
                 </td>
                 <?php if ($showSubscriptionOwner):

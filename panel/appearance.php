@@ -27,7 +27,7 @@ unset($adminWebPage);
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>تنظیمات ظاهر — پنل فاکسیما</title>
+    <title>ظاهر پنل من — پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <script src="js/theme.js?v=dark62" defer></script>
     <style>
@@ -113,9 +113,9 @@ unset($adminWebPage);
                 <div>
                     <div class="page-head__title">
                         <svg class="svg-icon svg-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M17.8 2.2c-1-1-2.6-1-3.6 0L12.4 4l-.7-.7c-.4-.4-1-.4-1.4 0l-.8.7c-.4.4-.4 1 0 1.4l5 5c.4.4 1 .4 1.4 0l.7-.7c.4-.4.4-1 0-1.4l-.6-.7 1.8-1.8c1-1 1-2.6 0-3.6zM4.4 12c-2.2 2.2-.9 3.2-2.9 5.8l.7.7c2.6-2 3.6-.7 5.8-2.9l5.1-5.1-3.6-3.6L4.4 12z"/></svg>
-                        تنظیمات ظاهر
+                        ظاهر پنل من
                     </div>
-                    <div class="page-head__sub">رنگ اصلی پنل را انتخاب کنید</div>
+                    <div class="page-head__sub">این رنگ برای پنل وب در همین مرورگر ذخیره می‌شود.</div>
                 </div>
                 <div class="chip-row">
                     <a href="index.php" class="chip"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('home', 'svg-icon svg-sm'); ?><span>داشبورد</span></a>

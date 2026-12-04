@@ -6,15 +6,18 @@ use PDO;
 
 final class UserDirectory
 {
+    private const AGENT_DEBT = "Balance < 0 AND agent IN ('n', 'n2')";
+
     public static function summary(PDO $pdo): array
     {
-        $statsQ = $pdo->query("SELECT COUNT(*) AS total, SUM(CASE WHEN LOWER(User_Status)='block' THEN 1 ELSE 0 END) AS blocked, SUM(Balance) AS balance FROM user");
+        $statsQ = $pdo->query("SELECT COUNT(*) AS total, SUM(CASE WHEN LOWER(User_Status)='block' THEN 1 ELSE 0 END) AS blocked, SUM(CASE WHEN Balance > 0 THEN Balance ELSE 0 END) AS balance,
+            SUM(CASE WHEN " . self::AGENT_DEBT . " THEN -Balance ELSE 0 END) AS debt FROM user");
         $statsRow = $statsQ ? $statsQ->fetch(PDO::FETCH_ASSOC) : ['total' => 0, 'blocked' => 0, 'balance' => 0];
         $u_total = (int)($statsRow['total'] ?? 0);
         $u_block = (int)($statsRow['blocked'] ?? 0);
         $u_active = $u_total - $u_block;
         $u_balance = (int)($statsRow['balance'] ?? 0);
-        return [$u_total, $u_block, $u_active, $u_balance];
+        return [$u_total, $u_block, $u_active, $u_balance, (int)($statsRow['debt'] ?? 0)];
     }
 
     public static function page(PDO $pdo, string $userQ, string $userFilter): array
@@ -29,6 +32,9 @@ final class UserDirectory
         } elseif ($userFilter === 'balance') {
             $userWhereSql .= ' AND Balance > 0';
             $userOrderSql = 'Balance DESC, id DESC';
+        } elseif ($userFilter === 'agent_debt') {
+            $userWhereSql .= ' AND ' . self::AGENT_DEBT;
+            $userOrderSql = 'Balance ASC, id DESC';
         }
         if ($userQ !== '') {
             [$condition, $searchParams] = UserSearch::condition($pdo, $userQ, $userWhereSql);

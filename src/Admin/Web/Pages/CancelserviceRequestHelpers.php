@@ -6,21 +6,13 @@ use PDO;
 
 final class CancelserviceRequestHelpers
 {
-    public static function fx_table_has_col(PDO $pdo, string $table, string $col): bool {
-    try {
-        $st = $pdo->prepare("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c LIMIT 1");
-        $st->execute([':t' => $table, ':c' => $col]);
-        return (bool)$st->fetchColumn();
-    } catch (\Throwable $e) { return false; }
-}
-
     public static function fx_req_status($raw): array {
     $r = strtolower(trim((string)$raw));
     $raws = (string)$raw;
     if (in_array($r, ['unpaid','waiting','awaitinghash','pending'], true) || strpos($r,'wait')!==false || mb_strpos($raws,'در انتظار')!==false) return ['در انتظار', 'badge-warning', 'wait'];
     if ($r === 'processing') return ['در حال انجام', 'badge-warning', 'wait'];
     if ($r === 'accept' || $r === 'paid' || $r === 'success' || mb_strpos($raws,'تایید')!==false || mb_strpos($raws,'موفق')!==false) return ['تاییدشده', 'badge-active', 'ok'];
-    if ($r === 'reject' || $r === 'rejected' || mb_strpos($raws,'رد')!==false || mb_strpos($raws,'لغو')!==false) return ['ردشده', 'badge-block', 'reject'];
+    if ($r === 'reject' || $r === 'rejected' || $r === 'cancelled' || mb_strpos($raws,'رد')!==false || mb_strpos($raws,'لغو')!==false) return ['ردشده', 'badge-block', 'reject'];
     if ($r === 'expire' || $r === 'expired' || mb_strpos($raws,'منقضی')!==false) return ['منقضی', 'badge-gray', 'expire'];
     return [$raws !== '' ? $raws : '—', 'badge-gray', 'other'];
 }
@@ -36,7 +28,7 @@ final class CancelserviceRequestHelpers
     if (strpos($io,'getextenduser')!==false) return 'تمدید سرویس';
     if (strpos($io,'getextravolumeuser')!==false) return 'حجم اضافه';
     if (strpos($io,'getextratimeuser')!==false) return 'زمان اضافه';
-    if ($m !== '') return 'پرداخت (' . htmlspecialchars($method, ENT_QUOTES, 'UTF-8') . ')';
+    if ($m !== '') return 'پرداخت (' . (string)$method . ')';
     return 'پرداخت';
 }
 

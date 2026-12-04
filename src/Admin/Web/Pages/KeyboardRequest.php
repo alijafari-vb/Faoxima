@@ -38,15 +38,16 @@ final class KeyboardRequest
         $DEFAULT_KEYBOARD_JSON = '{"keyboard":[[{"text":"text_sell"},{"text":"text_extend"}],[{"text":"text_usertest"},{"text":"text_wheel_luck"}],[{"text":"text_Purchased_services"},{"text":"accountwallet"}],[{"text":"text_affiliates"},{"text":"text_Tariff_list"}],[{"text":"text_support"},{"text":"text_help"}]]}';
 
 
-        $action = filter_input(INPUT_GET, 'action');
-        if ($action === 'reaset' || $action === 'reset') {
+        $method = $_SERVER['REQUEST_METHOD'];
+        \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
+        $action = $_POST['action'] ?? '';
+        if ($method === 'POST' && $action === 'reset') {
             \Faoxima\Core\Database\Db::update("setting", "keyboardmain", $DEFAULT_KEYBOARD_JSON, null, null);
-            header('Location: keyboard.php');
+            header('Location: keyboard.php', true, 303);
             exit;
         }
 
 
-        $method = $_SERVER['REQUEST_METHOD'];
         if ($method === 'POST') {
             $raw = file_get_contents('php://input');
             $keyboard = json_decode($raw, true);

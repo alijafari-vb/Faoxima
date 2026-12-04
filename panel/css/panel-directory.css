@@ -132,3 +132,33 @@
 @media (pointer: coarse) {
     .panel-favorite-btn { width: 44px; height: 44px; flex-basis: 44px; }
 }
+
+.profile-disclosure > summary, .ux-library summary { cursor: pointer; color: var(--text-main); font-weight: 650; }
+.profile-disclosure > summary { padding: .85rem 1rem; min-height: 44px; }
+.profile-disclosure { margin-block: .75rem; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--surface-1); }
+.profile-disclosure[open] > summary { border-bottom: 1px solid var(--border-soft); margin-bottom: .75rem; }
+.ux-query { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: 1rem; }
+.ux-query label { display: grid; flex: 1 1 12rem; min-width: 0; gap: .35rem; color: var(--text-muted); }
+.ux-library { display: grid; gap: .65rem; }
+.ux-library article { min-width: 0; padding: 1rem; background: var(--surface-1); border: 1px solid var(--border-soft); border-radius: var(--radius-md); }
+.ux-library code { display: inline-block; max-width: 100%; color: var(--accent-ink); overflow-wrap: anywhere; }
+.ux-library p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0 0; }
+.ux-queue { list-style: none; padding: 0; margin: 0; }
+.ux-queue a { display: flex; gap: .75rem; align-items: center; padding: .75rem 0; color: var(--text-main); border-bottom: 1px solid var(--border-soft); }
+.ux-queue a span { flex: 1; color: var(--text-muted); }
+.ux-query button, .kb-actions :is(a,button) { min-height: 44px; }
+.fx-ops-badge[data-result="stale"] { color: var(--color-warning); background: var(--color-warning-soft); }
+
+#main-content .wrapper.fx-page-users > .users-totals { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; }
+@media (max-width: 900px) {
+    #main-content .wrapper.fx-page-users > .users-totals { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .5rem; }
+    #main-content .wrapper.fx-page-users > .users-totals .stat-card { grid-column: span 2; min-width: 0; min-height: 0; padding: .8rem; }
+    #main-content .wrapper.fx-page-users > .users-totals .stat-card:nth-child(n+4) { grid-column: span 3; }
+    #main-content .wrapper.fx-page-users > .users-totals .stat-card__top { flex-wrap: wrap; justify-content: start; gap: .3rem; }
+    #main-content .wrapper.fx-page-users > .users-totals .stat-card__icon { display: none; }
+    #main-content .wrapper.fx-page-users > .users-totals .stat-card__value { font-size: 1.05rem; }
+}
+
+.ux-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; }
+.ux-facts dt { color: var(--text-muted); font-size: .85rem; }
+.ux-facts dd { margin: .25rem 0 0; overflow-wrap: anywhere; }

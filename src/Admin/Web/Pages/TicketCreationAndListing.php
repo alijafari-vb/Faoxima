@@ -115,6 +115,7 @@ final class TicketCreationAndListing
             $st->execute([$viewT]);
             $thread = $st->fetchAll(PDO::FETCH_ASSOC);
             $ticketRow = $thread[0] ?? null;
+            if ($ticketRow) $ticketRow['status'] = $thread[array_key_last($thread)]['status'];
             if (!$ticketRow) { $viewT = ''; }
         }
         if ($viewT !== '' && $thread) {
@@ -155,7 +156,7 @@ final class TicketCreationAndListing
                 'close'      => 'بسته',
             ];
             $tkStatusSql = [
-                'unanswered' => "IN ('Unseen','Customerresponse')",
+                'unanswered' => TicketsRequestHelpers::UNANSWERED,
                 'answered'   => "= 'Answered'",
                 'open'       => "NOT IN ('close','Unseen','Customerresponse','Answered')",
                 'close'      => "= 'close'",
@@ -163,7 +164,7 @@ final class TicketCreationAndListing
             $tkStatus = \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_current();
             $tkStatusActive = $tkStatus !== '' && isset($tkStatusOptions[$tkStatus]);
             if ($tkStatusActive) {
-                $tkWhereSql .= ' AND Tracking IN (SELECT Tracking FROM support_message GROUP BY Tracking HAVING MAX(status) ' . $tkStatusSql[$tkStatus] . ')';
+                $tkWhereSql .= ' AND Tracking IN (SELECT Tracking FROM support_message WHERE id IN (' . TicketsRequestHelpers::LATEST . ') AND status ' . $tkStatusSql[$tkStatus] . ')';
             }
 
             $tkFilterActive = $tkQ !== '' || $tkDf['active'] || $tkStatusActive;

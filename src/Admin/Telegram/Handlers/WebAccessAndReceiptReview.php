@@ -306,12 +306,14 @@ final class WebAccessAndReceiptReview
             $confirmKeyboard = json_encode([
                 'inline_keyboard' => [
                     [
-                        ['text' => "✅ بله، رد کن", 'callback_data' => "cfmreja_" . $id_user],
-                        ['text' => "🔙 لغو", 'callback_data' => "cnclagentreq_" . $id_user],
+                        ['text' => "✅ بله، رد کن", 'callback_data' => "cfmreja_" . $id_user . (empty($datagetr[2]) ? '' : ':' . $datagetr[2])],
+                        ['text' => "🔙 لغو", 'callback_data' => "cnclagentreq_" . $id_user . (empty($datagetr[2]) ? '' : ':' . $datagetr[2])],
                     ],
                 ]
             ], JSON_UNESCAPED_UNICODE);
-            $textConfirm = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$request_agent['username']}\nتوضیحات :  {$request_agent['Description']} ";
+            $agentName = htmlspecialchars((string)$request_agent['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $agentNote = htmlspecialchars((string)$request_agent['Description'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $textConfirm = "📣 یک کاربر درخواست نمایندگی ثبت کرده لطفا اطلاعات را بررسی و وضعیت را مشخص کنید.\n\nآیدی عددی : $id_user\nنام کاربری : {$agentName}\nتوضیحات :  {$agentNote} ";
             $textConfirm .= "\n\n⚠️ آیا از <b>رد</b> این درخواست اطمینان دارید؟";
             Editmessagetext($from_id, $message_id, $textConfirm, $confirmKeyboard);
             telegram('answerCallbackQuery', array(

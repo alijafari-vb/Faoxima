@@ -95,6 +95,7 @@ if (is_string($nameProduct)) {
                     <details class="product-tools">
                         <summary class="btn btn-outline btn-sm"><?= \Faoxima\Admin\Web\Support\Icons::icon('sliders') ?> ابزارهای کاتالوگ</summary>
                         <div>
+                            <a href="category.php" class="btn btn-outline"><?= \Faoxima\Admin\Web\Support\Icons::icon('folder') ?> دسته‌بندی پلن‌ها</a>
                             <button onclick="openModal('modal-move-product')" class="btn btn-soft-purple btn-sm">
                                 <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی ردیف
                             </button>
@@ -157,14 +158,15 @@ if (is_string($nameProduct)) {
                                 <td data-label="نام پلن" data-summary="1"><span class="product-name"><?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?></span></td>
                                 <td data-label="قیمت و عرضه" data-summary="1" class="product-prices-cell">
                                     <dl class="product-price-list">
-                                        <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::GROUPS as $role => $label): ?>
+                                        <?php foreach (\Faoxima\Orders\Pricing\PlanPrices::GROUPS as $role => $label):
+                                            if ($prodRole !== '' && $prodRole !== $role) continue; ?>
                                             <div>
                                                 <dt><?= $label ?></dt>
                                                 <?php if (in_array($role, $groups, true)): ?>
                                                     <?php $salePrice = (float) \Faoxima\Orders\Pricing\PlanPrices::forRole($list, $role); ?>
                                                     <dd><?= $salePrice === 0.0 ? 'رایگان' : '<bdi>' . \Faoxima\Admin\Web\Support\Pagination::fx_persian_num(number_format($salePrice)) . '</bdi><small>تومان</small>' ?></dd>
                                                 <?php else: ?>
-                                                    <dd class="product-price-list__off" aria-label="عرضه نمی‌شود" title="عرضه نمی‌شود">—</dd>
+                                                    <dd class="product-price-list__off">عرضه نمی‌شود</dd>
                                                 <?php endif; ?>
                                             </div>
                                         <?php endforeach; ?>

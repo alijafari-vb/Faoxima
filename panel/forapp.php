@@ -353,7 +353,7 @@ unset($adminWebPage);
                                     </table>
                                     <?php
                                     $fxOrderCandKeep = array_merge($fxKeep, ['p' => (int) $fxPg['page'], 'order' => $fxViewOrder]);
-                                    echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html((int) $fxOrderCand['page'] + 1, max(1, (int) $fxOrderCand['pages']), (int) $fxOrderCand['total'], 5, 'forapp.php', $fxOrderCandKeep, 'cpage');
+                                    echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html((int) $fxOrderCand['page'] + 1, max(1, (int) $fxOrderCand['pages']), (int) $fxOrderCand['total'], 5, 'forapp.php', $fxOrderCandKeep, 'cpage', 5);
                                     ?>
                                 </div>
                                 <p class="forapp-candidate-note">این واریزها فقط پیشنهاد هستند؛ اتصال به‌تنهایی پرداخت را تأیید نمی‌کند و تأیید خودکار انجام نمی‌شود.</p>
@@ -507,7 +507,7 @@ unset($adminWebPage);
                                     </table>
                                     <?php
                                     $fxDepositCandKeep = array_merge($fxKeep, ['p' => (int) $fxDpg['page'], 'deposit' => $fxViewDeposit]);
-                                    echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html((int) $fxDepositCand['page'] + 1, max(1, (int) $fxDepositCand['pages']), (int) $fxDepositCand['total'], 5, 'forapp.php', $fxDepositCandKeep, 'cpage');
+                                    echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html((int) $fxDepositCand['page'] + 1, max(1, (int) $fxDepositCand['pages']), (int) $fxDepositCand['total'], 5, 'forapp.php', $fxDepositCandKeep, 'cpage', 5);
                                     ?>
                                 </div>
                                 <p class="forapp-candidate-note">پیشنهادها قطعی نیستند و هیچ پرداختی به‌صورت خودکار تأیید نمی‌شود.</p>

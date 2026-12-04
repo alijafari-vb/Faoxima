@@ -76,7 +76,7 @@ final class WebAccessAndReceiptReview
             $adminAction = 11;
         } elseif ($user['step'] == "getcardremove") {
             $adminAction = 12;
-        } elseif (preg_match('/^rejectrequesta_(\w+)/', $datain, $datagetr)) {
+        } elseif (preg_match('/^rejectrequesta_(\d+)(?::([a-f0-9]{20}))?$/D', $datain, $datagetr)) {
             $adminAction = 13;
         }
 

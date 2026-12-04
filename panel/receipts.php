@@ -185,7 +185,7 @@ $receiptDates = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
                                     $rxViewRow['time'] = \Faoxima\Admin\Web\Pages\ReceiptsRequestHelpers::rxReceiptJdate($row['time'] ?? '');
                                     $rxViewRow['at_updated'] = \Faoxima\Admin\Web\Pages\ReceiptsRequestHelpers::rxReceiptJdate($row['at_updated'] ?? '');
                                     ?>
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="rxOpenView(<?php echo htmlspecialchars(json_encode($rxViewRow, JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>, '<?php echo htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?>')">
+                                    <button type="button" aria-label="مشاهدهٔ مدرک رسید" data-receipt-view class="btn btn-outline btn-sm" onclick="rxOpenView(<?php echo htmlspecialchars(json_encode($rxViewRow, JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>, '<?php echo htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?>')">
                                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('eye', 'svg-icon svg-sm'); ?>
                                     </button>
                                     <?php if ($isWaiting): ?>
@@ -439,5 +439,11 @@ FxBulkSelect.init({
 });
 </script>
 
+<?php if (!empty($rxExtraKeep['order'])): ?>
+<script>window.addEventListener('load', function () {
+    const buttons = document.querySelectorAll('button[data-receipt-view]');
+    if (buttons.length === 1) buttons[0].click();
+});</script>
+<?php endif; ?>
 </body>
 </html>

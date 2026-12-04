@@ -4,21 +4,12 @@ namespace Faoxima\Admin\Web\Pages;
 
 use PDO;
 
-/**
- * Handler stage. Inherited by value: $pdo, $st.
- * Inherited or exported by reference: $cur, $df, $flash, $method, $query, $r, $reqDateKeep, $reqFilterActive, $reqFilterCriteria, $reqFilterDeletable, $reqFilterNote, $reqFilterParams, $reqPage, $reqPages, $reqQ, $reqStatus, $reqStatusActive, $reqStatusOptions, $reqTotal, $result, $rows, $stmt.
- * Returns true to continue the request pipeline, anything else stops it.
- */
 final class CancelserviceRequest
 {
     public static function handle(
-        &$cur,
         &$df,
         &$flash,
-        &$method,
-        $pdo,
-        &$query,
-        &$r,
+        PDO $pdo,
         &$reqDateKeep,
         &$reqFilterActive,
         &$reqFilterCriteria,
@@ -32,10 +23,9 @@ final class CancelserviceRequest
         &$reqStatusActive,
         &$reqStatusOptions,
         &$reqTotal,
+        &$reqType,
         &$result,
-        &$rows,
-        $st,
-        &$stmt
+        &$rows
     ) {
         $result = \Faoxima\Admin\Web\Support\Csrf::fx_admin_require_access($pdo);
         \Faoxima\Admin\Web\Support\Csrf::fx_csrf_guard();
@@ -50,122 +40,9 @@ final class CancelserviceRequest
             \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_redirect('cancelService.php', count($requestedTokens), $deletedCount);
         }
 
-        /* ---------- aggregate all requests ---------- */
-        $prHasSource = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_table_has_col($pdo, 'Payment_report', 'source');
-        $reqQ = trim((string)($_GET['q'] ?? ''));
-        $reqLike = '%' . $reqQ . '%';
-        $rows = [];
-
-        // 1) Payment_report — admin-actionable money requests (bank receipts, wallet charges, crypto, gateway)
-        try {
-            if ($reqQ !== '') {
-                $st = $pdo->prepare("SELECT * FROM Payment_report WHERE id_user LIKE :q1 OR id_order LIKE :q2 OR id_invoice LIKE :q3 ORDER BY id DESC LIMIT 1000");
-                $st->execute([':q1' => $reqLike, ':q2' => $reqLike, ':q3' => $reqLike]);
-            } else {
-                $st = $pdo->query("SELECT * FROM Payment_report ORDER BY id DESC LIMIT 1000");
-            }
-            foreach (($st ? $st->fetchAll(PDO::FETCH_ASSOC) : []) as $r) {
-                $method = (string)($r['Payment_Method'] ?? '');
-                // skip purely automatic/empty rows with no actionable method
-                [$stLabel, $stClass, $stKey] = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_status($r['payment_Status'] ?? '');
-                $src = $prHasSource ? (string)($r['source'] ?? '') : '';
-                $purpose = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_purpose($r['id_order'] ?? '');
-                if ($purpose === '') $purpose = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_purpose($r['id_invoice'] ?? '');
-                $svcUser = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_invoice_username($r['id_invoice'] ?? '');
-                $details = [];
-                if ($method !== '') $details[] = 'روش: ' . \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_method_label($method);
-                if ($purpose !== '') $details[] = $purpose;
-                if ($svcUser !== '') $details[] = 'سرویس: ' . $svcUser;
-                if ($stKey === 'reject' && !empty($r['dec_not_confirmed'])) $details[] = (string)$r['dec_not_confirmed'];
-                $rows[] = [
-                    'sortid'  => 2000000000 + (int)($r['id'] ?? 0),
-                    'sortts'  => \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_ts($r['time'] ?? ''),
-                    'idlabel' => '#' . (int)($r['id'] ?? 0),
-                    'type'    => \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_type($r['id_order'] ?? '', $method),
-                    'source'  => ($src === 'miniapp') ? 'مینی‌اپ' : 'ربات',
-                    'user'    => (string)($r['id_user'] ?? ''),
-                    'details' => implode(' — ', $details),
-                    'amount'  => (int)($r['price'] ?? 0),
-                    'date'    => (string)($r['time'] ?? ''),
-                    'stLabel' => $stLabel, 'stClass' => $stClass, 'stKey' => $stKey,
-                    'pk'      => 'pr:' . (int)($r['id'] ?? 0),
-                    'fdok'    => in_array(strtolower((string)($r['payment_Status'] ?? '')), ['reject', 'rejected', 'expire', 'expired'], true),
-                ];
-            }
-        } catch (\Throwable $e) {
-            $flash['err'] = 'بارگذاری درخواست‌های پرداخت ناموفق بود.';
-            error_log('[requests] payment list failed (' . $e::class . ', ' . $e->getCode() . ')');
-        }
-
-        // 2) cancel_service — service cancel requests
-        try {
-            if ($reqQ !== '') {
-                $st = $pdo->prepare("SELECT * FROM cancel_service WHERE id_user LIKE :q1 OR username LIKE :q2 ORDER BY id DESC LIMIT 2000");
-                $st->execute([':q1' => $reqLike, ':q2' => $reqLike]);
-            } else {
-                $st = $pdo->query("SELECT * FROM cancel_service ORDER BY id DESC LIMIT 2000");
-            }
-            foreach (($st ? $st->fetchAll(PDO::FETCH_ASSOC) : []) as $r) {
-                [$stLabel, $stClass, $stKey] = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_status($r['status'] ?? '');
-                $closed = in_array($r['status'], ['accept', 'reject'], true);
-                $order = !empty($r['id_invoice']) ? ' · شماره سفارش ' . $r['id_invoice'] : '';
-                $rows[] = [
-                    'sortid'  => 1000000000 + (int)($r['id'] ?? 0),
-                    'sortts'  => 0,
-                    'idlabel' => 'C' . (int)($r['id'] ?? 0),
-                    'type'    => 'بازگشت وجه اشتراک',
-                    'source'  => 'فاکسیما',
-                    'user'    => (string)($r['id_user'] ?? ''),
-                    'details' => 'نام اشتراک: ' . (string)($r['username'] ?? '') . $order . (trim((string)($r['description'] ?? '')) !== '' ? ' — ' . (string)$r['description'] : ''),
-                    'amount'  => ($r['status'] === 'accept' ? (int) ($r['refund_amount'] ?? 0) : 0),
-                    'date'    => '',
-                    'stLabel' => $stLabel, 'stClass' => $stClass, 'stKey' => $stKey,
-                    'pk'      => 'cs:' . (int)($r['id'] ?? 0),
-                    'fdok'    => $closed,
-                ];
-            }
-        } catch (\Throwable $e) {}
-
-        // 3) national-net refund requests (invoice waiting for admin approval)
-        try {
-            if ($reqQ !== '') {
-                $st = $pdo->prepare("SELECT id_invoice, id_user, username, name_product, price_product, time_sell FROM invoice WHERE Status = 'nm_refund_pending' AND (id_user LIKE :q1 OR username LIKE :q2 OR id_invoice LIKE :q3) ORDER BY time_sell DESC, id_invoice DESC LIMIT 500");
-                $st->execute([':q1' => $reqLike, ':q2' => $reqLike, ':q3' => $reqLike]);
-            } else {
-                $st = $pdo->query("SELECT id_invoice, id_user, username, name_product, price_product, time_sell FROM invoice WHERE Status = 'nm_refund_pending' ORDER BY time_sell DESC, id_invoice DESC LIMIT 500");
-            }
-            foreach (($st ? $st->fetchAll(PDO::FETCH_ASSOC) : []) as $r) {
-                $refundTs = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_ts($r['time_sell'] ?? '');
-                $rows[] = [
-                    'sortid'  => 1500000000,
-                    'sortts'  => $refundTs,
-                    'idlabel' => (string)($r['id_invoice'] ?? ''),
-                    'type'    => 'بازگشت وجه (نت ملی)',
-                    'source'  => 'ربات',
-                    'user'    => (string)($r['id_user'] ?? ''),
-                    'details' => 'نام اشتراک: ' . (string)($r['username'] ?? '') . ' — ' . (string)($r['name_product'] ?? ''),
-                    'amount'  => (int)($r['price_product'] ?? 0),
-                    'date'    => $refundTs > 0 ? date('Y/m/d H:i:s', $refundTs) : '',
-                    'stLabel' => 'در انتظار', 'stClass' => 'badge-warning', 'stKey' => 'wait',
-                    'pk'      => '',
-                ];
-            }
-        } catch (\Throwable $e) {}
-
-        // newest first
-        usort($rows, function ($a, $b) {
-            $t = ($b['sortts'] ?? 0) <=> ($a['sortts'] ?? 0);
-            if ($t !== 0) return $t;
-            return ($b['sortid'] ?? 0) <=> ($a['sortid'] ?? 0);
-        });
+        $reqQ = \Faoxima\Admin\Web\Support\SearchFilter::fx_search_current();
+        $reqType = is_string($_GET['type'] ?? null) && isset(FinancialRequestIndex::TYPES[$_GET['type']]) ? $_GET['type'] : '';
         $df = \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_resolve();
-        if ($df['active']) {
-            $rows = array_values(array_filter($rows, function ($r) use ($df) {
-                if ((int)($r['sortts'] ?? 0) === 0) return true;
-                return \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_matches_ts((int)$r['sortts'], $df['from'], $df['to']);
-            }));
-        }
-
         $reqStatusOptions = [
             'wait'   => 'در انتظار',
             'ok'     => 'تاییدشده',
@@ -174,44 +51,116 @@ final class CancelserviceRequest
             'other'  => 'سایر',
         ];
         $reqStatus = \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_current();
-        if ($reqStatus !== '') {
-            $rows = array_values(array_filter($rows, function ($r) use ($reqStatus) {
-                return \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_matches($reqStatus, (string)($r['stKey'] ?? ''));
-            }));
-        }
-
-        $reqStatusActive = $reqStatus !== '' && isset($reqStatusOptions[$reqStatus]);
-        $reqFilterActive = $reqQ !== '' || $df['active'] || $reqStatusActive;
+        $reqStatusActive = isset($reqStatusOptions[$reqStatus]);
+        if (!$reqStatusActive) $reqStatus = '';
+        $reqFilterActive = $reqQ !== '' || $df['active'] || $reqStatusActive || $reqType !== '';
         $reqDateKeep = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_date_params('', $df['active']);
-        $reqFilterParams = array_merge(['q' => $reqQ !== '' ? $reqQ : null, 'status' => $reqStatusActive ? $reqStatus : null], $reqDateKeep);
-        $reqFilterCriteria = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_criteria($reqStatusActive ? $reqStatusOptions[$reqStatus] : '', $df, $reqQ);
-        $reqFilterTokens = [];
-        $reqFilterDeletable = 0;
-        foreach ($rows as $r) {
-            if ((string)($r['pk'] ?? '') === '') continue;
-            $reqFilterTokens[] = (string)$r['pk'];
-            if (!empty($r['fdok'])) $reqFilterDeletable++;
+        $reqFilterParams = ['q' => $reqQ, 'status' => $reqStatus, 'type' => $reqType] + $reqDateKeep;
+        $reqFilterCriteria = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_criteria($reqStatusOptions[$reqStatus] ?? '', $df, $reqQ);
+        if ($reqType !== '') $reqFilterCriteria['نوع درخواست'] = FinancialRequestIndex::TYPES[$reqType];
+        $deleteFilter = $reqFilterActive && \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_requested();
+        $index = FinancialRequestIndex::page($pdo, $reqQ, $reqType, $reqStatus, $df, (int)($_GET['p'] ?? 1), $deleteFilter);
+        if ($index['missing']) {
+            $flash['err'] = 'اطلاعات این بخش‌ها در دسترس نیست · ' . implode('، ', $index['missing']);
         }
-        if (\Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_requested()) {
-            $fdMatched = $reqFilterActive ? count($rows) : 0;
-            $fdDeleted = ($reqFilterActive && $reqFilterTokens) ? \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_delete_tokens($pdo, $reqFilterTokens) : 0;
-            \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_redirect('cancelService.php', $reqFilterParams, $fdMatched, $fdDeleted);
+        if ($deleteFilter && !$index['missing']) {
+            $deleted = 0;
+            foreach (array_chunk($index['tokens'], 500) as $chunk) {
+                $deleted += CancelserviceRequestHelpers::fx_req_delete_tokens($pdo, $chunk);
+            }
+            \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_redirect('cancelService.php', $reqFilterParams, $index['total'], $deleted);
         }
-        $reqFilterNote = $reqFilterDeletable < count($rows)
-            ? 'از ' . number_format(count($rows)) . ' نتیجه فیلترشده فقط ' . number_format($reqFilterDeletable) . ' مورد طبق قوانین فعلی قابل حذف است و بقیه حذف نمی‌شوند.'
-            : '';
+        $reqPage = $index['page'];
+        $reqPages = $index['pages'];
+        $reqTotal = $index['total'];
+        $reqFilterDeletable = $index['missing'] ? 0 : $index['deletable'];
+        $reqFilterNote = 'فقط پرداخت‌های ردشده یا منقضی و استردادهای بسته قابل حذف هستند.';
+        $rows = [];
+        $load = static function (string $source, string $table, string $column) use ($pdo, $index): array {
+            $ids = array_column(array_filter($index['references'], static fn ($row) => $row['src'] === $source), 'ref');
+            if (!$ids) return [];
+            $slots = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $pdo->prepare("SELECT * FROM $table WHERE $column IN ($slots)");
+            $stmt->execute($ids);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        };
 
-        foreach ($rows as $i => $r) {
-            $rows[$i]['idlabel'] = (string)($i + 1);
+        // 1) Payment_report — admin-actionable money requests (bank receipts, wallet charges, crypto, gateway)
+        foreach ($load('pr', 'Payment_report', 'id') as $r) {
+            $method = (string)($r['Payment_Method'] ?? '');
+            // skip purely automatic/empty rows with no actionable method
+            [$stLabel, $stClass, $stKey] = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_status($r['payment_Status'] ?? '');
+            $src = (string)($r['source'] ?? '');
+            $purpose = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_purpose($r['id_order'] ?? '');
+            if ($purpose === '') $purpose = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_purpose($r['id_invoice'] ?? '');
+            $svcUser = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_invoice_username($r['id_invoice'] ?? '');
+            $details = [];
+            if ($method !== '') $details[] = 'روش: ' . \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_method_label($method);
+            if ($purpose !== '') $details[] = $purpose;
+            if ($svcUser !== '') $details[] = 'سرویس: ' . $svcUser;
+            if ($stKey === 'reject' && !empty($r['dec_not_confirmed'])) $details[] = (string)$r['dec_not_confirmed'];
+            $rows['pr:' . $r['id']] = [
+                'manual_receipt' => strtolower(trim($method)) === 'cart to cart',
+                'order'   => (string)($r['id_order'] ?? ''),
+                'idlabel' => (string)($r['id_order'] ?: $r['id']),
+                'type'    => \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_type($r['id_order'] ?? '', $method),
+                'source'  => ($src === 'miniapp') ? 'مینی‌اپ' : 'ربات',
+                'user'    => (string)($r['id_user'] ?? ''),
+                'details' => implode(' — ', $details),
+                'amount'  => (int)($r['price'] ?? 0),
+                'date'    => (string)($r['time'] ?? ''),
+                'stLabel' => $stLabel, 'stClass' => $stClass, 'stKey' => $stKey,
+                'pk'      => 'pr:' . (int)($r['id'] ?? 0),
+                'fdok'    => in_array(strtolower((string)($r['payment_Status'] ?? '')), ['reject', 'rejected', 'expire', 'expired'], true),
+            ];
         }
 
-        $reqPerPage = 5;
-        $reqTotal = count($rows);
-        $reqPages = max(1, (int)ceil($reqTotal / $reqPerPage));
-        $reqPage = isset($_GET['p']) ? max(1, (int)$_GET['p']) : 1;
-        if ($reqPage > $reqPages) $reqPage = $reqPages;
-        $rows = array_slice($rows, ($reqPage - 1) * $reqPerPage, $reqPerPage);
+        // 2) cancel_service — service cancel requests
+        foreach ($load('cs', 'cancel_service', 'id') as $r) {
+            [$stLabel, $stClass, $stKey] = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_status($r['status'] ?? '');
+            $closed = in_array($r['status'], ['accept', 'reject'], true);
+            $order = !empty($r['id_invoice']) ? ' · شماره سفارش ' . $r['id_invoice'] : '';
+            $rows['cs:' . $r['id']] = [
+                'review'  => !empty($r['id_invoice']) ? (int)$r['id'] : null,
+                'idlabel' => 'C' . (int)($r['id'] ?? 0),
+                'type'    => 'بازگشت وجه اشتراک',
+                'source'  => 'فاکسیما',
+                'user'    => (string)($r['id_user'] ?? ''),
+                'details' => 'نام اشتراک: ' . (string)($r['username'] ?? '') . $order . (trim((string)($r['description'] ?? '')) !== '' ? ' — ' . (string)$r['description'] : ''),
+                'amount'  => isset($r['refund_amount']) ? (int)$r['refund_amount'] : null,
+                'date'    => !empty($r['resolved_at']) ? date('Y/m/d H:i:s', (int)$r['resolved_at']) : '',
+                'stLabel' => $stLabel, 'stClass' => $stClass, 'stKey' => $stKey,
+                'pk'      => 'cs:' . (int)($r['id'] ?? 0),
+                'fdok'    => $closed,
+            ];
+        }
 
+        // 3) national-net refund requests (invoice waiting for admin approval)
+        foreach ($load('nm', 'invoice', 'id_invoice') as $r) {
+            $refundTs = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_ts($r['time_sell'] ?? '');
+            $rows['nm:' . $r['id_invoice']] = [
+                'idlabel' => (string)($r['id_invoice'] ?? ''),
+                'type'    => 'بازگشت وجه (نت ملی)',
+                'source'  => 'ربات',
+                'user'    => (string)($r['id_user'] ?? ''),
+                'details' => 'نام اشتراک: ' . (string)($r['username'] ?? '') . ' — ' . (string)($r['name_product'] ?? ''),
+                'amount'  => (int)($r['price_product'] ?? 0),
+                'date'    => $refundTs > 0 ? date('Y/m/d H:i:s', $refundTs) : '',
+                'stLabel' => 'در انتظار', 'stClass' => 'badge-warning', 'stKey' => 'wait',
+                'pk'      => '',
+            ];
+        }
+
+        $ordered = [];
+        foreach ($index['references'] as $ref) {
+            $key = $ref['src'] . ':' . $ref['ref'];
+            if (!isset($rows[$key])) continue;
+            $row = $rows[$key];
+            $row['kind'] = $ref['kind'];
+            if ($row['kind'] === 'forapp') $row['type'] = FinancialRequestIndex::TYPES['forapp'];
+            $ordered[] = $row;
+        }
+        $rows = $ordered;
         return true;
     }
 }

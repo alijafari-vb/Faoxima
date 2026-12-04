@@ -163,7 +163,7 @@ unset($adminWebPage);
     </script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>رنگ‌بندی دکمه‌ها — پنل فاکسیما</title>
+    <title>دکمه‌های بخش‌های ربات — پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <script src="js/theme.js?v=dark62" defer></script>
     <style>
@@ -368,7 +368,7 @@ echo json_encode([
 <div class="skb-top">
     <div class="skb-brand">
         <span class="lm"><img src="logo/faoxima.jpg" alt="faoxima" loading="lazy" width="30" height="30"></span>
-        <span>رنگ‌بندی دکمه‌ها</span>
+        <span>دکمه‌های بخش‌های ربات</span>
     </div>
     <div class="skb-top-actions">
         <span class="skb-chip" id="skb-count" title="تعداد دکمه‌های قابل ویرایش در این صفحه">۰ دکمه</span>

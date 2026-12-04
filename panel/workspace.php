@@ -19,6 +19,10 @@ $adminWebPage = 'workspace.php';
 $admin = PanelAccess::current() ?? [];
 $areas = PanelNavigation::areas($admin, $adminnumber ?? null);
 $key = $_GET['area'] ?? '';
+if ($key === 'infrastructure') {
+    header('Location: workspace.php?area=settings', true, 302);
+    exit;
+}
 $area = is_string($key) ? ($areas[$key] ?? null) : null;
 $invalid = $key !== '' && $area === null;
 if ($invalid) {

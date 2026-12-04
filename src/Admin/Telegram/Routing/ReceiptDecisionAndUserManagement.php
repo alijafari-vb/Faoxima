@@ -35,13 +35,13 @@ final class ReceiptDecisionAndUserManagement
             return true;
         }
 
-        if (preg_match('/^cfmreja_(\w+)/', $datain, $datagetr)) {
+        if (preg_match('/^cfmreja_(\d+)(?::([a-f0-9]{20}))?$/D', $datain, $datagetr)) {
             $adminAction = 1;
-        } elseif (preg_match('/^addagentrequest_(\w+)/', $datain, $datagetr)) {
+        } elseif (preg_match('/^addagentrequest_(\d+)(?::([a-f0-9]{20}))?$/D', $datain, $datagetr)) {
             $adminAction = 2;
-        } elseif (preg_match('/^cnclagentreq_(\w+)/', $datain, $datagetr)) {
+        } elseif (preg_match('/^cnclagentreq_(\d+)(?::([a-f0-9]{20}))?$/D', $datain, $datagetr)) {
             $adminAction = 3;
-        } elseif (preg_match('/^cfmacea_(\w+)/', $datain, $datagetr)) {
+        } elseif (preg_match('/^cfmacea_(\d+)(?::([a-f0-9]{20}))?$/D', $datain, $datagetr)) {
             $adminAction = 4;
         }
 

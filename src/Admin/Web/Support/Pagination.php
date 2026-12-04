@@ -51,7 +51,9 @@ final class Pagination
         }
 
         $perPage = $pageSize ?? max(1, $shown);
-        $start = (($page - 1) * $perPage) + 1;
+        $start = $pageSize === null && $page === $pages
+            ? max(1, $total - $shown + 1)
+            : (($page - 1) * $perPage) + 1;
         $end = min($start + $shown - 1, $total);
 
         $info = 'نمایش ' . self::fx_persian_num($start) . ' تا ' . self::fx_persian_num($end) . ' از ' . self::fx_persian_num($total) . ' ردیف';

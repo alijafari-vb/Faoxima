@@ -39,7 +39,7 @@ unset($adminWebPage);
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>تنظیم بنر | پنل فاکسیما</title>
+    <title>بنرهای ربات | پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
     <script src="js/theme.js?v=dark62" defer></script>
@@ -151,7 +151,7 @@ unset($adminWebPage);
                 <div>
                     <div class="page-head__title">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('image', 'svg-icon svg-lg'); ?>
-                        تنظیم بنر
+                        بنرهای ربات
                     </div>
                     <div class="page-head__sub">برای استارت ربات، کارت به کارت و خرید اشتراک، بنر تصویری اختصاصی تنظیم کنید</div>
                 </div>
