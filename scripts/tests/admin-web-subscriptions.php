@@ -58,6 +58,14 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once dirname(__DIR__, 2) . '/panels.php';
 restore_exception_handler();
+ini_set('display_errors', 'stderr');
+ini_set('log_errors', '1');
+ini_set('error_log', '/dev/stderr');
+error_reporting(E_ALL);
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, $e::class . ': ' . $e->getMessage() . PHP_EOL . $e->getTraceAsString() . PHP_EOL);
+    exit(1);
+});
 
 $pdo = new PDO(
     getenv('FAOXIMA_TEST_DSN') ?: throw new RuntimeException('Set FAOXIMA_TEST_DSN to a disposable database.'),
@@ -190,8 +198,9 @@ $fixedExpiry = time() + 8 * 86400;
 $expiryPreview = SubscriptionActions::preview($pdo, $provider, $invoice, $panel, $current, '1', 'expiry', '', 'تغییر تاریخ آزمایشی',
     ['expiry_date' => (string)$fixedExpiry]);
 check(isset($expiryPreview['plan']) && $expiryPreview['plan']['expire'] === $fixedExpiry
-    && $expiryPreview['plan']['data_limit'] === $current['data_limit'] && !$expiryPreview['plan']['reset_usage'], 'Absolute expiry preserves quota and usage');
-check(isset(SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $expiryPreview)['success']), 'Fixed expiry is applied by the real provider driver');
+    && $expiryPreview['plan']['data_limit'] === $current['data_limit'] && !$expiryPreview['plan']['reset_usage'], 'Absolute expiry preserves quota and usage: ' . json_encode($expiryPreview['error'] ?? $expiryPreview['plan'] ?? null));
+$expiryResult = SubscriptionActions::confirm($pdo, $provider, 'Exact-Order', '1', $expiryPreview);
+check(isset($expiryResult['success']), 'Fixed expiry is applied by the real provider driver: ' . json_encode($expiryResult));
 $invoice = SubscriptionsPage::find($pdo, 'Exact-Order');
 $current = SubscriptionsPage::snapshot($pdo, $provider, $invoice, $panel);
 check($current['expire'] === $fixedExpiry, 'Exact expiry does not drift between preview and execution');
