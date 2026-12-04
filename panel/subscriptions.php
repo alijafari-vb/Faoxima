@@ -106,7 +106,7 @@ $archived = null;
 $preview = null;
 $previewError = '';
 $amount = $reason = $selectedAction = '';
-$renewalFields = ['days' => '', 'policy' => 'carry_all', 'trigger' => 'either', 'date' => ''];
+$renewalFields = ['days' => '', 'policy' => 'carry_all', 'trigger' => 'either', 'date' => '', 'expiry_date' => ''];
 if ($id !== '') {
     $invoice = strlen($id) <= 800 ? SubscriptionsPage::find($pdo, $id) : null;
     if ($invoice !== null && $owner !== '' && (string) $invoice['id_user'] !== $owner) {
@@ -238,8 +238,8 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <link rel="stylesheet" href="css/subscriptions.css?v=6">
     <link rel="stylesheet" href="css/activity.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>
-    <link rel="stylesheet" href="css/subscription-detail.css?v=3">
-    <script src="js/subscriptions.js?v=6" defer></script>
+    <link rel="stylesheet" href="css/subscription-detail.css?v=4">
+    <script src="js/subscriptions.js?v=7" defer></script>
 </head>
 <body>
 <section id="container">
