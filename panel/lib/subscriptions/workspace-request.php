@@ -5,11 +5,13 @@ use Faoxima\Services\Subscriptions\ServiceSearch;
 use Faoxima\Services\Subscriptions\SubscriptionInvoice;
 use Faoxima\Services\Subscriptions\SubscriptionTransfer;
 use Faoxima\Services\Subscriptions\SubscriptionAccess;
+use Faoxima\Services\Subscriptions\RelocationPolicy;
+use Faoxima\Services\Subscriptions\SubscriptionRelocation;
 use Faoxima\Services\Fulfillment\DeliveryState;
 
 $workspaceScope = SubscriptionWorkspace::scope($invoice);
 $workspaceTokens = array_filter($_SESSION['fx_sub_workspace_tokens'] ?? [], static fn(array $v): bool => ($v['until'] ?? 0) > time());
-$workspaceActions = ['workspace_note','workspace_qr','workspace_send','workspace_transfer','workspace_rotate'];
+$workspaceActions = ['workspace_note','workspace_qr','workspace_send','workspace_transfer','workspace_rotate','workspace_move'];
 $workspaceReady = false;
 $workspaceNotes = $workspaceSamples = [];
 try {
@@ -19,6 +21,25 @@ try {
     $workspaceReady = true;
 } catch (Throwable $e) {
     error_log('[subscription workspace] storage unavailable: ' . $e::class);
+}
+$workspaceDestinations = [];
+$workspaceOwner = $workspaceSetting = [];
+if ($workspaceReady && SubscriptionWorkspace::verifiedIdentity($invoice, $snapshot) && $snapshot['status'] === 'active') {
+    try {
+        $ownerQuery = $pdo->prepare('SELECT * FROM user WHERE id = ?');
+        $ownerQuery->execute([$invoice['id_user']]);
+        $workspaceOwner = $ownerQuery->fetch(PDO::FETCH_ASSOC) ?: [];
+        $workspaceSetting = $pdo->query('SELECT * FROM setting LIMIT 1')->fetch(PDO::FETCH_ASSOC) ?: [];
+        if ($workspaceOwner !== [] && $workspaceSetting !== [] && RelocationPolicy::quote($workspaceSetting, $workspaceOwner, [])['limit_left'] !== 0) {
+            foreach (RelocationPolicy::destinations($pdo, $panel, $workspaceOwner, false) as $destination) {
+                $workspaceDestinations[(string)$destination['code_panel']] = [
+                    'panel'=>$destination, 'price'=>RelocationPolicy::quote($workspaceSetting, $workspaceOwner, $destination)['price'],
+                ];
+            }
+        }
+    } catch (Throwable $e) {
+        $workspaceDestinations = [];
+    }
 }
 if (in_array($action, $workspaceActions, true)) {
     $key = $input($_POST, 'workspace_token');
@@ -51,6 +72,26 @@ if (in_array($action, $workspaceActions, true)) {
                         }
                     } else {
                         $feedback = ['error'=>'شناسهٔ کاربر مقصد معتبر نیست.'];
+                    }
+                } elseif ($action === 'workspace_move') {
+                    $destinationCode = $input($_POST, 'destination');
+                    $target = $workspaceDestinations[$destinationCode] ?? null;
+                    if ($target !== null && isset($entry['quotes'][$destinationCode]) && $entry['quotes'][$destinationCode] === $target['price']) {
+                        $remote = $provider->DataUser($invoice['Service_location'], $invoice['username'], 'links', $id);
+                        $payload = RelocationPolicy::provisioning($pdo, $invoice, $workspaceOwner, $target['panel'], is_array($remote) ? $remote : []);
+                        if (isset($payload['error'])) {
+                            $feedback = ['error'=>$payload['error']];
+                        } else {
+                            SubscriptionWorkspace::addNote($pdo, $invoice, $adminId, 'درخواست تغییر موقعیت اشتراک');
+                            $result = SubscriptionRelocation::move($pdo, $provider, $invoice, $workspaceOwner, $panel, $target['panel'], $payload, $target['price'], $workspaceSetting);
+                            $reference = (string)($result['operation_id'] ?? '');
+                            $feedback = isset($result['error'])
+                                ? ['error'=>$result['error'] . ' ' . $reference]
+                                : ['success'=>'موقعیت اشتراک تغییر کرد. شماره پیگیری: ' . $reference];
+                            if (!isset($result['error'])) $back = $url(['id'=>$id, 'owner'=>$ownerId]);
+                        }
+                    } else {
+                        $feedback = ['error'=>'مقصد یا هزینه تغییر کرده است. صفحه را دوباره باز کنید.'];
                     }
                 } elseif ($action === 'workspace_rotate' && ($panel['type'] ?? '') === 'rebecca'
                     && in_array($snapshot['status'], ['active','limited','expired'], true)) {
@@ -114,6 +155,6 @@ if (in_array($action, $workspaceActions, true)) {
 $workspaceFormTokens = [];
 foreach ($workspaceActions as $workspaceAction) {
     $workspaceFormTokens[$workspaceAction] = $token = bin2hex(random_bytes(24));
-    $workspaceTokens[$token] = ['scope'=>$workspaceScope, 'admin'=>$adminId, 'action'=>$workspaceAction, 'until'=>time()+900];
+    $workspaceTokens[$token] = ['scope'=>$workspaceScope, 'admin'=>$adminId, 'action'=>$workspaceAction, 'until'=>time()+900, 'quotes'=>$workspaceAction === 'workspace_move' ? array_map(static fn(array $d): int => $d['price'], $workspaceDestinations) : []];
 }
 $_SESSION['fx_sub_workspace_tokens'] = array_slice($workspaceTokens, -32, null, true);
