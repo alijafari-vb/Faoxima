@@ -10,6 +10,8 @@ php=${PHP_BIN:-/usr/bin/php8.3}
 service=${FPM_SERVICE:-php8.3-fpm}
 oldest=ce8f7737b01357bd3c67efffeb9170a16c83aeea
 bases=(
+    0e5b03b05afd2b42117a348934f879298829b49d
+    5ff56945eb69201e94ec97a9c97a7cc9e8e4b40c
     380ddb6561f3cd106e3d3de255cfb027cf6d96d0
     f8bdecc0cc0ade4d3c6bbdc808268d0a284530eb
     8cf3c20909fbc903797f295af858206e3775a9a3
@@ -99,6 +101,7 @@ require 'config.php';
 if (!$pdo instanceof PDO) throw new RuntimeException('Database unavailable');
 Faoxima\Admin\Agents\AgentRequests::ensureSchema($pdo);
 Faoxima\Services\Fulfillment\SubscriptionRefunds::ensureSchema($pdo);
+Faoxima\Admin\Web\Pages\SubscriptionWorkspace::ensureSchema($pdo);
 echo "\nADMIN_SCHEMA_READY\n";
 PHP
 grep -qx ADMIN_SCHEMA_READY "$backup/schema.log"
