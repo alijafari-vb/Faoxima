@@ -43,6 +43,12 @@
                 input.focus();
             });
         }
+        for (const button of form.querySelectorAll('[data-days-preset]')) {
+            button.addEventListener('click', () => {
+                form.elements.days.value = button.dataset.daysPreset;
+                form.elements.days.focus();
+            });
+        }
         form.addEventListener('change', updateAmount);
         updateAmount();
     }
