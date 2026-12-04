@@ -237,8 +237,8 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <link rel="stylesheet" href="css/subscriptions.css?v=6">
     <link rel="stylesheet" href="css/activity.css?v=contrast1">
     <script src="js/theme.js?v=contrast1" defer></script>
-    <link rel="stylesheet" href="css/subscription-detail.css?v=1">
-    <script src="js/subscriptions.js?v=4" defer></script>
+    <link rel="stylesheet" href="css/subscription-detail.css?v=2">
+    <script src="js/subscriptions.js?v=5" defer></script>
 </head>
 <body>
 <section id="container">
@@ -284,6 +284,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
                 <a href="#subscription-details"><?= Icons::icon('circle-info') ?> جزئیات اشتراک</a>
                 <?php if ($actions !== []): ?><a href="#subscription-operations"><?= Icons::icon('sliders') ?> عملیات اشتراک</a><?php endif; ?>
                 <?php if ($history['reservations'] !== []): ?><a href="#subscription-reservations"><?= Icons::icon('hourglass') ?> رزروها</a><?php endif; ?>
+                <a href="#subscription-diagnostics"><?= Icons::icon('server') ?> عیب‌یابی</a>
                 <a href="#activity-history"><?= Icons::icon('clock') ?> سوابق فعالیت</a>
             </nav>
         <?php endif; ?>
@@ -299,6 +300,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <?php if ($invoice !== null): ?>
         <div id="subscription-details" class="fx-workspace">
             <?php require __DIR__ . '/lib/subscriptions/detail.php'; ?>
+            <?php require __DIR__ . '/lib/subscriptions/workspace.php'; ?>
             <?php require __DIR__ . '/lib/subscriptions/actions.php'; ?>
             <?php require __DIR__ . '/lib/subscriptions/history.php'; ?>
         </div>
