@@ -4,11 +4,12 @@ use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Services\Subscriptions\ServiceSearch;
 use Faoxima\Services\Subscriptions\SubscriptionInvoice;
 use Faoxima\Services\Subscriptions\SubscriptionTransfer;
+use Faoxima\Services\Subscriptions\SubscriptionAccess;
 use Faoxima\Services\Fulfillment\DeliveryState;
 
 $workspaceScope = SubscriptionWorkspace::scope($invoice);
 $workspaceTokens = array_filter($_SESSION['fx_sub_workspace_tokens'] ?? [], static fn(array $v): bool => ($v['until'] ?? 0) > time());
-$workspaceActions = ['workspace_note','workspace_qr','workspace_send','workspace_transfer'];
+$workspaceActions = ['workspace_note','workspace_qr','workspace_send','workspace_transfer','workspace_rotate'];
 $workspaceReady = false;
 $workspaceNotes = $workspaceSamples = [];
 try {
@@ -51,6 +52,17 @@ if (in_array($action, $workspaceActions, true)) {
                     } else {
                         $feedback = ['error'=>'شناسهٔ کاربر مقصد معتبر نیست.'];
                     }
+                } elseif ($action === 'workspace_rotate' && ($panel['type'] ?? '') === 'rebecca'
+                    && in_array($snapshot['status'], ['active','limited','expired'], true)) {
+                    SubscriptionWorkspace::addNote($pdo, $invoice, $adminId, 'درخواست بازنشانی لینک اتصال');
+                    try {
+                        $rotated = SubscriptionAccess::rotate($pdo, $provider, $invoice, $panel);
+                        $feedback = ($rotated['status'] ?? '') === 'successful'
+                            ? ['success'=>'لینک اتصال تغییر کرد. لینک جدید را از جزئیات دریافت کنید.']
+                            : ['notice'=>'تعویض لینک تأیید نشد؛ قبل از تکرار بررسی کنید.'];
+                    } finally {
+                        SubscriptionInvoice::releaseChange($pdo, $id);
+                    }
                 } elseif (SubscriptionInvoice::holdChange($pdo, $id)) {
                     try {
                         $current = SubscriptionsPage::find($pdo, $id);
@@ -77,7 +89,11 @@ if (in_array($action, $workspaceActions, true)) {
                                     SubscriptionWorkspace::addNote($pdo, $current, $adminId, 'درخواست ارسال لینک به مالک فعلی');
                                     $delivery = sendmessage($ownerId, 'لینک اتصال اشتراک شما:' . "\n" . htmlspecialchars($fresh['link'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), null, 'HTML');
                                     $state = DeliveryState::deliveryResultState($delivery);
-                                    $feedback = $state === 'completed' ? ['success'=>'ارسال لینک تأیید شد.'] : ['notice'=>'نتیجه ارسال قطعی نیست؛ پیش از ارسال مجدد بررسی کنید.'];
+                                    $feedback = match ($state) {
+                                        'confirmed' => ['success'=>'ارسال لینک تأیید شد.'],
+                                        'failed' => ['error'=>'ارسال لینک ناموفق بود.'],
+                                        default => ['notice'=>'نتیجه ارسال قطعی نیست؛ پیش از ارسال مجدد بررسی کنید.'],
+                                    };
                                 }
                             }
                         }
