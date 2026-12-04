@@ -201,7 +201,7 @@ check(SubscriptionWorkspace::addNote($pdo, $invoice, '1', 'یادداشت آزم
     && !SubscriptionWorkspace::addNote($pdo, $invoice, '1', 'https://secret.test/token'), 'Private notes reject URLs');
 check(count(SubscriptionWorkspace::notes($pdo, $invoice)) === 1
     && SubscriptionWorkspace::notes($pdo, array_replace($invoice, ['id_user'=>'46'])) === [], 'Notes are isolated by subscription identity');
-$sampleTime = time() - 43200;
+$sampleTime = intdiv(time(), 21600) * 21600 - 43200 + 10;
 SubscriptionWorkspace::record($pdo, $invoice, array_replace($current, ['checked_at'=>$sampleTime, 'used_traffic'=>100]));
 SubscriptionWorkspace::record($pdo, $invoice, array_replace($current, ['checked_at'=>$sampleTime+1, 'used_traffic'=>200]));
 SubscriptionWorkspace::record($pdo, $invoice, array_replace($current, ['checked_at'=>$sampleTime, 'used_traffic'=>999]));
