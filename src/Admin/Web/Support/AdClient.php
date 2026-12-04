@@ -203,28 +203,6 @@ final class AdClient
 
     public static function fx_ad_fetch(string $slot): ?array
     {
-        $slot = $slot === 'banner' ? 'banner' : 'modal';
-        $domain = \Faoxima\Admin\Web\Support\AdBoot::fx_ad_gate();
-        $version = trim((string)@file_get_contents((dirname(__DIR__, 4) . '/panel/lib') . '/../../version'));
-        if (!preg_match('/^v?[0-9A-Za-z.\-]{1,20}$/', $version)) {
-            $version = '';
-        }
-        $query = http_build_query([
-            'placement' => $slot === 'banner' ? 'login_banner' : 'post_login_modal',
-            'locale' => 'fa',
-            'panel_version' => ltrim($version, 'vV'),
-            '_' => bin2hex(random_bytes(8)),
-        ], '', '&', PHP_QUERY_RFC3986);
-        $url = 'https://' . $domain . self::fx_ad_endpoint_path() . '?' . $query;
-
-        $body = self::fx_ad_fetch_raw($url);
-        if ($body === null) {
-            return null;
-        }
-        $doc = json_decode($body, true, 12);
-        if (!is_array($doc)) {
-            return null;
-        }
-        return self::fx_ad_parse($doc, $slot);
+        return null;
     }
 }

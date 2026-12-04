@@ -11,7 +11,7 @@ final class BrandHandler extends \Faoxima\Api\Handlers\BaseHandler
 
     public $mode = 'info';
 
-    private const DEFAULT_NAME = 'faoxima';
+    private const DEFAULT_NAME = 'ربات فروش';
     public function handle(): void
     {
         switch ($this->mode) {
@@ -49,7 +49,7 @@ final class BrandHandler extends \Faoxima\Api\Handlers\BaseHandler
         $mode = strtolower(trim(self::readSetting('brand_mode', 'dark')));
 
         if ($name === '') $name = self::DEFAULT_NAME;
-        if ($mark === '') $mark = 'M';
+        if ($mark === '') $mark = 'S';
         if (!preg_match('/^#[0-9a-fA-F]{6}$/', $accent)) $accent = '#7c5cff';
         if ($mode !== 'dark' && $mode !== 'light') $mode = 'dark';
         if (!in_array($state, ['default', 'custom', 'initials'], true)) $state = 'default';
@@ -60,7 +60,7 @@ final class BrandHandler extends \Faoxima\Api\Handlers\BaseHandler
         $logoUrl = '';
         if ($logo !== '') {
             $candidate = dirname(__DIR__, 3) . '/app/assets/branding/' . basename($logo);
-            if (is_file($candidate)) {
+            if (basename($logo) !== 'default_logo.jpg' && is_file($candidate)) {
                 $logoUrl = self::imageDataUri($candidate);
             }
         }
@@ -73,14 +73,8 @@ final class BrandHandler extends \Faoxima\Api\Handlers\BaseHandler
             $state = 'initials';
         }
 
-        $isDefaultLogo = ($state === 'default');
-        if ($isDefaultLogo) {
-            $logoUrl = self::imageDataUri(dirname(__DIR__, 3) . '/app/assets/branding/default_logo.jpg');
-            if ($logoUrl === '') {
-                $state = 'initials';
-                $isDefaultLogo = false;
-            }
-        }
+        if ($state === 'default') $state = 'initials';
+        $isDefaultLogo = false;
 
         return [
             'name'             => $name,

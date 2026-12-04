@@ -33,9 +33,9 @@ $apiUrl = $apiPath;
 $brandAppVersion = trim((string)@file_get_contents(__DIR__ . '/version')) ?: '1.3.5';
 
 
-const FX_DEFAULT_BRAND_NAME = 'faoxima';
+const FX_DEFAULT_BRAND_NAME = 'ربات فروش';
 $brandName = FX_DEFAULT_BRAND_NAME;
-$brandMark = 'M';
+$brandMark = 'S';
 $brandTitle = '';
 $brandLogoUrl = '';
 $brandLogoState = 'default';
@@ -71,7 +71,7 @@ if (is_file(__DIR__ . '/../config.php') && is_file(__DIR__ . '/../function.php')
             if (is_array($logoRow) && isset($logoRow['value']) && $logoRow['value'] !== '') {
                 $logoBasename = basename((string)$logoRow['value']);
                 $logoPath = __DIR__ . '/assets/branding/' . $logoBasename;
-                if (is_file($logoPath)) {
+                if ($logoBasename !== 'default_logo.jpg' && is_file($logoPath)) {
                     $logoInfo = @getimagesize($logoPath);
                     $logoMime = is_array($logoInfo) ? (string)($logoInfo['mime'] ?? '') : '';
                     $logoBytes = @file_get_contents($logoPath);
@@ -103,18 +103,8 @@ if ($brandLogoUrl !== '') {
     $brandLogoState = 'initials';
 }
 
-$brandIsDefaultLogo = ($brandLogoState === 'default');
-if ($brandIsDefaultLogo) {
-    $defaultLogoPath = __DIR__ . '/assets/branding/default_logo.jpg';
-    $defaultLogoBytes = @file_get_contents($defaultLogoPath);
-    if (is_string($defaultLogoBytes) && $defaultLogoBytes !== '') {
-        $brandLogoUrl = 'data:image/jpeg;base64,' . base64_encode($defaultLogoBytes);
-    } else {
-        $brandLogoUrl = '';
-        $brandLogoState = 'initials';
-        $brandIsDefaultLogo = false;
-    }
-}
+if ($brandLogoState === 'default') { $brandLogoState = 'initials'; }
+$brandIsDefaultLogo = false;
 
 $version = $brandAppVersion;
 $qrEnabled = $qrEnabled ?? true;
@@ -160,7 +150,7 @@ $jsUrl       = htmlspecialchars($assetPrefix . 'assets/v1.3.5/app.js?v=' . \Faox
     <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
-    <title>فاکسیما — Faoxima</title>
+    <title>ربات فروش</title>
     <base href="<?php echo htmlspecialchars($prefix, ENT_QUOTES); ?>" />
 
 
@@ -410,7 +400,7 @@ $jsUrl       = htmlspecialchars($assetPrefix . 'assets/v1.3.5/app.js?v=' . \Faox
             <article class="card card-window">
                 <header class="card-window-bar">
                     <span class="dots"><span></span><span></span><span></span></span>
-                    <span class="window-url">faoxima/loading</span>
+                    <span class="window-url">app/loading</span>
                 </header>
                 <div class="card-body">
                     <div class="skeleton skeleton-row"></div>

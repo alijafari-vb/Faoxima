@@ -133,7 +133,7 @@ function showInitialSkeleton() {
         <article class="card card-window">
             <header class="card-window-bar">
                 <span class="dots"><span></span><span></span><span></span></span>
-                <span class="window-url">faoxima/loading</span>
+                <span class="window-url">app/loading</span>
             </header>
             <div class="card-body">
                 <div class="skeleton skeleton-row"></div>

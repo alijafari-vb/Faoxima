@@ -452,7 +452,7 @@ if ($isRootExecution) {
                 $botUsername = (string) $tgBot['details']['result']['username'];
                 $welcome = rx_telegram_request($tgBotToken, 'sendMessage', [
                     'chat_id' => $tgAdminId,
-                    'text' => 'نصب فاکسیما با موفقیت انجام شد و شما به عنوان مدیر اصلی ثبت شدید.',
+                    'text' => 'نصب ربات با موفقیت انجام شد و شما به عنوان مدیر اصلی ثبت شدید.',
                     'reply_markup' => json_encode(['inline_keyboard' => [[['text' => 'شروع ربات', 'callback_data' => 'start']]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ], 10);
                 if (empty($welcome['ok'])) {
@@ -480,7 +480,7 @@ if ($isRootExecution) {
             }
         }
     }
-    $pageTitle = 'نصب و راه‌اندازی فاکسیما';
+    $pageTitle = 'نصب و راه‌اندازی ربات';
 }
 $assetVersion = (string) max(
     (int) @filemtime(__DIR__ . '/assets/installer.css'),
@@ -502,16 +502,16 @@ $assetVersion = (string) max(
 <div class="ambient ambient-two"></div>
 <div class="app-shell">
     <header class="app-header">
-        <a class="brand" href="./" aria-label="فاکسیما">
-            <span class="brand-mark"><img src="assets/img/faoxima.jpg" alt=""></span>
-            <span class="brand-copy"><strong>فاکسیما</strong><small>راه‌اندازی امن ربات</small></span>
+        <a class="brand" href="./" aria-label="نصب ربات">
+            <span class="brand-mark" aria-hidden="true"><svg><use href="#i-terminal"/></svg></span>
+            <span class="brand-copy"><strong>نصب ربات</strong><small>راه‌اندازی امن ربات</small></span>
         </a>
         <span class="installer-label"><svg><use href="#i-terminal"/></svg> Installer</span>
     </header>
     <main class="app-main">
         <div class="hero">
             <span class="eyebrow">راه‌اندازی مرحله‌به‌مرحله</span>
-            <h1>نصب و راه‌اندازی فاکسیما</h1>
+            <h1>نصب و راه‌اندازی ربات</h1>
             <p>چند مرحله کوتاه تا ربات شما با تنظیمات امن و بررسی‌شده آماده استفاده شود.</p>
         </div>
 
@@ -566,7 +566,7 @@ $assetVersion = (string) max(
             </div>
         <?php endif; ?>
     </main>
-    <footer class="app-footer"><span>Faoxima Installer</span><span>راه‌اندازی ساده، امن و قابل بررسی</span></footer>
+    <footer class="app-footer"><span>Bot Installer</span><span>راه‌اندازی ساده، امن و قابل بررسی</span></footer>
 </div>
 <div class="install-loading" id="install-loading" hidden aria-live="polite">
     <div class="loading-panel"><span class="loading-orbit"><svg><use href="#i-cog"/></svg></span><h2>در حال آماده‌سازی ربات…</h2><p>درخواست واقعی نصب در حال پردازش است. این صفحه را نبندید.</p><div class="loading-line"><span></span></div><div class="loading-recovery" id="install-loading-recovery" hidden><p>پاسخ سرور بیش از حد انتظار طول کشیده است. ممکن است نصب هنوز در حال انجام باشد یا ارتباط قطع شده باشد.</p><div class="loading-recovery-actions"><a class="btn btn-primary" href="index.php"><svg><use href="#i-refresh"/></svg>بررسی وضعیت نصب</a><button type="button" class="btn btn-secondary" id="install-loading-dismiss"><svg><use href="#i-arrow-right"/></svg>بازگشت به فرم</button></div></div></div>
