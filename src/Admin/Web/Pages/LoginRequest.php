@@ -79,7 +79,7 @@ final class LoginRequest
                     session_write_close();
 
 
-                    header('Location: index.php', true, 302);
+                    header('Location: ' . \Faoxima\Admin\Web\Support\PanelAccess::afterLogin($_GET['next'] ?? null, $current, $GLOBALS['adminnumber'] ?? null), true, 303);
 
 
                     ignore_user_abort(true);

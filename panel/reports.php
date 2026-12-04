@@ -15,11 +15,13 @@ require_once dirname(__DIR__) . '/jdf.php';
 
 $error = '';
 $data = null;
+$recordScope = is_string($_GET['scope'] ?? null) && in_array($_GET['scope'], ['members', 'outgoing', 'unassigned'], true) ? $_GET['scope'] : '';
 try {
     $filter = PanelReport::filters($_GET);
+    if (($_GET['download'] ?? '') === 'records') PanelReport::downloadRecords($pdo, $filter, $recordScope);
     $showRecords = ($_GET['view'] ?? '') === 'records' && !isset($_GET['download']);
     $recordPage = filter_var($_GET['p'] ?? 1, FILTER_VALIDATE_INT);
-    $data = PanelReport::load($pdo, $filter, $showRecords ? max(1, (int) $recordPage) : null);
+    $data = PanelReport::load($pdo, $filter, $showRecords ? max(1, (int) $recordPage) : null, $recordScope);
     if (($_GET['download'] ?? null) === 'csv') {
         PanelReport::downloadCsv($filter, $data);
     }
@@ -36,6 +38,7 @@ $number = static fn ($value): string => Pagination::fx_persian_num(number_format
 $day = static fn (DateTimeImmutable $value): string => jdate('Y/m/d', $value->getTimestamp());
 $displayPeriod = $error !== '' && ($_GET['period'] ?? null) === 'custom' ? 'custom' : $filter['period'];
 $activeFilters = ['tab' => $filter['tab'], 'kind' => $filter['kind'], 'dimension' => $filter['dimension']];
+if ($filter['tab'] === 'sales') $activeFilters['group_by'] = $filter['group_by'];
 if ($filter['tab'] === 'manual_sales') {
     $activeFilters['manual_view'] = $filter['manual_view'];
 }
@@ -44,13 +47,13 @@ $rangeLabel = $day($filter['from']) . ' تا ' . $day($filter['to']);
 $periodLinks = ['period' => $filter['period'], 'from' => $filter['from']->format('Y-m-d'), 'to' => $filter['to']->format('Y-m-d')];
 $reportLink = static fn (array $extra): string => 'reports.php?' . http_build_query($extra + $periodLinks);
 $overview = [
-    ['تعداد ثبت‌ها', $data['all']['quantity'] ?? 0, 'list', false],
-    ['کاربران یکتا', $data['all']['members'] ?? 0, 'users', false],
+    ['تعداد ثبت‌ها', $data['all']['quantity'] ?? 0, 'list', false, ''],
+    ['کاربران یکتا', $data['all']['members'] ?? 0, 'users', false, 'members'],
 ];
 if ($unit) {
-    $overview[] = [$data['amountLabel'], $data['all']['net'], 'wallet', true];
+    $overview[] = [$data['amountLabel'], $data['all']['net'], 'wallet', true, ''];
     if (in_array($filter['tab'], ['sales', 'wallet'], true) || (int) $data['all']['outgoing'] > 0) {
-        $overview[] = ['مبالغ کاهشی', $data['all']['outgoing'], 'arrow-down', true];
+        $overview[] = ['مبالغ کاهشی', $data['all']['outgoing'], 'arrow-down', true, 'outgoing'];
     }
 }
 $trend = [];
@@ -79,8 +82,8 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>گزارش‌ها و تحلیل | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
-    <link rel="stylesheet" href="css/admin-workspace.css?v=4">
-    <script src="js/theme.js?v=workspace1" defer></script>
+    <link rel="stylesheet" href="css/admin-workspace.css?v=5">
+    <script src="js/theme.js?v=appearance1" defer></script>
     <script src="js/admin-workspace.js?v=1" defer></script>
 </head>
 <body>
@@ -103,9 +106,17 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
                 <a href="<?= $escape($reportLink(['tab' => $key])) ?>"<?= $filter['tab'] === $key ? ' aria-current="page"' : '' ?>><?= $label ?></a>
             <?php endforeach; ?>
         </nav>
+        <?php if ($filter['tab'] === 'sales'): ?>
+            <nav class="aw-tabs" aria-label="تفکیک فروش">
+                <?php foreach (['panel' => 'بر اساس موقعیت', 'product' => 'بر اساس پلن'] as $groupBy => $groupLabel): ?>
+                    <a href="<?= $escape($reportLink(['group_by' => $groupBy, 'dimension' => ''] + $activeFilters)) ?>"<?= $filter['group_by'] === $groupBy ? ' aria-current="page"' : '' ?>><?= $groupLabel ?></a>
+                <?php endforeach; ?>
+            </nav>
+        <?php endif; ?>
 
         <form class="aw-card aw-filter" method="get" action="reports.php" aria-label="فیلترهای گزارش">
             <input type="hidden" name="tab" value="<?= $escape($filter['tab']) ?>">
+            <?php if ($filter['tab'] === 'sales'): ?><input type="hidden" name="group_by" value="<?= $filter['group_by'] ?>"><?php endif; ?>
             <?php if ($filter['tab'] === 'manual_sales'): ?>
                 <label>نوع گزارش فروش دستی
                     <select name="manual_view" data-native-select>
@@ -152,11 +163,11 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
             <p class="aw-notice aw-notice--error" role="alert"><?= $escape($error) ?></p>
         <?php elseif ($data !== null): ?>
             <div class="aw-metrics">
-                <?php foreach ($overview as [$label, $value, $icon, $money]): ?>
-                    <div class="aw-card aw-metric"><span class="aw-metric__icon"><?= Icons::icon($icon) ?></span>
+                <?php foreach ($overview as [$label, $value, $icon, $money, $scope]): ?>
+                    <a class="aw-card aw-metric" href="<?= $escape($reportLink(['view' => 'records', 'scope' => $scope] + $activeFilters)) ?>#report-records"><span class="aw-metric__icon"><?= Icons::icon($icon) ?></span>
                         <div><span class="aw-metric__label"><?= $escape($label) ?></span>
                             <strong><bdi><?= $number($value) ?></bdi><?php if ($money): ?> <small>تومان</small><?php endif; ?></strong></div>
-                    </div>
+                    </a>
                 <?php endforeach; ?>
             </div>
             <?php if ((int) $data['all']['quantity'] === 0): ?>
@@ -166,13 +177,18 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
                     <a class="btn btn-outline" href="<?= $escape($reportLink(['view' => 'records'] + $activeFilters)) ?>#report-records"><?= Icons::icon('list') ?> ردیف‌های تشکیل‌دهندهٔ گزارش</a>
                 <?php else: $records = $data['records']; ?>
                     <section class="aw-card aw-report-card" id="report-records">
-                        <header class="aw-card__head"><h2>ردیف‌های گزارش</h2>
-                            <a class="text-link" href="<?= $escape($reportLink($activeFilters)) ?>">بستن جزئیات</a></header>
+                        <header class="aw-card__head"><h2><?= match ($recordScope) { 'members' => 'کاربران یکتای گزارش', 'outgoing' => 'ردیف‌های مبالغ کاهشی', 'unassigned' => 'ردیف‌های فاقد گروه', default => 'ردیف‌های گزارش' } ?></h2>
+                            <div class="aw-filter__actions">
+                                <a class="text-link" href="<?= $escape($reportLink(['download' => 'records', 'scope' => $recordScope] + $activeFilters)) ?>">CSV ردیف‌ها</a>
+                                <a class="text-link" href="<?= $escape($reportLink($activeFilters)) ?>">بستن جزئیات</a>
+                            </div>
+                        </header>
+                        <?php if (!$records['rows']): ?><p class="aw-note">در این نما ردیفی ثبت نشده است.</p><?php endif; ?>
                         <div class="aw-table-wrap"><table class="aw-table aw-records">
                             <thead><tr><th>زمان</th><th>نوع و مرجع ثبت</th><th>کاربر</th><?php if ($unit): ?><th>مبلغ (تومان)</th><?php endif; ?></tr></thead>
                             <tbody><?php foreach ($records['rows'] as $entry):
                                 $reference = (string) $entry['reference'];
-                                $source = match ($filter['tab']) {
+                                $source = $recordScope === 'members' ? 'user.php?id=' . rawurlencode($reference) : match ($filter['tab']) {
                                     'sales' => in_array($entry['kind'], ['purchase','refund'], true)
                                         ? 'invoice.php?q=' . rawurlencode('order:' . $reference)
                                         : 'service.php?q=' . rawurlencode('operation:' . $reference),
@@ -182,7 +198,7 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
                                 };
                             ?>
                                 <tr><td data-label="زمان"><bdi><?= $escape(jdate('Y/m/d H:i', (int) $entry['event_at'])) ?></bdi></td>
-                                    <td data-label="نوع و مرجع"><?= $escape($data['kindOptions'][$entry['kind']] ?? $entry['kind']) ?> · <?php if ($source !== '' && $reference !== ''): ?>
+                                    <td data-label="نوع و مرجع"><?= $escape($entry['kind'] === 'member' ? 'کاربر' : ($data['kindOptions'][$entry['kind']] ?? $entry['kind'])) ?> · <?php if ($source !== '' && $reference !== ''): ?>
                                         <a href="<?= $escape($source) ?>"><bdi><?= $escape($reference) ?></bdi></a>
                                     <?php else: ?><bdi><?= $escape($reference ?: '—') ?></bdi><?php endif; ?></td>
                                     <td data-label="کاربر"><?php if (ctype_digit((string) $entry['member_id'])): ?>
@@ -191,7 +207,7 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
                                     <?php if ($unit): ?><td data-label="تومان"><bdi><?= $number($entry['amount']) ?></bdi></td><?php endif; ?></tr>
                             <?php endforeach; ?></tbody>
                         </table></div>
-                        <?= Pagination::fx_pager_html($records['page'], $records['pages'], (int) $data['all']['quantity'], count($records['rows']), 'reports.php', ['view' => 'records'] + $activeFilters + $periodLinks, pageSize: $records['pageSize']) ?>
+                        <?= Pagination::fx_pager_html($records['page'], $records['pages'], $records['total'], count($records['rows']), 'reports.php', ['view' => 'records', 'scope' => $recordScope] + $activeFilters + $periodLinks, pageSize: $records['pageSize']) ?>
                     </section>
                 <?php endif; ?>
                 <section class="aw-card aw-report-card" aria-labelledby="trend-title">
@@ -206,7 +222,11 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
                     <details class="aw-trend-data"><summary>جدول روند</summary>
                         <div class="aw-table-wrap"><table class="aw-table">
                             <thead><tr><th>تاریخ</th><th>تعداد</th><?php if ($unit): ?><th>گردش مبلغ (تومان)</th><?php endif; ?></tr></thead>
-                            <tbody><?php foreach ($trend as $point): ?><tr><td><bdi><?= $escape($monthly ? $point['date']->format('Y-m') : $day($point['date'])) ?></bdi></td><td><?= $number($point['count']) ?></td>
+                            <tbody><?php foreach ($trend as $point):
+                                $pointStart = max($point['date'], $filter['from']);
+                                $pointEnd = $monthly ? min($point['date']->modify('last day of this month'), $filter['to']) : $pointStart;
+                                $pointUrl = $reportLink(['view' => 'records', 'period' => 'custom', 'from' => $pointStart->format('Y-m-d'), 'to' => $pointEnd->format('Y-m-d')] + $activeFilters);
+                            ?><tr><td><a href="<?= $escape($pointUrl) ?>#report-records"><bdi><?= $escape($monthly ? $point['date']->format('Y-m') : $day($point['date'])) ?></bdi></a></td><td><?= $number($point['count']) ?></td>
                                 <?php if ($unit): ?><td><bdi><?= $number($point['amount']) ?></bdi></td><?php endif; ?></tr><?php endforeach; ?></tbody>
                         </table></div>
                     </details>
@@ -220,9 +240,10 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
                             <tbody>
                             <?php foreach ($rows as $item): ?><tr>
                                 <td><?php if ($column === 'dimension' && $item[$column] !== null): ?>
-                                    <a href="<?= $escape($reportLink(['dimension' => $item[$column]] + $activeFilters)) ?>"><?= $escape($item[$column]) ?></a>
-                                    <?php elseif ($column === 'label' && $filter['tab'] !== 'users'): ?>
-                                    <a href="<?= $escape($reportLink(['kind' => $item['kind']] + $activeFilters)) ?>"><?= $escape($item[$column]) ?></a>
+                                    <a href="<?= $escape($reportLink(['view' => 'records', 'dimension' => $item[$column]] + $activeFilters)) ?>#report-records"><?= $escape($item[$column]) ?></a>
+                                    <?php elseif ($column === 'label'): ?>
+                                    <a href="<?= $escape($reportLink(['view' => 'records', 'kind' => $item['kind']] + $activeFilters)) ?>#report-records"><?= $escape($item[$column]) ?></a>
+                                    <?php elseif ($column === 'dimension'): ?><a href="<?= $escape($reportLink(['view' => 'records', 'scope' => 'unassigned', 'dimension' => ''] + $activeFilters)) ?>#report-records">ثبت‌نشده</a>
                                     <?php else: ?><?= $escape($item[$column] ?? 'ثبت‌نشده') ?><?php endif; ?>
                                 </td>
                                 <td><?= $number($item['quantity']) ?></td>

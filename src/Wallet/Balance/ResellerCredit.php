@@ -43,7 +43,7 @@ final class ResellerCredit
     public static function override(array $user): string
     {
         $value = (string) ($user['maxbuyagent'] ?? '');
-        return $value === '' || preg_match('/^0+$/D', $value) ? 'inherit' : $value;
+        return $value === '' ? 'off' : (preg_match('/^0+$/D', $value) ? 'inherit' : $value);
     }
 
     public static function limit(array $user, array $defaults): string
@@ -106,7 +106,7 @@ final class ResellerCredit
         $limits = self::defaults(self::settings($pdo));
         $guard = "(Balance >= :m OR (BINARY agent IN ('n','n2') AND
             CASE
-                WHEN maxbuyagent IS NULL OR maxbuyagent = '' OR maxbuyagent REGEXP '^0+$' THEN
+                WHEN maxbuyagent REGEXP '^0+$' THEN
                     CASE BINARY agent WHEN 'n' THEN :role_n = 1 OR Balance + :cap_n >= :price_n
                         ELSE :role_n2 = 1 OR Balance + :cap_n2 >= :price_n2 END
                 WHEN BINARY maxbuyagent = 'unlimited' THEN 1

@@ -42,7 +42,7 @@ unset($adminWebPage);
     <title>بنرهای ربات | پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
     <style>
         .bn-card { max-width: 720px; margin: 0 auto; }
         .bn-savebar { max-width: 720px; margin: 0 auto; justify-content: flex-end; }

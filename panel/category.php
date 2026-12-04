@@ -37,9 +37,9 @@ unset($adminWebPage);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت دسته‌بندی‌ها | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=left94">
+    <link rel="stylesheet" href="css/theme.css?v=catalog-1">
     <link rel="stylesheet" href="css/order_modal.css?v=ord1">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
 </head>
 <body class="fx-categories">
 <section id="container">
@@ -64,6 +64,7 @@ unset($adminWebPage);
                 </div>
             </div>
 
+            <?php require __DIR__ . '/lib/catalog_nav.php'; ?>
             <?php echo \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_flash_html(); ?>
 
             <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('category.php', $catQ, [], 'جستجو در شناسه یا نام دسته‌بندی…'); ?>

@@ -12,19 +12,30 @@ require_once dirname(__DIR__) . '/src/bootstrap.php';
 Csrf::fx_session_start();
 require_once dirname(__DIR__) . '/config.php';
 require_once __DIR__ . '/lib/ad_boot.php';
-Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
+$admin = Csrf::fx_admin_require_access($pdo, ['administrator'], $adminnumber ?? null);
+$actor = 'web:' . $admin['id_admin'];
+require_once dirname(__DIR__) . '/jdf.php';
 Csrf::fx_csrf_guard();
 header('Cache-Control: no-store');
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $request = $id ? SubscriptionRefunds::request($pdo, $id) : null;
 $invoice = empty($request['id_invoice']) ? null : SubscriptionRefunds::invoice($pdo, $request['id_invoice'], $request['id_user']);
-$path = 'refund_review.php?id=' . (int)$id;
+$nationalOrder = is_string($_GET['national'] ?? null) && strlen($_GET['national']) <= 200 ? $_GET['national'] : '';
+$legacyNational = !$id && $nationalOrder !== '' ? SubscriptionRefunds::invoice($pdo, $nationalOrder) : null;
+$legacyNational = ($legacyNational['Status'] ?? null) === 'nm_refund_pending' ? $legacyNational : null;
+$national = $legacyNational !== null || ($request['request_kind'] ?? '') === 'national';
+$path = $legacyNational ? 'refund_review.php?national=' . rawurlencode($nationalOrder) : 'refund_review.php?id=' . (int) $id;
+if ($legacyNational && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'open_national') {
+    $registered = SubscriptionRefunds::registerNational($pdo, $nationalOrder);
+    header('Location: ' . ($registered === null ? 'cancelService.php?type=national' : 'refund_review.php?id=' . $registered), true, 303);
+    exit;
+}
 $escape = static fn ($value): string => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $money = static fn ($value): string => Pagination::fx_persian_num(number_format((int)$value)) . ' تومان';
 $notice = $_SESSION['refund_review_notice'][$id] ?? '';
 unset($_SESSION['refund_review_notice'][$id]);
 $draft = $_SESSION['refund_preview'] ?? null;
-if (!$request || !$invoice) http_response_code(404);
+if (!$request && !$legacyNational) http_response_code(404);
 if ($request && $invoice && $_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $action = $_POST['action'] ?? '';
@@ -41,8 +52,8 @@ if ($request && $invoice && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $amount = (int)$input;
             } elseif ($mode === 'auto') {
                 require_once dirname(__DIR__) . '/panels.php';
-                $live = SubscriptionRefunds::panelState($pdo, new ManagePanel(), $invoice);
-                $amount = SubscriptionRefunds::automaticQuote($pdo, $invoice, $live);
+                $amount = $national ? (int) $invoice['price_product']
+                    : SubscriptionRefunds::automaticQuote($pdo, $invoice, SubscriptionRefunds::panelState($pdo, new ManagePanel(), $invoice));
                 if ($amount === null) throw new DomainException(SubscriptionRefunds::message('manual_amount_required'));
             } elseif ($mode === 'resume' && $request['status'] === 'processing') {
                 $amount = (int)$request['refund_amount'];
@@ -58,11 +69,11 @@ if ($request && $invoice && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 || !hash_equals($draft['token'], (string)($_POST['token'] ?? ''))) throw new DomainException('درخواست را دوباره پیش‌نمایش بگیرید.');
             unset($_SESSION['refund_preview']);
             if ($draft['mode'] === 'reject') {
-                if (!SubscriptionRefunds::reject($pdo, $id)) throw new DomainException('وضعیت درخواست تغییر کرده است.');
+                if (!SubscriptionRefunds::reject($pdo, $id, $actor, $draft['reason'])) throw new DomainException('وضعیت درخواست تغییر کرده است.');
                 $message = 'درخواست بازگشت وجه اشتراک ' . $request['username'] . ' رد شد. دلیل · ' . $draft['reason'];
             } else {
                 require_once dirname(__DIR__) . '/panels.php';
-                $done = SubscriptionRefunds::approve($pdo, new ManagePanel(), $id, $draft['amount'], $draft['mode'] === 'auto');
+                $done = SubscriptionRefunds::approve($pdo, new ManagePanel(), $id, $draft['amount'], $draft['mode'] === 'auto', $actor);
                 if ($done['status'] !== 'refunded') {
                     throw new DomainException($done['status'] === 'quote_changed' ? 'مبلغ محاسبه‌شده تغییر کرد. پیش‌نمایش تازه بگیرید.' : SubscriptionRefunds::message($done['status']));
                 }
@@ -96,24 +107,34 @@ $preview = $draft && $draft['id'] === $id && $draft['expires'] >= time() && $dra
 ?>
 <!doctype html><html dir="rtl" lang="fa" data-theme="dark"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>بررسی استرداد اشتراک</title>
-<link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=2"><script defer src="js/theme.js?v=workspace1"></script>
+<link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=2"><script defer src="js/theme.js?v=appearance1"></script>
 </head><body><div id="container"><?php require __DIR__ . '/header.php'; ?>
 <main id="main-content"><div class="wrapper aw">
-<header class="aw-page-title"><h1>بررسی استرداد اشتراک</h1><a href="cancelService.php?type=refund" class="text-link">بازگشت به درخواست‌های استرداد</a></header>
+<header class="aw-page-title"><h1><?= $national ? 'بررسی استرداد شبکهٔ ملی' : 'بررسی استرداد اشتراک' ?></h1><a href="cancelService.php?type=<?= $national ? 'national' : 'refund' ?>" class="text-link">بازگشت به درخواست‌های استرداد</a></header>
 <?php if ($notice !== ''): ?><p class="aw-notice" role="status"><?= $escape($notice) ?></p><?php endif; ?>
-<?php if (!$request || !$invoice): ?><p>درخواست یا سفارش مرتبط پیدا نشد.</p>
+<?php if ($legacyNational): ?>
+<section class="aw-card">
+    <header class="aw-card__head"><h2><bdi><?= $escape($legacyNational['username']) ?></bdi></h2><span>در انتظار بررسی</span></header>
+    <p>سفارش <bdi><?= $escape($nationalOrder) ?></bdi> · <?= $money($legacyNational['price_product']) ?></p>
+    <form method="post" action="<?= $escape($path) ?>"><?= Csrf::fx_csrf_field() ?><button class="btn btn-primary" name="action" value="open_national">باز کردن پروندهٔ درخواست</button></form>
+</section>
+<?php elseif (!$request): ?><p>درخواست مرتبط پیدا نشد.</p>
 <?php else: ?>
 <section class="aw-card">
 <header class="aw-card__head"><h2><bdi><?= $escape($request['username']) ?></bdi></h2><span><?= $escape($labels[$request['status']] ?? $request['status']) ?></span></header>
 <dl class="ux-facts">
-<div><dt>سفارش</dt><dd><bdi><?= $escape($request['id_invoice']) ?></bdi></dd></div>
-<div><dt>شناسهٔ کاربر</dt><dd><bdi><?= $escape($request['id_user']) ?></bdi></dd></div>
-<div><dt>مبلغ سفارش</dt><dd><?= $money($invoice['price_product']) ?></dd></div>
+<div><dt>سفارش</dt><dd><a class="text-link" href="invoice.php?q=<?= rawurlencode('order:' . $request['id_invoice']) ?>"><bdi><?= $escape($request['id_invoice']) ?></bdi></a></dd></div>
+<div><dt>کاربر</dt><dd><a class="text-link" href="user.php?id=<?= rawurlencode($request['id_user']) ?>"><bdi><?= $escape($request['id_user']) ?></bdi></a> · <a class="text-link" href="user.php?id=<?= rawurlencode($request['id_user']) ?>&amp;activity_source=wallet_ledger#activity-history">گردش کیف پول</a></dd></div>
+<?php if ($invoice): ?><div><dt>مبلغ سفارش</dt><dd><?= $money($invoice['price_product']) ?></dd></div><?php endif; ?>
+<?php if (!empty($request['requested_at'])): ?><div><dt>ثبت درخواست</dt><dd><bdi><?= $escape(jdate('Y/m/d H:i', (int) $request['requested_at'])) ?></bdi></dd></div><?php endif; ?>
+<?php if (!empty($request['resolved_at'])): ?><div><dt>زمان تصمیم</dt><dd><bdi><?= $escape(jdate('Y/m/d H:i', (int) $request['resolved_at'])) ?></bdi></dd></div><?php endif; ?>
+<?php if (!empty($request['decided_by'])): ?><div><dt>بررسی‌کننده</dt><dd><bdi><?= $escape($request['decided_by']) ?></bdi></dd></div><?php endif; ?>
 <?php if (isset($request['refund_amount'])): ?><div><dt>مبلغ استرداد</dt><dd><?= $money($request['refund_amount']) ?></dd></div><?php endif; ?>
 </dl>
+<?php if (!empty($request['decision_reason'])): ?><p>دلیل تصمیم · <?= $escape($request['decision_reason']) ?></p><?php endif; ?>
 <?php if ($request['description'] !== ''): ?><p>توضیح کاربر · <?= $escape($request['description']) ?></p><?php endif; ?>
 </section>
-<?php if (in_array($request['status'], ['waiting', 'processing'], true)): ?>
+<?php if ($invoice && in_array($request['status'], ['waiting', 'processing'], true)): ?>
 <section class="aw-card"><header class="aw-card__head"><h2><?= $preview ? 'تأیید تصمیم' : 'بررسی مالی' ?></h2></header>
 <form method="post" class="aw-form" action="<?= $path ?>"><?= Csrf::fx_csrf_field() ?>
 <?php if ($preview): ?>
@@ -124,7 +145,7 @@ $preview = $draft && $draft['id'] === $id && $draft['expires'] >= time() && $dra
 <?php elseif ($request['status'] === 'processing'): ?>
     <button class="btn btn-outline" name="action" value="preview">بررسی ادامهٔ استرداد ثبت‌شده</button>
 <?php else: ?>
-    <label class="aw-field">روش بررسی<select name="mode"><option value="auto">محاسبه با اطلاعات اشتراک</option><option value="manual">استرداد با مبلغ دستی</option><option value="reject">رد درخواست</option></select></label>
+    <label class="aw-field">روش بررسی<select name="mode"><option value="auto"><?= $national ? 'استرداد مبلغ خرید' : 'محاسبه با اطلاعات اشتراک' ?></option><option value="manual">استرداد با مبلغ دستی</option><option value="reject">رد درخواست</option></select></label>
     <label class="aw-field">مبلغ برای استرداد دستی (تومان)<input name="amount" inputmode="numeric"></label>
     <label class="aw-field">دلیل برای رد درخواست<textarea name="reason" maxlength="500"></textarea></label>
     <button class="btn btn-primary" name="action" value="preview">پیش‌نمایش تصمیم</button>

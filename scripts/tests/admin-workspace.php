@@ -254,6 +254,9 @@ check((int) $matched['all']['quantity'] === 2 && (int) $matched['all']['net'] ==
 $records = PanelReport::load($pdo, PanelReport::filters($paymentDay + ['dimension' => 'cart to cart']), 10)['records'];
 check($records['page'] === 1 && array_column($records['rows'], 'reference') == [2, 1]
     && array_sum(array_column($records['rows'], 'amount')) == 45000, 'Drill-down rows match the filtered total and settlement dates');
+$members = PanelReport::load($pdo, PanelReport::filters($paymentDay + ['dimension' => 'cart to cart']), 1, 'members')['records'];
+check($members['total'] === 2 && array_column($members['rows'], 'reference') == [102, 101], 'Unique user drill-down returns exactly one row per user');
+check(PanelReport::load($pdo, PanelReport::filters($paymentDay), 1, 'outgoing')['records']['total'] === 0, 'Outgoing drill-down keeps the filter and excludes non-debits');
 $unpaid = PanelReport::load($pdo, PanelReport::filters($paymentDay + ['kind' => 'unpaid', 'dimension' => 'cart to cart']));
 check((int) $unpaid['all']['quantity'] === 1 && (int) $unpaid['all']['net'] === 0, 'Status and method compose and unpaid amounts do not become income');
 $all = PanelReport::load($pdo, PanelReport::filters($paymentDay));

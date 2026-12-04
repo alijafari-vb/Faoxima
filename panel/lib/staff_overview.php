@@ -25,7 +25,7 @@ $escapeStaff = static fn (string $value): string => htmlspecialchars($value, ENT
     <title>نمای کلی | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=1">
-    <script src="js/theme.js?v=workspace1" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
 </head>
 <body><div id="container">
 <?php require dirname(__DIR__) . '/header.php'; ?>
@@ -42,7 +42,7 @@ $escapeStaff = static fn (string $value): string => htmlspecialchars($value, ENT
             <?php elseif (!$pending): ?><p>همهٔ تیکت‌ها پاسخ گرفته‌اند.</p>
             <?php else: ?><ul class="ux-queue">
                 <?php foreach ($pending as $ticket): ?>
-                    <li><a href="tickets.php?t=<?= rawurlencode((string)$ticket['Tracking']) ?>"><bdi><?= $escapeStaff((string)$ticket['Tracking']) ?></bdi>
+                    <li><a href="tickets.php?t=<?= rawurlencode((string)$ticket['Tracking']) ?>&amp;status=unanswered"><bdi><?= $escapeStaff((string)$ticket['Tracking']) ?></bdi>
                         <span><?= $escapeStaff((string)$ticket['name_departman']) ?></span><?= Icons::icon('chevron-left') ?></a></li>
                 <?php endforeach; ?>
             </ul><?php endif; ?>

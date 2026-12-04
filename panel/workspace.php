@@ -56,7 +56,7 @@ if ($key === 'finance' && $area !== null) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $escape($title) ?> | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
-    <script src="js/theme.js?v=workspace1" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>

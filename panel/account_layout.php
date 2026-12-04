@@ -43,16 +43,17 @@ unset($adminWebPage);
 <html lang="fa" dir="rtl" data-theme="dark" data-color="blue">
 <head>
     <script>
-    (function(){try{document.documentElement.setAttribute('data-theme','dark'); localStorage.setItem('faoxima_theme','dark');
+    (function(){try{document.documentElement.setAttribute('data-theme',localStorage.getItem('faoxima_theme')==='light'?'light':'dark');
     var c=localStorage.getItem('faoxima_color');
     if(c)document.documentElement.setAttribute('data-color',c);}catch(e){}})();
     </script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="csrf-token" content="<?= htmlspecialchars(\Faoxima\Admin\Web\Support\Csrf::fx_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
     <title>چیدمان حساب — پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <script src="js/theme.js?v=dark62" defer></script>
-    <script src="js/account_layout_editor.js?v=colors2" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
+    <script src="js/account_layout_editor.js?v=colors3" defer></script>
     <style>
         body { padding-top: 0 !important; }
         .kb-topbar {

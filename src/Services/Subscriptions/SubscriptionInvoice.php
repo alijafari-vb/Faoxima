@@ -164,7 +164,26 @@ final class SubscriptionInvoice
         return $parsed === false ? null : $parsed;
     }
 
-    public static function savePanelSnapshot(PDO $pdo, array $invoice, array $panelData, bool $usageOnly = false): string
+    public static function recordObservedMissing(PDO $pdo, array $invoice, int $observedAt): void
+    {
+        $raw = $invoice['user_info'] ?? null;
+        $cached = json_decode((string) $raw, true);
+        if (!is_array($cached)) {
+            if ($raw !== null && $raw !== '' && !ServiceSearch::isPrivate((string) $raw)) return;
+            $cached = [];
+            if (is_string($raw) && ServiceSearch::isPrivate($raw)) $cached['subscription_url'] = $raw;
+        }
+        if ((int) ($cached['admin_missing_at'] ?? 0) >= $observedAt - 60) return;
+        $cached['admin_missing_at'] = $observedAt;
+        $value = json_encode($cached, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE);
+        if ($value === false || strlen($value) > 65535) return;
+        $stmt = $pdo->prepare('UPDATE invoice SET user_info = ? WHERE id_invoice = ? AND BINARY id_invoice = ? AND id_user = ?
+            AND BINARY username = ? AND Service_location = ? AND BINARY user_info <=> ?');
+        $stmt->execute([$value, $invoice['id_invoice'], $invoice['id_invoice'], $invoice['id_user'], $invoice['username'], $invoice['Service_location'], $raw]);
+        if ($stmt->rowCount() > 0) \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
+    }
+
+    public static function savePanelSnapshot(PDO $pdo, array $invoice, array $panelData, bool $usageOnly = false, bool $preserveStatus = false): string
     {
         $current = $invoice['Status'];
         if (($panelData['username'] ?? $invoice['username']) !== $invoice['username']
@@ -172,7 +191,7 @@ final class SubscriptionInvoice
             return $current;
         }
         $panelData['status'] = SubscriptionStatus::providerState($panelData, time());
-        $status = SubscriptionStatus::observed($current, $panelData['status']);
+        $status = $preserveStatus ? $current : SubscriptionStatus::observed($current, $panelData['status']);
         $panelData = ServiceSearch::preservePanelUserId($invoice, $panelData);
         $cached = json_decode((string) ($invoice['user_info'] ?? ''), true);
         $cached = is_array($cached) && ($cached['username'] ?? $invoice['username']) === $invoice['username'] ? $cached : [];
@@ -181,6 +200,7 @@ final class SubscriptionInvoice
                 'status', 'panel_user_id', 'username', 'expire', 'used_traffic', 'data_limit', 'online_at', 'on_hold_expire_duration',
             ])) + $cached;
         }
+        unset($panelData['admin_missing_at']);
         $sample = TrafficTrend::sample($panelData, $cached, time());
         if ($sample === null) {
             unset($panelData['traffic_sample']);

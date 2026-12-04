@@ -310,7 +310,7 @@ $formatKind = ManualSales::kindLabel(...);
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=1">
     <link rel="stylesheet" href="css/manual-sales.css?v=3">
-    <script src="js/theme.js?v=workspace1" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
     <script src="js/subscriptions.js?v=1" defer></script>
 </head>
 <body><div id="container">

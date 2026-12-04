@@ -58,7 +58,7 @@ unset($adminWebPage);
 <html lang="fa" dir="rtl" data-theme="dark" data-color="blue">
 <head>
     <script>
-    (function(){try{document.documentElement.setAttribute('data-theme','dark'); localStorage.setItem('faoxima_theme','dark');
+    (function(){try{document.documentElement.setAttribute('data-theme',localStorage.getItem('faoxima_theme')==='light'?'light':'dark');
     var c=localStorage.getItem('faoxima_color');
     if(c)document.documentElement.setAttribute('data-color',c);}catch(e){}})();
     </script>
@@ -72,7 +72,7 @@ unset($adminWebPage);
             background: radial-gradient(ellipse at 0% 0%, var(--accent-soft), transparent 65%), var(--surface-1);
         }
     </style>
-<script src="js/theme.js?v=dark62" defer>
+<script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>
@@ -109,7 +109,7 @@ unset($adminWebPage);
                     <label class="form-label">نام کاربری</label>
                     <div class="input-icon-wrap">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('user', 'svg-icon'); ?>
-                        <input type="text" name="username" class="form-control" placeholder="نام کاربری..." required autofocus>
+                        <input type="text" name="username" autocomplete="username" class="form-control" placeholder="نام کاربری..." required autofocus>
                     </div>
                 </div>
 
@@ -117,7 +117,7 @@ unset($adminWebPage);
                     <label class="form-label">رمز عبور</label>
                     <div class="input-icon-wrap">
                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('lock', 'svg-icon'); ?>
-                        <input type="password" name="password" id="passwordInput" class="form-control" placeholder="••••••••" required>
+                        <input type="password" name="password" autocomplete="current-password" id="passwordInput" class="form-control" placeholder="••••••••" required>
                         <button type="button" class="toggle-pass" onclick="togglePass()" aria-label="نمایش رمز">
                             <span id="eye-icon"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('eye', 'svg-icon'); ?></span>
                         </button>

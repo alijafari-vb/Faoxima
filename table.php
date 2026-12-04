@@ -2918,6 +2918,10 @@ try {
         refund_amount BIGINT UNSIGNED NULL,
         panel_user_id VARCHAR(20) NULL,
         notified_at BIGINT UNSIGNED NULL,
+        requested_at BIGINT UNSIGNED NULL,
+        request_kind VARCHAR(12) NOT NULL DEFAULT 'refund',
+        decided_by VARCHAR(200) NULL,
+        decision_reason VARCHAR(500) NULL,
         INDEX idx_cancel_invoice (id_invoice, id))
         ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci");
         if (!$result) {

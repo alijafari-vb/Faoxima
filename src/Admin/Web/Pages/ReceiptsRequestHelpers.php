@@ -137,7 +137,10 @@ final class ReceiptsRequestHelpers
 {
     $rxWhereSql = \Faoxima\Payments\Receipts\ReceiptActions::rxReceiptListScopeSql();
     $rxWhereParams = [];
-    if ($rxQ !== '') {
+    if (($ownerRef = \Faoxima\Services\Subscriptions\ServiceSearch::ownerReference($rxQ)) !== null) {
+        $rxWhereSql .= ' AND id_user = :owner_ref';
+        $rxWhereParams[':owner_ref'] = $ownerRef;
+    } elseif ($rxQ !== '') {
         $rxLike = '%' . $rxQ . '%';
         $rxWhereSql .= ' AND (id_order LIKE :l1 OR id_user LIKE :l2 OR card_last4 LIKE :l3)';
         $rxWhereParams[':l1'] = $rxLike;

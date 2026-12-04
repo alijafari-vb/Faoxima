@@ -3,6 +3,8 @@
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Services\Subscriptions\PlanLabel;
+use Faoxima\Services\Subscriptions\ServiceSearch;
+use Faoxima\Cron\Monitoring\PanelHealth;
 use Faoxima\Services\Subscriptions\SubscriptionTable;
 
 $live = $snapshot['state'] === 'live';
@@ -68,6 +70,28 @@ $liveLabel = match ($liveState) {
                     default => 'وضعیت زنده از پنل دریافت نشد. اتصال پنل را بررسی کنید.',
                 }) ?></p>
             </div>
+            <?php if ($snapshot['state'] === 'unavailable'):
+                $cached = json_decode((string) ($invoice['user_info'] ?? ''), true);
+                $sampleTime = (int) ($cached['traffic_sample']['checked_at'] ?? 0);
+                $stored = ServiceSearch::usage($invoice, time());
+                $remaining = $stored['remaining_bytes'];
+                $displayExpiry = match (true) {
+                    $stored['expires_at'] === 0 => 'نامحدود',
+                    $stored['expires_at'] !== null && $stored['expires_at'] <= time() => 'اتمام اعتبار',
+                    $stored['expires_at'] !== null => $date($stored['expires_at']),
+                    in_array($invoice['Status'], ['on_hold', 'send_on_hold'], true) => 'در انتظار اولین اتصال',
+                    default => 'داده در دسترس نیست',
+                };
+            ?>
+                <dl class="subscription-data">
+                    <div><dt>منبع</dt><dd>آخرین دادهٔ ثبت‌شدهٔ پنل<?= $sampleTime > 0 && time() - $sampleTime > PanelHealth::FRESH_SECONDS ? ' · نیاز به بررسی' : '' ?></dd></div>
+                    <div><dt>زمان نمونهٔ مصرف</dt><dd><bdi><?= $subscriptionEscape($sampleTime > 0 ? $date($sampleTime) : 'زمان ثبت نشده') ?></bdi></dd></div>
+                    <div><dt>حجم باقی‌مانده در نمونه</dt><dd><bdi><?= $subscriptionEscape(match ($remaining) {
+                        null => 'داده در دسترس نیست', -1 => 'نامحدود', 0 => 'اتمام حجم', default => SubscriptionTable::formatTraffic($remaining),
+                    }) ?></bdi></dd></div>
+                    <div><dt>اعتبار ثبت‌شده</dt><dd><bdi><?= $subscriptionEscape($displayExpiry) ?></bdi></dd></div>
+                </dl>
+            <?php endif; ?>
         <?php endif; ?>
     </section>
 

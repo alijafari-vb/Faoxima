@@ -23,7 +23,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $rawAmount = $_POST['legacy_amount'] ?? '';
         $amount = $rawAmount === '' ? null : filter_var($rawAmount, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
         if (!ctype_digit($id) || !is_string($decision) || $amount === false) throw new DomainException('اطلاعات درخواست معتبر نیست.');
-        AgentRequests::decide($pdo, $id, (string)($_POST['token'] ?? ''), $decision, 'web:' . $actor['username'], $amount, trim((string)($_POST['evidence'] ?? '')));
+        AgentRequests::decide($pdo, $id, (string)($_POST['token'] ?? ''), $decision, 'web:' . $actor['username'], $amount, trim((string)($_POST['evidence'] ?? '')),
+            is_string($_POST['reason'] ?? null) ? $_POST['reason'] : '');
         $message = 'تصمیم ثبت شد.';
         try {
             require_once dirname(__DIR__) . '/botapi.php';
@@ -105,7 +106,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
     <title>درخواست‌های نمایندگی | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=2">
-    <script src="js/theme.js?v=workspace1" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>
@@ -152,6 +153,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                     <p class="aw-note">هزینهٔ درخواست <strong><?= isset($proof['paid_amount']) ? Pagination::fx_persian_num(number_format((int)$proof['paid_amount'])) . ' تومان' : 'ثبت تاریخی ندارد' ?></strong></p>
                     <?php if (!empty($proof['decided_by'])): ?>
                         <p class="aw-note">بررسی‌کننده <bdi><?= $escape($proof['decided_by']) ?></bdi> · <?= $escape(jdate('Y/m/d H:i', $proof['decided_at'])) ?></p>
+                        <?php if (!empty($proof['decision_reason'])): ?><p>دلیل تصمیم · <?= $escape($proof['decision_reason']) ?></p><?php endif; ?>
                         <?php if (!empty($proof['evidence'])): ?><p>مرجع مبلغ اولیه · <?= $escape($proof['evidence']) ?></p><?php endif; ?>
                     <?php endif; ?>
                     <?php if ($item['status'] === 'waiting'): ?>
@@ -160,6 +162,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                         <?= Csrf::fx_csrf_field() ?>
                         <input type="hidden" name="id" value="<?= $escape($item['id']) ?>">
                         <input type="hidden" name="token" value="<?= $escape($proof['token'] ?? AgentRequests::legacyToken((string)$item['id'], (string)$item['time'])) ?>">
+                        <label class="aw-field">دلیل تصمیم (اختیاری)<textarea name="reason" maxlength="500" rows="2"></textarea></label>
                         <?php if (!$proof): ?>
                             <p>برای رد درخواست قدیمی، مبلغ برداشت اولیه را از سند مالی بررسی کنید.</p>
                             <label class="aw-field">مبلغ مستند برای استرداد (تومان)<input type="number" min="0" step="1" name="legacy_amount"></label>

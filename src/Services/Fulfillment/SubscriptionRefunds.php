@@ -26,6 +26,10 @@ final class SubscriptionRefunds
             'refund_amount' => 'BIGINT UNSIGNED NULL',
             'panel_user_id' => 'VARCHAR(20) NULL',
             'notified_at' => 'BIGINT UNSIGNED NULL',
+            'requested_at' => 'BIGINT UNSIGNED NULL',
+            'request_kind' => "VARCHAR(12) NOT NULL DEFAULT 'refund'",
+            'decided_by' => 'VARCHAR(200) NULL',
+            'decision_reason' => 'VARCHAR(500) NULL',
         ] as $name => $definition) {
             if (!in_array($name, $columns, true)) {
                 try {
@@ -87,9 +91,9 @@ final class SubscriptionRefunds
                 return ['status' => $existing['notified_at'] ? 'duplicate' : 'notify', 'id' => (int) $existing['id']];
             }
 
-            $stmt = $pdo->prepare("INSERT INTO cancel_service (id_user, username, description, status, id_invoice, panel_user_id)
-                VALUES (?, ?, ?, 'waiting', ?, ?)");
-            $stmt->execute([$owner, $invoice['username'], mb_substr(trim($reason), 0, 500), $order, $panelUserId]);
+            $stmt = $pdo->prepare("INSERT INTO cancel_service (id_user, username, description, status, id_invoice, panel_user_id, requested_at)
+                VALUES (?, ?, ?, 'waiting', ?, ?, ?)");
+            $stmt->execute([$owner, $invoice['username'], mb_substr(trim($reason), 0, 500), $order, $panelUserId, time()]);
             $id = (int) $pdo->lastInsertId();
             $pdo->commit();
             return ['status' => 'notify', 'id' => $id];
@@ -97,6 +101,34 @@ final class SubscriptionRefunds
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+            throw $error;
+        }
+    }
+
+    public static function registerNational(PDO $pdo, string $order): ?int
+    {
+        self::ensureSchema($pdo);
+        $pdo->beginTransaction();
+        try {
+            $invoice = self::invoice($pdo, $order, lock: true);
+            if (($invoice['Status'] ?? null) !== 'nm_refund_pending') {
+                $pdo->rollBack();
+                return null;
+            }
+            $existing = $pdo->prepare("SELECT id FROM cancel_service WHERE id_invoice = ? AND BINARY id_invoice = ?
+                AND request_kind = 'national' AND status IN ('waiting','processing') ORDER BY id DESC LIMIT 1");
+            $existing->execute([$order, $order]);
+            $id = $existing->fetchColumn();
+            if ($id === false) {
+                $insert = $pdo->prepare("INSERT INTO cancel_service (id_user, username, description, status, id_invoice, request_kind)
+                    VALUES (?, ?, '', 'waiting', ?, 'national')");
+                $insert->execute([$invoice['id_user'], $invoice['username'], $order]);
+                $id = $pdo->lastInsertId();
+            }
+            $pdo->commit();
+            return (int) $id;
+        } catch (Throwable $error) {
+            $pdo->rollBack();
             throw $error;
         }
     }
@@ -333,22 +365,74 @@ final class SubscriptionRefunds
         return (int) floor($price * $traffic * $time);
     }
 
-    public static function reject(PDO $pdo, int $id): bool
+    public static function reject(PDO $pdo, int $id, ?string $actor = null, ?string $reason = null): bool
     {
-        $stmt = $pdo->prepare("UPDATE cancel_service SET status = 'reject', resolved_at = ? WHERE id = ? AND status = 'waiting' AND id_invoice IS NOT NULL");
-        $stmt->execute([time(), $id]);
-        return $stmt->rowCount() === 1;
+        self::ensureSchema($pdo);
+        $request = self::request($pdo, $id);
+        $national = ($request['request_kind'] ?? '') === 'national';
+        if (!$request || $request['status'] !== 'waiting') {
+            return false;
+        }
+        $pdo->beginTransaction();
+        try {
+            if ($national) {
+                $invoice = self::invoice($pdo, $request['id_invoice'], $request['id_user'], true);
+                if (($invoice['Status'] ?? '') !== 'nm_refund_pending') {
+                    $pdo->rollBack();
+                    return false;
+                }
+            }
+            $stmt = $pdo->prepare("UPDATE cancel_service SET status = 'reject', resolved_at = ?, decided_by = ?, decision_reason = ?
+                WHERE id = ? AND status = 'waiting' AND id_invoice IS NOT NULL");
+            $stmt->execute([time(), $actor, $reason === null ? null : mb_substr(trim($reason), 0, 500), $id]);
+            if ($stmt->rowCount() !== 1) {
+                $pdo->rollBack();
+                return false;
+            }
+            if ($national) {
+                $pdo->prepare("UPDATE invoice SET Status = 'active' WHERE id_invoice = ? AND BINARY id_invoice = ? AND id_user = ?")
+                    ->execute([$request['id_invoice'], $request['id_invoice'], $request['id_user']]);
+            }
+            $pdo->commit();
+        } catch (Throwable $error) {
+            $pdo->rollBack();
+            throw $error;
+        }
+        if ($national) {
+            SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $request['id_invoice']);
+        }
+        return true;
     }
 
-    public static function approve(PDO $pdo, $provider, int $id, int $amount, bool $automatic = false): array
+    public static function approve(PDO $pdo, $provider, int $id, int $amount, bool $automatic = false, ?string $actor = null): array
     {
+        self::ensureSchema($pdo);
+        if ($amount < 0 || $amount > 2147483647) {
+            return ['status' => 'manual_amount_required'];
+        }
         \Faoxima\Admin\Reporting\Statistics::rx_stats_ensure_sales_history($pdo);
         $request = self::request($pdo, $id);
         if (empty($request['id_invoice']) || !in_array($request['status'], ['waiting', 'processing'], true)) {
             return ['status' => 'closed'];
         }
         $invoiceId = $request['id_invoice'];
-        if (!SubscriptionInvoice::holdChange($pdo, $invoiceId) || SubscriptionInvoice::hasOpenTransfer($pdo, $invoiceId)) {
+        if (!SubscriptionInvoice::holdChange($pdo, $invoiceId)) {
+            return ['status' => 'busy'];
+        }
+        try {
+            return self::settle($pdo, $provider, $request, $amount, $automatic, $actor);
+        } finally {
+            SubscriptionInvoice::releaseChange($pdo, $invoiceId);
+        }
+    }
+
+    private static function settle(PDO $pdo, object $provider, array $request, int $amount, bool $automatic, ?string $actor): array
+    {
+        $id = (int) $request['id'];
+        $invoiceId = $request['id_invoice'];
+        $national = ($request['request_kind'] ?? '') === 'national';
+        $open = $national ? ['nm_refund_pending'] : self::OPEN_STATUS;
+        if (SubscriptionInvoice::hasOpenTransfer($pdo, $invoiceId)) {
             return ['status' => 'busy'];
         }
         if (\Faoxima\Core\Database\Db::rxTableColumnPresent($pdo, 'queued_renewal', 'id_invoice')) {
@@ -361,7 +445,7 @@ final class SubscriptionRefunds
         }
         if ($request['status'] === 'waiting') {
             $invoice = self::invoice($pdo, $invoiceId, $request['id_user']);
-            if ($invoice === null || $invoice['username'] !== $request['username'] || !in_array($invoice['Status'], self::OPEN_STATUS, true)) {
+            if ($invoice === null || $invoice['username'] !== $request['username'] || !in_array($invoice['Status'], $open, true)) {
                 return ['status' => 'closed'];
             }
             if (!self::isStock($pdo, $invoice)) {
@@ -383,7 +467,7 @@ final class SubscriptionRefunds
                 $live = ['status' => 'on_hold'];
             }
             if ($automatic) {
-                $currentAmount = self::automaticQuote($pdo, $invoice, $live);
+                $currentAmount = $national ? (int) $invoice['price_product'] : self::automaticQuote($pdo, $invoice, $live);
                 if ($currentAmount === null) {
                     return ['status' => 'manual_amount_required'];
                 }
@@ -392,26 +476,27 @@ final class SubscriptionRefunds
                 }
             }
         }
-        $claim = $pdo->prepare("UPDATE cancel_service SET status = 'processing', refund_amount = ?
+        $claim = $pdo->prepare("UPDATE cancel_service SET status = 'processing', refund_amount = ?, decided_by = ?
             WHERE id = ? AND status = 'waiting'");
-        $claim->execute([$amount, $id]);
+        $claim->execute([$amount, $actor, $id]);
+        if ($request['status'] === 'waiting' && $claim->rowCount() !== 1) return ['status' => 'closed'];
 
         $pdo->beginTransaction();
         try {
             $invoice = self::invoice($pdo, $invoiceId, $request['id_user'], true);
             $request = self::request($pdo, $id, true);
             if ($invoice === null || !$request || $request['status'] !== 'processing' || $invoice['username'] !== $request['username']
-                || !in_array($invoice['Status'], self::OPEN_STATUS, true)) {
+                || !in_array($invoice['Status'], $open, true)) {
                 $pdo->rollBack();
                 return ['status' => 'closed'];
             }
             $panel = $invoice['Service_location'];
             $name = $invoice['username'];
-            $openInvoice = "Status IN ('" . implode("','", self::OPEN_STATUS) . "')";
+            $openInvoice = "Status IN ('" . implode("','", $open) . "')";
             $stock = self::isStock($pdo, $invoice);
             if (!$stock) {
                 $other = $pdo->prepare('SELECT 1 FROM invoice WHERE Service_location = ? AND BINARY username = ?
-                    AND id_invoice <> ? AND ' . $openInvoice . ' LIMIT 1');
+                    AND id_invoice <> ? AND Status IN (' . implode(',', array_map($pdo->quote(...), [...self::OPEN_STATUS, 'nm_refund_pending'])) . ') LIMIT 1');
                 $other->execute([$panel, $name, $invoiceId]);
                 if ($other->fetchColumn() !== false) {
                     $pdo->rollBack();

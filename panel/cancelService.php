@@ -49,7 +49,7 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>درخواست‌های مالی | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-<script src="js/theme.js?v=dark62" defer></script>
+<script src="js/theme.js?v=appearance1" defer></script>
 </head>
 <body>
 
@@ -142,6 +142,8 @@ unset($adminWebPage);
                                     <a class="text-link" href="<?= $dest . rawurlencode($row['order']) ?>"><bdi><?= htmlspecialchars($row['idlabel'], ENT_QUOTES, 'UTF-8') ?></bdi>
                                         <small><?= $dest === 'payment.php?q=' ? 'گردش پرداخت' : 'بررسی مدرک' ?></small></a>
                                 <?php elseif (!empty($row['review'])): ?><a class="text-link" href="refund_review.php?id=<?= $row['review'] ?>"><bdi><?= htmlspecialchars($row['idlabel'], ENT_QUOTES, 'UTF-8') ?></bdi> بررسی استرداد</a>
+                                <?php elseif (!empty($row['national_order'])): ?>
+                                    <a class="text-link" href="refund_review.php?national=<?= rawurlencode($row['national_order']) ?>"><bdi><?= htmlspecialchars($row['idlabel'], ENT_QUOTES, 'UTF-8') ?></bdi> بررسی استرداد</a>
                                 <?php else: ?><bdi class="invoice-reference"><?= htmlspecialchars($row['idlabel'], ENT_QUOTES, 'UTF-8') ?></bdi>
                                     <?php if ($row['stKey'] === 'wait'): ?><small>بررسی در ربات مدیر</small><?php endif; ?>
                                 <?php endif; ?></td>

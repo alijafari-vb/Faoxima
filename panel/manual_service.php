@@ -108,7 +108,7 @@ unset($adminWebPage);
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
     <link rel="stylesheet" href="css/components.css?v=flat33">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
     <style>
         .ms-row__title .badge {
             font-size: 10.5px;

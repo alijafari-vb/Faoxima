@@ -137,7 +137,10 @@ final class TicketCreationAndListing
             $tkQ = \Faoxima\Admin\Web\Support\SearchFilter::fx_search_current();
             $tkWhereSql = '1=1';
             $tkParams = [];
-            if ($tkQ !== '') {
+            if (($ownerRef = \Faoxima\Services\Subscriptions\ServiceSearch::ownerReference($tkQ)) !== null) {
+                $tkWhereSql .= ' AND iduser = :owner_ref';
+                $tkParams[':owner_ref'] = $ownerRef;
+            } elseif ($tkQ !== '') {
                 $tkLike = '%' . $tkQ . '%';
                 $tkWhereSql .= ' AND Tracking IN (SELECT DISTINCT Tracking FROM support_message WHERE Tracking LIKE :tq1 OR iduser LIKE :tq2 OR text LIKE :tq3)';
                 $tkParams[':tq1'] = $tkLike;
@@ -162,6 +165,7 @@ final class TicketCreationAndListing
                 'close'      => "= 'close'",
             ];
             $tkStatus = \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_current();
+            if ($tkStatus === '') $tkStatus = 'unanswered';
             $tkStatusActive = $tkStatus !== '' && isset($tkStatusOptions[$tkStatus]);
             if ($tkStatusActive) {
                 $tkWhereSql .= ' AND Tracking IN (SELECT Tracking FROM support_message WHERE id IN (' . TicketsRequestHelpers::LATEST . ') AND status ' . $tkStatusSql[$tkStatus] . ')';

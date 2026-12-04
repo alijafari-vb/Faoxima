@@ -87,7 +87,7 @@ unset($adminWebPage);
     <title>کدهای تخفیف | پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=tickets105">
     <script src="js/money-input.js?v=fx1" defer></script>
-    <script src="js/theme.js?v=dark62" defer>
+    <script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>

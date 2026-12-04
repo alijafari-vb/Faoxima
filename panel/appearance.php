@@ -29,7 +29,7 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ظاهر پنل من — پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
     <style>
         .ap-card { max-width: 720px; }
         .ap-lead { color: var(--text-muted, #8a8a9a); font-size: 13px; margin: 0 0 var(--space-4); }
@@ -99,6 +99,8 @@ unset($adminWebPage);
             .fx-page-appearance .ap-preview { width: 30px; height: 36px; }
             .fx-page-appearance .ap-hexrow input[type="text"] { padding: 10px 8px; font-size: 13px; }
         }
+        .ap-theme-options { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 22px; }
+        .ap-theme-options [aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-mid); }
     </style>
 </head>
 <body>
@@ -115,7 +117,7 @@ unset($adminWebPage);
                         <svg class="svg-icon svg-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M17.8 2.2c-1-1-2.6-1-3.6 0L12.4 4l-.7-.7c-.4-.4-1-.4-1.4 0l-.8.7c-.4.4-.4 1 0 1.4l5 5c.4.4 1 .4 1.4 0l.7-.7c.4-.4.4-1 0-1.4l-.6-.7 1.8-1.8c1-1 1-2.6 0-3.6zM4.4 12c-2.2 2.2-.9 3.2-2.9 5.8l.7.7c2.6-2 3.6-.7 5.8-2.9l5.1-5.1-3.6-3.6L4.4 12z"/></svg>
                         ظاهر پنل من
                     </div>
-                    <div class="page-head__sub">این رنگ برای پنل وب در همین مرورگر ذخیره می‌شود.</div>
+                    <div class="page-head__sub">پوسته و رنگ پنل وب در همین مرورگر ذخیره می‌شوند.</div>
                 </div>
                 <div class="chip-row">
                     <a href="index.php" class="chip"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('home', 'svg-icon svg-sm'); ?><span>داشبورد</span></a>
@@ -123,6 +125,11 @@ unset($adminWebPage);
             </div>
 
             <div class="card ap-card">
+                <div class="ap-heading"><h2 class="ap-section-title">پوستهٔ پنل</h2></div>
+                <div class="ap-theme-options" role="group" aria-label="پوستهٔ پنل">
+                    <button class="btn btn-outline" type="button" data-app-theme="dark" aria-pressed="true">تیره</button>
+                    <button class="btn btn-outline" type="button" data-app-theme="light" aria-pressed="false">روشن</button>
+                </div>
                 <div class="ap-heading"><div class="ap-section-title"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('palette', 'svg-icon'); ?> رنگ پنل</div><span class="ap-live">اعمال و ذخیرهٔ خودکار</span></div>
                 <div class="ap-lead">یک رنگ از پیش‌فرض‌ها انتخاب کنید یا کد رنگ دلخواه‌تان را وارد کنید. رنگ بلافاصله اعمال می‌شود.</div>
 

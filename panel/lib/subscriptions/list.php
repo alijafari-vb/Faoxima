@@ -6,7 +6,7 @@ use Faoxima\Admin\Web\Support\Icons;
 use Faoxima\Admin\Web\Support\Pagination;
 
 $clearFilters = $url(['owner' => $owner, 'online' => $filters['online']]);
-$filtered = $query !== '' || isset($filters['lookup']) || $status !== '' || $location !== '' || $filters['sort'] !== '';
+$filtered = $query !== '' || isset($filters['lookup']) || $status !== '' || $location !== '' || $filters['sort'] !== '' || $product !== '' || $maxDays !== '' || $maxGb !== '' || $missing;
 $statusOptions = SubscriptionsPage::statusOptions();
 if ($online) {
     $statusOptions = array_intersect_key($statusOptions, ['active' => true, 'sendedwarn' => true]);
@@ -14,6 +14,10 @@ if ($online) {
 $activeSubscriptionFilters = array_filter([
     'status' => $statusOptions[$status] ?? '',
     'panel' => $location,
+    'product' => $product,
+    'observation' => $missing ? 'مشاهدهٔ ناموجود در ۲۴ ساعت اخیر' : '',
+    'max_days' => $maxDays !== '' ? 'حداکثر ' . $subscriptionNum($maxDays) . ' روز' : '',
+    'max_gb' => $maxGb !== '' ? 'حداکثر ' . $subscriptionNum($maxGb) . ' گیگ' : '',
     'sort' => $filters['sort'] !== '' ? SubscriptionsPage::SORTS[$sort] : '',
 ]);
 $lookupActive = isset($filters['lookup']);
@@ -24,7 +28,7 @@ $lookupActive = isset($filters['lookup']);
             <a href="<?= $subscriptionEscape($url(array_replace($filters, ['online' => '']))) ?>" <?= !$online ? 'aria-current="page"' : '' ?>>
                 <?= Icons::icon('list') ?> همهٔ اشتراک‌ها
             </a>
-            <a href="<?= $subscriptionEscape($url(array_replace($filters, ['online' => '1']))) ?>" <?= $online ? 'aria-current="page"' : '' ?>>
+            <a href="<?= $subscriptionEscape($url(array_replace($filters, ['online' => '1', 'observation' => '']))) ?>" <?= $online ? 'aria-current="page"' : '' ?>>
                 <span class="subscription-dot" data-tone="good"></span> اشتراک‌های آنلاین
             </a>
         </nav>
@@ -36,7 +40,7 @@ $lookupActive = isset($filters['lookup']);
     <form class="subscription-filter-form" method="post" action="subscriptions.php">
         <?= Csrf::fx_csrf_field() ?>
         <input type="hidden" name="action" value="service_lookup">
-        <?php foreach (array_intersect_key($filters, array_flip(['owner', 'online', 'lookup'])) as $name => $value): ?>
+        <?php foreach (array_intersect_key($filters, array_flip(['owner', 'online', 'lookup', 'observation'])) as $name => $value): ?>
             <?php if ($value !== ''): ?><input type="hidden" name="<?= $subscriptionEscape($name) ?>" value="<?= $subscriptionEscape($value) ?>"><?php endif; ?>
         <?php endforeach; ?>
         <div class="subscription-search">
@@ -69,6 +73,9 @@ $lookupActive = isset($filters['lookup']);
                         <?php endforeach; ?>
                     </select>
                 </label>
+                <label>نام دقیق پلن <input class="form-control" name="product" maxlength="200" value="<?= $subscriptionEscape($product) ?>"></label>
+                <label>حداکثر روز باقی‌مانده <input class="form-control" name="max_days" inputmode="numeric" dir="ltr" maxlength="4" value="<?= $subscriptionEscape($maxDays) ?>"></label>
+                <label>حداکثر حجم باقی‌مانده (گیگ) <input class="form-control" name="max_gb" inputmode="decimal" dir="ltr" maxlength="8" value="<?= $subscriptionEscape($maxGb) ?>"></label>
                 <label>مرتب‌سازی
                     <select name="sort" class="form-control">
                         <?php foreach (SubscriptionsPage::SORTS as $value => $label): ?>
@@ -125,6 +132,12 @@ $lookupActive = isset($filters['lookup']);
                 <?php if ($filtered): ?><a href="<?= $subscriptionEscape($clearFilters) ?>" class="btn btn-outline">پاک‌کردن فیلترها</a><?php endif; ?>
             </div>
         <?php else: ?>
+            <form class="subscription-batch-bar" id="batch-selection" method="post" action="subscription_bulk.php">
+                <?= Csrf::fx_csrf_field() ?><input type="hidden" name="scope" value="<?= $subscriptionEscape($batchScope) ?>">
+                <label><input type="checkbox" data-select-batch> انتخاب ردیف‌های این صفحه</label>
+                <button type="submit" class="btn btn-outline" name="action" value="start"><?= Icons::icon('sliders') ?> پیش‌نمایش هدیهٔ گروهی</button>
+            </form>
+            <script src="js/subscription-bulk.js?v=1" defer></script>
             <?php
             $subscriptionRows = $listing['rows'];
             $showSubscriptionOwner = true;

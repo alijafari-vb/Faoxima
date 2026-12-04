@@ -30,7 +30,7 @@ header('Cache-Control: no-store');
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
     <link rel="stylesheet" href="css/logviewer.css?v=lv1">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
     <script src="js/logviewer.js?v=lv2" defer></script>
 </head>
 <body>

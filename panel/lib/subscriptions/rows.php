@@ -33,15 +33,18 @@ $directoryNow = time();
             $rowDays = $subscriptionRow['days_remaining'];
             $rowBytes = $subscriptionRow['remaining_bytes'];
             $storedInfo = json_decode((string)($subscriptionRow['user_info'] ?? ''), true);
+            $missingAt = (int) ($storedInfo['admin_missing_at'] ?? 0);
             $sampleAt = (int)($storedInfo['traffic_sample']['checked_at'] ?? 0);
+            $rowExpiry = $subscriptionRow['expires_at'] ?? null;
             $rowDayLabel = match ($rowDays) {
-                null => in_array($rowState, ['on_hold', 'send_on_hold'], true) ? 'شروع نشده' : 'نامشخص',
+                null => in_array($rowState, ['on_hold', 'send_on_hold'], true) ? 'در انتظار اولین اتصال' : 'داده در دسترس نیست',
                 -1 => 'نامحدود',
                 0 => 'پایان‌یافته',
+                1 => $rowExpiry > $directoryNow && $rowExpiry - $directoryNow < 86400 ? 'کمتر از یک روز' : '۱ روز',
                 default => Pagination::fx_persian_num($rowDays) . ' روز',
             };
             $rowTrafficLabel = match ($rowBytes) {
-                null => 'نامشخص',
+                null => 'داده در دسترس نیست',
                 -1 => 'نامحدود',
                 0 => 'اتمام حجم',
                 default => Pagination::fx_persian_num(strtr(SubscriptionTable::formatTraffic($rowBytes), [
@@ -59,7 +62,9 @@ $directoryNow = time();
                     <div class="subscription-directory__meta">
                         <span><?= $rowIdentity ?> <bdi><?= $escapeSubscriptionRow($rowPanelId ?? $subscriptionRow['id_invoice']) ?></bdi></span>
                         <?php if (!$showSubscriptionOwner): ?><span class="subscription-directory__location"><?= $escapeSubscriptionRow($rowLocation) ?></span><?php endif; ?>
-                        <?php if ($sampleAt > 0): ?><small>نمونهٔ مصرف <bdi><?= $escapeSubscriptionRow(jdate('Y/m/d H:i', $sampleAt)) ?></bdi></small><?php endif; ?>
+                        <?php if ($rowPanelId !== null && $showSubscriptionOwner): ?><small>سفارش <bdi><?= $escapeSubscriptionRow($subscriptionRow['id_invoice']) ?></bdi></small><?php endif; ?>
+                        <?php if ($missingAt > $directoryNow - 86400): ?><small>ناموجود در آخرین بررسی · <bdi><?= $escapeSubscriptionRow(jdate('Y/m/d H:i', $missingAt)) ?></bdi></small><?php endif; ?>
+                        <?php if ($sampleAt > 0): ?><small><?= $directoryNow - $sampleAt > \Faoxima\Cron\Monitoring\PanelHealth::FRESH_SECONDS ? 'نمونهٔ قدیمی مصرف' : 'نمونهٔ مصرف' ?> <bdi><?= $escapeSubscriptionRow(jdate('Y/m/d H:i', $sampleAt)) ?></bdi></small><?php endif; ?>
                     </div>
                 </td>
                 <?php if ($showSubscriptionOwner):
@@ -89,6 +94,9 @@ $directoryNow = time();
                     </span>
                 </td>
                 <td role="cell" class="subscription-directory__action">
+                    <?php if (!empty($batchScope)): ?>
+                        <input type="checkbox" form="batch-selection" name="ids[]" value="<?= $escapeSubscriptionRow($subscriptionRow['id_invoice']) ?>" aria-label="انتخاب <?= $escapeSubscriptionRow($rowName) ?>">
+                    <?php endif; ?>
                     <a href="<?= $rowDetails ?>" class="subscription-directory__open" aria-label="جزئیات <?= $escapeSubscriptionRow($rowName) ?>">
                         <span>جزئیات</span><?= Icons::icon('chevron-left') ?>
                     </a>

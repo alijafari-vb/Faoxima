@@ -115,6 +115,9 @@ final class InvoiceRequest
             if ($sensitive && $lookup === '') {
                 $condition = '0=1';
                 $params = [];
+            } elseif (($ownerRef = \Faoxima\Services\Subscriptions\ServiceSearch::ownerReference($search)) !== null) {
+                $condition = 'id_user = :telegram_id';
+                $params = [':telegram_id' => $ownerRef];
             } elseif (!$principal && \Faoxima\Services\Subscriptions\ServiceSearch::isNumericQuery($search)) {
                 $condition = 'id_user = :telegram_id';
                 $params = [':telegram_id' => \Faoxima\Services\Subscriptions\ServiceSearch::numericId($search)];

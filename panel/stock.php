@@ -111,7 +111,7 @@ unset($adminWebPage);
     <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
     <link rel="stylesheet" href="css/components.css?v=flat33">
     <script src="js/money-input.js?v=fx1" defer></script>
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
     <style>
         .stock-grid {
             display: grid;

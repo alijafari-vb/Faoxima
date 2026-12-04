@@ -219,7 +219,7 @@ final class SubscriptionActions
                 'pending' => ['notice' => "$operation ثبت شد و نتیجه در حال بررسی است. وضعیت آن را از سوابق اشتراک پیگیری کنید."],
                 default => !empty($result['extend']['no_mutation'])
                     ? ['error' => "$operation اعمال نشد. وضعیت اشتراک را بررسی کنید و دوباره پیش‌نمایش بگیرید."]
-                    : ['error' => 'نتیجه قطعی نیست. وضعیت زنده و سوابق را پیش از تکرار بررسی کنید.'],
+                    : ['notice' => 'نتیجه قطعی نیست. وضعیت زنده و سوابق را پیش از تکرار بررسی کنید.'],
             };
         } finally {
             ReservationStore::lockRelease($pdo, $key, $lock);

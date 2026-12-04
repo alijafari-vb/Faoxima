@@ -82,7 +82,7 @@ unset($adminWebPage);
     <title>مدیریت فوراپ | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat40">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
 </head>
 <body>
 

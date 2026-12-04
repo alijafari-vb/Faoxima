@@ -27,7 +27,7 @@ unset($adminWebPage);
 <html lang="fa" dir="rtl" data-theme="dark" data-color="blue">
   <head>
     <script>
-    (function(){try{document.documentElement.setAttribute('data-theme','dark'); localStorage.setItem('faoxima_theme','dark');
+    (function(){try{document.documentElement.setAttribute('data-theme',localStorage.getItem('faoxima_theme')==='light'?'light':'dark');
     var c=localStorage.getItem('faoxima_color');
     if(c)document.documentElement.setAttribute('data-color',c);}catch(e){}})();
     </script>
@@ -35,7 +35,7 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>اینباندها — پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <script src="js/theme.js?v=dark62" defer>
+    <script src="js/theme.js?v=appearance1" defer>
 
 </script>
   </head>

@@ -135,7 +135,8 @@ final class PanelAccess
             if (self::wantsJson($page)) {
                 self::reject(401, 'auth');
             }
-            header('Location: login.php', true, 303);
+            $destination = $method === 'GET' ? self::destination($page, $_GET) : '';
+            header('Location: login.php' . ($destination !== '' ? '?' . http_build_query(['next' => $destination]) : ''), true, 303);
             exit;
         }
         $action = $_POST['_action'] ?? null;
@@ -153,6 +154,25 @@ final class PanelAccess
             $_SESSION['panel_last_seen'] = time();
         }
         self::$admin = $admin;
+    }
+
+    private static function destination(string $page, array $query): string
+    {
+        if (!preg_match('/^[a-z][a-z0-9_]*\.php$/D', $page) || in_array($page, ['logout.php', 'login.php'], true)) return '';
+        $safe = array_filter(array_intersect_key($query, array_flip(['id', 'owner', 't', 'p', 'section', 'tab', 'type', 'status', 'area'])),
+            static fn ($value): bool => is_string($value) && strlen($value) <= 200 && !str_contains($value, '://'));
+        $query = http_build_query($safe);
+        return ($page === 'cancelservice.php' ? 'cancelService.php' : $page) . ($query === '' ? '' : '?' . $query);
+    }
+
+    public static function afterLogin(mixed $next, array $admin, int|string|null $owner): string
+    {
+        if (!is_string($next) || strlen($next) > 1600 || !preg_match('/^([a-z][a-z0-9_]*\.php)(?:\?([^#]*))?$/iD', $next, $parts)) return 'index.php';
+        $page = strtolower($parts[1]);
+        if ((!in_array($page, ['index.php', 'workspace.php'], true) && PanelNavigation::area($page) === null)
+            || !self::allows($admin, $page, 'GET', $owner)) return 'index.php';
+        parse_str($parts[2] ?? '', $query);
+        return self::destination($page, $query) ?: 'index.php';
     }
 
     public static function sameOriginPost(array $server, ?string $publicOrigin = null): bool

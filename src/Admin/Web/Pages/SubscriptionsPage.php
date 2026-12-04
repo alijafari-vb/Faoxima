@@ -38,7 +38,7 @@ final class SubscriptionsPage
     }
 
     public static function listing(PDO $pdo, string $owner, string $search, string $status, string $location, int $page,
-        int $perPage = 20, string $sort = 'recent:d', bool $online = false): array
+        int $perPage = 20, string $sort = 'recent:d', bool $online = false, string $product = '', array $maximums = [], bool $missing = false): array
     {
         $where = ServiceSearch::ADMIN_STATUS;
         $params = [];
@@ -59,6 +59,15 @@ final class SubscriptionsPage
         if ($location !== '') {
             $where .= ' AND Service_location = :location';
             $params[':location'] = $location;
+        }
+        if ($missing) $where .= ' AND ' . self::observedMissingScope();
+        if ($product !== '') {
+            $where .= ' AND name_product = :product AND BINARY name_product = :product_exact';
+            $params[':product'] = $params[':product_exact'] = $product;
+        }
+        foreach ($maximums as $metric => $maximum) {
+            $where .= ' AND (' . ServiceSearch::cachedMaximumCondition($metric) . ')';
+            $params[':maximum_' . $metric] = $maximum;
         }
         if ($search !== '') {
             if ((str_starts_with($search, '@') || preg_match('~^https?://(?:www\.)?(?:t\.me|telegram\.me)/~i', $search))
@@ -102,6 +111,11 @@ final class SubscriptionsPage
         return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'total' => $total, 'unavailable' => $unavailable, 'unsupported' => $unsupported];
     }
 
+    public static function observedMissingScope(): string
+    {
+        return "CAST(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(user_info), user_info, '{}'), '$.admin_missing_at')) AS UNSIGNED) >= UNIX_TIMESTAMP() - 86400";
+    }
+
     public static function panel(array $invoice): array
     {
         $panel = Db::select('marzban_panel', '*', 'name_panel', $invoice['Service_location'], 'select');
@@ -128,15 +142,28 @@ final class SubscriptionsPage
         }
         if (empty($snapshot['exists'])) {
             $httpCode = (int) ($live['http_code'] ?? 0);
-            return ['state' => $httpCode === 404 || ($httpCode < 400 && !empty($snapshot['ok'])) ? 'missing' : 'unavailable'];
+            $missing = $httpCode === 404 || ($httpCode < 400 && !empty($snapshot['ok']));
+            if ($missing) {
+                try {
+                    SubscriptionInvoice::recordObservedMissing($pdo, $invoice, time());
+                } catch (Throwable $error) {
+                    error_log('[admin subscription] missing observation could not be saved (' . $error::class . ')');
+                }
+            }
+            return ['state' => $missing ? 'missing' : 'unavailable'];
         }
         if ($snapshot['username'] !== $invoice['username']) {
             return ['state' => 'unavailable'];
         }
         $invoiceStatus = $invoice['Status'];
-        if (in_array($invoiceStatus, ['send_on_hold', 'on_hold'], true) && !$snapshot['pending']) {
+        $cached = json_decode((string) ($invoice['user_info'] ?? ''), true);
+        $cachedId = ServiceSearch::cachedPanelUserId($invoice);
+        $panelId = ServiceSearch::numericId($live['panel_user_id'] ?? null);
+        $oldSample = (int) ($cached['traffic_sample']['checked_at'] ?? 0);
+        $started = in_array($invoiceStatus, ['send_on_hold', 'on_hold'], true) && !$snapshot['pending'];
+        if (($cachedId === null || $panelId === $cachedId) && ($started || !empty($cached['admin_missing_at']) || $oldSample < time() - 60)) {
             try {
-                $invoiceStatus = SubscriptionInvoice::savePanelSnapshot($pdo, $invoice, $live, usageOnly: true);
+                $invoiceStatus = SubscriptionInvoice::savePanelSnapshot($pdo, $invoice, $live, usageOnly: true, preserveStatus: !$started);
             } catch (Throwable $error) {
                 error_log('[admin subscription] provider snapshot persistence failed (' . $error::class . ')');
             }

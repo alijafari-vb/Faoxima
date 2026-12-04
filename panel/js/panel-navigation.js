@@ -39,6 +39,9 @@
     toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
     close.addEventListener('click', () => setMenu(false, true));
     document.querySelector('.sidebar-overlay').addEventListener('click', () => setMenu(false, true));
+    drawer.addEventListener('click', event => {
+        if (mobile.matches && event.target instanceof Element && event.target.closest('a[href]')) setMenu(false);
+    });
     drawer.addEventListener('keydown', event => {
         if (!mobile.matches) return;
         if (event.key === 'Escape') {

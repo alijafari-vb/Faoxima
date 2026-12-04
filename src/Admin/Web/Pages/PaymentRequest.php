@@ -82,11 +82,15 @@ final class PaymentRequest
         asort($payMethodOptions, SORT_STRING);
         $payExtraKeep = array_merge(\Faoxima\Admin\Web\Support\ExtraFilter::fx_amount_filter_keep($payAf), ['method' => $payMethod !== '' ? $payMethod : null]);
 
-        $whereSql = '1=1';
+        $deliveryQueue = ($_GET['delivery'] ?? '') === 'open';
+        $whereSql = $deliveryQueue ? DashboardQueue::deliveryScope() : '1=1';
         $whereParams = [];
         if (preg_match('/^payment:([1-9][0-9]{0,18})$/D', $payQ, $paymentRef)) {
             $whereSql .= ' AND id = :payment_id';
             $whereParams[':payment_id'] = $paymentRef[1];
+        } elseif (($ownerRef = \Faoxima\Services\Subscriptions\ServiceSearch::ownerReference($payQ)) !== null) {
+            $whereSql .= ' AND id_user = :owner_ref';
+            $whereParams[':owner_ref'] = $ownerRef;
         } elseif ($payQ !== '') {
             $payLike = '%' . $payQ . '%';
             $whereSql .= ' AND (id_order LIKE :l1 OR id_user LIKE :l2)';
@@ -102,7 +106,8 @@ final class PaymentRequest
         }
 
         $payStatusActive = $payStatus !== '' && isset($payStatusOptions[$payStatus]);
-        $payFilterActive = $payQ !== '' || $df['active'] || $payStatusActive || $payAf['active'] || $payMethod !== '';
+        if ($deliveryQueue) $payExtraKeep['delivery'] = 'open';
+        $payFilterActive = $deliveryQueue || $payQ !== '' || $df['active'] || $payStatusActive || $payAf['active'] || $payMethod !== '';
         $payDateKeep = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_date_params('', $df['active']);
         $payFilterParams = array_merge(['q' => $payQ !== '' ? $payQ : null, 'status' => $payStatusActive ? $payStatus : null], $payDateKeep, $payExtraKeep);
         $payExtraCriteria = array_filter([
@@ -111,7 +116,7 @@ final class PaymentRequest
         ], function ($v) { return $v !== ''; });
         $payFilterCriteria = array_merge(\Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_criteria($payStatusActive ? $payStatusOptions[$payStatus] : '', $df, $payQ), $payExtraCriteria);
         if (\Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_requested()) {
-            [$fdMatched, $fdDeleted] = $payFilterActive ? \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_where($pdo, 'Payment_report', $whereSql, $whereParams) : [0, 0];
+            [$fdMatched, $fdDeleted] = $payFilterActive && !$deliveryQueue ? \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_where($pdo, 'Payment_report', $whereSql, $whereParams) : [0, 0];
             \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_redirect('payment.php', $payFilterParams, $fdMatched, $fdDeleted);
         }
 

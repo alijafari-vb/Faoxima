@@ -68,7 +68,7 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
     <title><?= $escape($title) ?> | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
     <link rel="stylesheet" href="css/admin-workspace.css?v=2">
-    <script src="js/theme.js?v=workspace1" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
 </head>
 <body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>

@@ -61,13 +61,13 @@ if (is_string($nameProduct)) {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت محصولات | ربات فاکسیما</title>
-    <link rel="stylesheet" href="css/theme.css?v=left94">
+    <link rel="stylesheet" href="css/theme.css?v=catalog-1">
     <link rel="stylesheet" href="css/product-pricing.css?v=1">
     <link rel="stylesheet" href="css/order_modal.css?v=ord1">
     <link rel="stylesheet" href="css/bulk_price.css?v=bp5">
 <script src="js/money-input.js?v=fx1" defer></script>
 <script src="js/product-pricing.js?v=1" defer></script>
-<script src="js/theme.js?v=dark62" defer>
+<script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>
@@ -95,7 +95,6 @@ if (is_string($nameProduct)) {
                     <details class="product-tools">
                         <summary class="btn btn-outline btn-sm"><?= \Faoxima\Admin\Web\Support\Icons::icon('sliders') ?> ابزارهای کاتالوگ</summary>
                         <div>
-                            <a href="category.php" class="btn btn-outline"><?= \Faoxima\Admin\Web\Support\Icons::icon('folder') ?> دسته‌بندی پلن‌ها</a>
                             <button onclick="openModal('modal-move-product')" class="btn btn-soft-purple btn-sm">
                                 <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right-arrow-left', 'svg-icon'); ?> جابجایی ردیف
                             </button>
@@ -111,6 +110,7 @@ if (is_string($nameProduct)) {
                 <?php endif; ?>
             </div>
 
+            <?php require __DIR__ . '/lib/catalog_nav.php'; ?>
             <?php echo \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_flash_html(); ?>
 
             <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('product.php', $prodQ, ['role' => $prodRole], 'نام پلن، شناسه یا دسته‌بندی'); ?>
@@ -151,6 +151,7 @@ if (is_string($nameProduct)) {
                             $categoryItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['category'] ?? '')))));
                             $locationItems = array_values(array_filter(array_map('trim', explode(',', (string)($list['Location'] ?? '')))));
                             $groups = \Faoxima\Orders\Pricing\PlanPrices::audience($list['agent'] ?? null);
+                            $overrides = \Faoxima\Orders\Pricing\PlanPrices::overrides($list);
                         ?>
                             <tr data-detail-row data-detail-title="<?php echo htmlspecialchars($list['name_product'], ENT_QUOTES, 'UTF-8'); ?>">
                                 <?php if ($__hdr_can_manage_subscriptions): ?><td><label class="fx-check-row"><input type="checkbox" name="ids[]" value="<?php echo $list['id']; ?>"></label></td><?php endif; ?>
@@ -164,7 +165,7 @@ if (is_string($nameProduct)) {
                                                 <dt><?= $label ?></dt>
                                                 <?php if (in_array($role, $groups, true)): ?>
                                                     <?php $salePrice = (float) \Faoxima\Orders\Pricing\PlanPrices::forRole($list, $role); ?>
-                                                    <dd><?= $salePrice === 0.0 ? 'رایگان' : '<bdi>' . \Faoxima\Admin\Web\Support\Pagination::fx_persian_num(number_format($salePrice)) . '</bdi><small>تومان</small>' ?></dd>
+                                                    <dd><?= $salePrice === 0.0 ? 'رایگان' : '<bdi>' . \Faoxima\Admin\Web\Support\Pagination::fx_persian_num(number_format($salePrice)) . '</bdi><small>تومان</small>' ?><small class="product-price-origin"><?= isset($overrides[$role]) && is_numeric($overrides[$role]) && $overrides[$role] >= 0 ? 'اختصاصی' : 'پایه' ?></small></dd>
                                                 <?php else: ?>
                                                     <dd class="product-price-list__off">عرضه نمی‌شود</dd>
                                                 <?php endif; ?>

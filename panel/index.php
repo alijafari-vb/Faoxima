@@ -123,7 +123,8 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>پنل مدیریت ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=labels98">
-    <script src="js/theme.js?v=dark62" defer>
+    <link rel="stylesheet" href="css/admin-workspace.css?v=5">
+    <script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>
@@ -149,51 +150,9 @@ unset($adminWebPage);
                 </div>
             </div>
 
-            <div class="stats-grid">
-                <div class="stat-card observe-in">
-                    <div class="stat-card__top">
-                        <div class="stat-card__info">
-                            <span class="stat-card__label">تعداد کل کاربران</span>
-                            
-                        </div>
-                        <span class="stat-card__icon icon-blue"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('users', 'svg-icon'); ?></span>
-                    </div>
-                    <div class="stat-card__metric"><span class="stat-card__value" data-count="<?php echo (int)$resultcount; ?>"><?php echo number_format($resultcount); ?></span><?php echo \Faoxima\Admin\Web\Pages\IndexRequestHelpers::faoxima_trend_pill($newUsersWeek > 0 ? 1 : 0, '+' . number_format($newUsersWeek) . ' این هفته'); ?></div>
-                </div>
+            <?php require __DIR__ . '/lib/dashboard_queue.php'; ?>
 
-                <div class="stat-card observe-in">
-                    <div class="stat-card__top">
-                        <div class="stat-card__info">
-                            <span class="stat-card__label">تعداد سفارش‌های خرید</span>
-                            
-                        </div>
-                        <span class="stat-card__icon icon-rose"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('cart-check-round', 'svg-icon'); ?></span>
-                    </div>
-                    <div class="stat-card__metric"><span class="stat-card__value" data-count="<?php echo (int)$resultcontsell; ?>"><?php echo number_format($resultcontsell); ?></span><?php echo \Faoxima\Admin\Web\Pages\IndexRequestHelpers::faoxima_trend_pill($ordTrend); ?></div>
-                </div>
-
-                <div class="stat-card observe-in">
-                    <div class="stat-card__top">
-                        <div class="stat-card__info">
-                            <span class="stat-card__label">جمع کل فروش</span>
-                            
-                        </div>
-                        <span class="stat-card__icon icon-green"><svg class="svg-icon" viewBox="0 0 1024 1024" aria-hidden="true"><g fill="currentColor" stroke="none"><path d="M136.948 908.811c5.657 0 10.24-4.583 10.24-10.24V610.755c0-5.657-4.583-10.24-10.24-10.24h-81.92a10.238 10.238 0 00-10.24 10.24v287.816c0 5.657 4.583 10.24 10.24 10.24h81.92zm0 40.96h-81.92c-28.278 0-51.2-22.922-51.2-51.2V610.755c0-28.278 22.922-51.2 51.2-51.2h81.92c28.278 0 51.2 22.922 51.2 51.2v287.816c0 28.278-22.922 51.2-51.2 51.2zm278.414-40.96c5.657 0 10.24-4.583 10.24-10.24V551.322c0-5.657-4.583-10.24-10.24-10.24h-81.92a10.238 10.238 0 00-10.24 10.24v347.249c0 5.657 4.583 10.24 10.24 10.24h81.92zm0 40.96h-81.92c-28.278 0-51.2-22.922-51.2-51.2V551.322c0-28.278 22.922-51.2 51.2-51.2h81.92c28.278 0 51.2 22.922 51.2 51.2v347.249c0 28.278-22.922 51.2-51.2 51.2zm278.414-40.342c5.657 0 10.24-4.583 10.24-10.24V492.497c0-5.651-4.588-10.24-10.24-10.24h-81.92c-5.652 0-10.24 4.589-10.24 10.24v406.692c0 5.657 4.583 10.24 10.24 10.24h81.92zm0 40.96h-81.92c-28.278 0-51.2-22.922-51.2-51.2V492.497c0-28.271 22.924-51.2 51.2-51.2h81.92c28.276 0 51.2 22.929 51.2 51.2v406.692c0 28.278-22.922 51.2-51.2 51.2zm278.414-40.958c5.657 0 10.24-4.583 10.24-10.24V441.299c0-5.657-4.583-10.24-10.24-10.24h-81.92a10.238 10.238 0 00-10.24 10.24v457.892c0 5.657 4.583 10.24 10.24 10.24h81.92zm0 40.96h-81.92c-28.278 0-51.2-22.922-51.2-51.2V441.299c0-28.278 22.922-51.2 51.2-51.2h81.92c28.278 0 51.2 22.922 51.2 51.2v457.892c0 28.278-22.922 51.2-51.2 51.2zm-6.205-841.902C677.379 271.088 355.268 367.011 19.245 387.336c-11.29.683-19.889 10.389-19.206 21.679s10.389 19.889 21.679 19.206c342.256-20.702 670.39-118.419 964.372-284.046 9.854-5.552 13.342-18.041 7.79-27.896s-18.041-13.342-27.896-7.79z"/><path d="M901.21 112.64l102.39.154c11.311.017 20.494-9.138 20.511-20.449s-9.138-20.494-20.449-20.511l-102.39-.154c-11.311-.017-20.494 9.138-20.511 20.449s9.138 20.494 20.449 20.511z"/><path d="M983.151 92.251l-.307 101.827c-.034 11.311 9.107 20.508 20.418 20.542s20.508-9.107 20.542-20.418l.307-101.827c.034-11.311-9.107-20.508-20.418-20.542s-20.508 9.107-20.542 20.418z"/></g></svg></span>
-                    </div>
-                    <div class="stat-card__metric"><span class="stat-card__value" data-count="<?php echo (int)$total_income; ?>" ><?php echo number_format($total_income); ?></span><small class="stat-card__currency">تومان</small><?php echo \Faoxima\Admin\Web\Pages\IndexRequestHelpers::faoxima_trend_pill($incTrend); ?></div>
-                </div>
-
-                <div class="stat-card observe-in">
-                    <div class="stat-card__top">
-                        <div class="stat-card__info">
-                            <span class="stat-card__label">کاربران جدید (۲۴ ساعت)</span>
-                            
-                        </div>
-                        <span class="stat-card__icon icon-purple"><?php echo \Faoxima\Admin\Web\Support\Icons::icon('user-plus', 'svg-icon'); ?></span>
-                    </div>
-                    <div class="stat-card__metric"><span class="stat-card__value" data-count="<?php echo (int)$resultcountday; ?>"><?php echo number_format($resultcountday); ?></span><?php echo \Faoxima\Admin\Web\Pages\IndexRequestHelpers::faoxima_trend_pill($u24Trend); ?></div>
-                </div>
-            </div>
+            <?php require __DIR__ . '/lib/dashboard_today.php'; ?>
 
             <div class="dash-row dash-analytics">
                 <div class="panel observe-in revenue-panel">

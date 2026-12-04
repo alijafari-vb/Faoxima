@@ -24,16 +24,20 @@ $delivery = ['sent' => 'تحویل‌شده', 'pending' => 'در صف ارسال
     'failed' => 'ارسال ناموفق', 'uncertain' => 'نیاز به بررسی'];
 $onlyIssues = ($_GET['view'] ?? '') === 'issues';
 $where = $onlyIssues ? " WHERE state IN ('uncertain','failed') OR (state IN ('claimed','running') AND lease_expires > 0 AND lease_expires < UNIX_TIMESTAMP())" : '';
-$jobRows = $backups = $lastSent = null;
+$jobRows = $backups = $lastSent = $lastCreated = null;
+$lastSuccess = [];
 try {
     $jobsPage = Pagination::fx_paginate($pdo, "SELECT COUNT(*) FROM cron_task_state$where", [], 15);
     $jobRows = $pdo->query("SELECT job_key, worker, workers, state, lease_expires, next_attempt_at, UNIX_TIMESTAMP(updated_at) AS changed
         FROM cron_task_state$where ORDER BY updated_at DESC, task_key LIMIT " . $jobsPage['perPage'] . ' OFFSET ' . $jobsPage['offset'])->fetchAll(PDO::FETCH_ASSOC);
+    $lastSuccess = $pdo->query("SELECT CONCAT(job_key, '#', worker), UNIX_TIMESTAMP(MAX(updated_at)) FROM cron_task_state
+        WHERE state='completed' AND outcome IN ('completed','') GROUP BY job_key, worker")->fetchAll(PDO::FETCH_KEY_PAIR);
 } catch (PDOException $error) {
     error_log('[maintenance tasks] ' . $error->getCode());
 }
 try {
-    $lastSent = $pdo->query("SELECT UNIX_TIMESTAMP(MAX(updated_at)) FROM cron_backup_delivery WHERE state='sent'")->fetchColumn();
+    [$lastCreated, $lastSent] = $pdo->query("SELECT UNIX_TIMESTAMP(MAX(created_at)),
+        UNIX_TIMESTAMP(MAX(CASE WHEN state='sent' THEN updated_at END)) FROM cron_backup_delivery")->fetch(PDO::FETCH_NUM);
     $backups = $pdo->query('SELECT occurrence, state, attempts, UNIX_TIMESTAMP(updated_at) AS changed
         FROM cron_backup_delivery ORDER BY id DESC LIMIT 5')->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $error) {
@@ -45,13 +49,13 @@ try {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>کرون و پشتیبان‌گیری | فاکسیما</title>
 <link rel="stylesheet" href="css/theme.css?v=workspace1"><link rel="stylesheet" href="css/admin-workspace.css?v=4">
-<script src="js/theme.js?v=workspace1" defer></script></head><body><div id="container">
+<script src="js/theme.js?v=appearance1" defer></script></head><body><div id="container">
 <?php require __DIR__ . '/header.php'; ?>
 <main id="main-content"><div class="wrapper aw">
     <header class="aw-page-title"><h1>کرون و پشتیبان‌گیری</h1><a class="btn btn-outline" href="service_health.php"><?= Icons::icon('server') ?> سلامت موقعیت‌ها</a></header>
     <section class="aw-card">
         <header class="aw-card__head"><div><h2>تحویل نسخهٔ پشتیبان</h2>
-            <?php if ($backups !== null): ?><p>آخرین تحویل تأییدشده به تلگرام <bdi><?= $lastSent ? $escape($stamp($lastSent)) : 'ثبت نشده' ?></bdi></p><?php endif; ?></div></header>
+            <?php if ($backups !== null): ?><p>آخرین ساخت نسخهٔ پشتیبان <bdi><?= $lastCreated ? $escape($stamp($lastCreated)) : 'ثبت نشده' ?></bdi></p><p>آخرین تحویل تأییدشده به تلگرام <bdi><?= $lastSent ? $escape($stamp($lastSent)) : 'ثبت نشده' ?></bdi></p><?php endif; ?></div></header>
         <?php if (!$backups): ?><p class="aw-note"><?= $backups === null ? 'سوابق تحویل در دسترس نیست.' : 'هنوز ارسالی ثبت نشده است.' ?></p>
         <?php else: ?><div class="aw-table-wrap"><table class="aw-table aw-records"><thead><tr><th>نوبت پشتیبان‌گیری</th><th>وضعیت ارسال</th><th>تلاش‌ها</th><th>آخرین تغییر</th></tr></thead><tbody>
             <?php foreach ($backups as $row): ?><tr><td data-label="نوبت"><bdi><?= $escape($stamp($row['occurrence'])) ?></bdi></td><td data-label="ارسال"><?= $delivery[$row['state']] ?? 'نامشخص' ?></td>
@@ -65,13 +69,13 @@ try {
             <a href="?view=issues"<?= $onlyIssues ? ' aria-current="page"' : '' ?>>نیازمند پیگیری</a>
         </nav>
         <?php if (!$jobRows): ?><p class="aw-note"><?= $jobRows === null ? 'سوابق اجرا در دسترس نیست.' : 'موردی در این فهرست ثبت نشده است.' ?></p>
-        <?php else: ?><div class="aw-table-wrap"><table class="aw-table aw-records"><thead><tr><th>کار</th><th>وضعیت</th><th>آخرین تغییر</th><th>تلاش بعدی</th></tr></thead><tbody>
+        <?php else: ?><div class="aw-table-wrap"><table class="aw-table aw-records"><thead><tr><th>کار</th><th>وضعیت</th><th>آخرین تغییر</th><th>آخرین اجرای موفق</th><th>تلاش بعدی</th></tr></thead><tbody>
             <?php foreach ($jobRows as $row):
                 $expired = in_array($row['state'], ['claimed', 'running'], true) && $row['lease_expires'] > 0 && $row['lease_expires'] < time();
             ?><tr><td data-label="کار"><?= $escape($jobs[$row['job_key']]['admin_label'] ?? $row['job_key']) ?>
                 <?php if ($row['workers'] > 1): ?><small> · پردازشگر <?= Pagination::fx_persian_num($row['worker']) ?></small><?php endif; ?></td>
                 <td data-label="وضعیت"><?= $expired ? 'مهلت اجرا گذشته' : ($states[$row['state']] ?? 'نامشخص') ?></td>
-                <td data-label="آخرین تغییر"><bdi><?= $escape($stamp($row['changed'])) ?></bdi></td><td data-label="تلاش بعدی"><bdi><?= $escape($stamp($row['next_attempt_at'])) ?></bdi></td></tr>
+                <td data-label="آخرین تغییر"><bdi><?= $escape($stamp($row['changed'])) ?></bdi></td><td data-label="آخرین اجرای موفق"><bdi><?= $escape(!empty($lastSuccess[$row['job_key'] . '#' . $row['worker']]) ? $stamp($lastSuccess[$row['job_key'] . '#' . $row['worker']]) : 'در سوابق موجود ثبت نشده') ?></bdi></td><td data-label="تلاش بعدی"><bdi><?= $escape($stamp($row['next_attempt_at'])) ?></bdi></td></tr>
             <?php endforeach; ?></tbody></table></div>
             <?= Pagination::fx_pager_html($jobsPage['page'], $jobsPage['pages'], $jobsPage['total'], count($jobRows), 'maintenance.php', $onlyIssues ? ['view'=>'issues'] : [], pageSize: $jobsPage['perPage']) ?>
         <?php endif; ?>

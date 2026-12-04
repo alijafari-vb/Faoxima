@@ -44,7 +44,7 @@ unset($adminWebPage);
     <title>قابلیت‌های فروشگاه | پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
-    <script src="js/theme.js?v=dark62" defer>
+    <script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>

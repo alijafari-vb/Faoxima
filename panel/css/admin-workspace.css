@@ -144,3 +144,28 @@
     .aw-table.aw-records td { border: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; }
     .aw-records td::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--text-muted); }
 }
+
+.dashboard-queue { margin-block: 0 18px; gap: 0; }
+.dashboard-queue__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 8px; }
+.dashboard-queue__item { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 52px; padding: 7px 10px; background: var(--surface-1); border: 1px solid var(--border-mid); border-radius: 10px; color: var(--text-main); }
+.dashboard-queue__item:hover, .aw-metric:is(a):hover { border-color: var(--accent-mid); background: var(--accent-soft); }
+.dashboard-queue__label { flex: 1; font-size: .85rem; }
+.dashboard-queue__count { font-weight: 700; color: var(--text-muted); }
+.dashboard-queue__count[data-pending="1"] { color: var(--accent-ink); }
+.batch-announcement:not(:empty) { margin-block: 12px; }
+.batch-results { display: grid; }
+.batch-row { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1.2fr) minmax(72px, auto); gap: 8px 15px; padding-block: 12px; border-block-start: 1px solid var(--border-soft); }
+.batch-row__identity { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.batch-row__identity small { color: var(--text-muted); }
+.batch-row__state { width: fit-content; padding: 3px 8px; border-radius: 6px; background: var(--surface-2); color: var(--text-muted); font-size: .78rem; }
+.batch-row[data-state="ready"] .batch-row__state { color: var(--accent-ink); background: var(--accent-soft); }
+.batch-row[data-state="success"] .batch-row__state { color: var(--color-success); background: var(--color-success-soft); }
+.batch-row[data-state="failed"] .batch-row__state { color: var(--color-danger); background: var(--color-danger-soft); }
+.batch-row[data-state="pending"] .batch-row__state { color: var(--color-warning); background: var(--color-warning-soft); }
+@media (max-width: 600px) {
+    .dashboard-queue__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dashboard-queue__item { padding-inline: 7px; gap: 5px; }
+    .dashboard-queue__label { font-size: .76rem; }
+    .batch-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .batch-row > p { grid-column: 1 / -1; }
+}

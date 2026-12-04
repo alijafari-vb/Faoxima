@@ -76,9 +76,9 @@ final class PanelNavigation
             ],
             'ظاهر و پیام‌ها' => [
                 ['textbot.php', 'متن‌های ربات', 'text', 'پیام‌ها و متن‌های قابل ویرایش بات'],
-                ['layout.php', 'چیدمان ربات', 'keyboard', 'ویرایش کیبورد اصلی، چیدمان حساب و دکمه‌های اشتراک، پشتیبانی و پرداخت'],
+                ['layout.php', 'چیدمان ربات', 'keyboard', 'ویرایش کیبورد اصلی، چیدمان حساب و دکمه‌های بخش‌های ربات، شامل اشتراک، پشتیبانی و پرداخت'],
                 ['trust_channel.php', 'کانال اعتماد', 'shield-halved', 'گزارش عمومی خرید و تمدید'],
-                ['appearance.php', 'ظاهر پنل من', 'sparkles', 'رنگ پنل وب در همین مرورگر'],
+                ['appearance.php', 'ظاهر پنل من', 'sparkles', 'پوستهٔ روشن و تیره و رنگ پنل وب در همین مرورگر'],
                 ['banner.php', 'بنرهای ربات', 'image', 'تصاویر شروع، کارت‌به‌کارت و خرید اشتراک'],
             ],
         ]],
@@ -86,7 +86,7 @@ final class PanelNavigation
 
     private const PARENTS = [
         'keyboard.php' => 'layout.php', 'account_layout.php' => 'layout.php', 'service_keyboard.php' => 'layout.php',
-        'refund_review.php' => 'cancelservice.php', 'user.php' => 'users.php', 'productedit.php' => 'product.php', 'miscsettings.php' => 'settings.php',
+        'refund_review.php' => 'cancelservice.php', 'subscription_bulk.php' => 'subscriptions.php', 'user.php' => 'users.php', 'productedit.php' => 'product.php', 'miscsettings.php' => 'settings.php',
         'bulk_price.php' => 'product.php', 'order.php' => 'invoice.php', 'text.php' => 'textbot.php',
     ];
 

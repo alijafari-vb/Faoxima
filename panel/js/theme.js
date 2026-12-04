@@ -24,7 +24,7 @@
     function linCh(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
     function relLum(r, g, b) { return 0.2126 * linCh(r) + 0.7152 * linCh(g) + 0.0722 * linCh(b); }
     function ratioOn(r, g, b, bgL) { var L = relLum(r, g, b); var hi = L > bgL ? L : bgL, lo = L > bgL ? bgL : L; return (hi + 0.05) / (lo + 0.05); }
-    function currentTheme() { return 'dark'; }
+    function currentTheme() { return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; }
     function surfaceLum(theme) {
         var raw = '';
         try { raw = getComputedStyle(document.documentElement).getPropertyValue('--surface-1') || ''; } catch (e) { raw = ''; }
@@ -103,12 +103,15 @@
 
 
 
-    function applyTheme() {
-        var theme = DEFAULT_THEME;
+    function applyTheme(value) {
+        var theme = value === 'light' ? 'light' : DEFAULT_THEME;
         document.documentElement.setAttribute('data-theme', theme);
         try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
         var customHex = storedCustomHex();
         if (customHex) applyCustomAccent(customHex);
+        document.querySelectorAll('[data-app-theme]').forEach(function (button) {
+            button.setAttribute('aria-pressed', String(button.dataset.appTheme === theme));
+        });
         try {
             document.dispatchEvent(new CustomEvent('faoxima:themechange', { detail: { theme: theme } }));
         } catch (e) {}
@@ -119,7 +122,7 @@
     var savedTheme = DEFAULT_THEME;
     try {
         savedColor = localStorage.getItem(COLOR_KEY) || DEFAULT_COLOR;
-        localStorage.setItem(THEME_KEY, DEFAULT_THEME);
+        savedTheme = localStorage.getItem(THEME_KEY) === 'light' ? 'light' : DEFAULT_THEME;
     } catch (e) {}
     document.documentElement.setAttribute('data-color', savedColor);
     document.documentElement.setAttribute('data-theme', savedTheme);
@@ -128,13 +131,16 @@
     window.FaoximaTheme = {
         setColor: applyColor,
         setTheme: applyTheme,
-        toggleTheme: applyTheme
+        toggleTheme: function () { applyTheme(currentTheme() === 'light' ? 'dark' : 'light'); }
     };
 
 
     function ready() {
         applyColor(savedColor);
         applyTheme(savedTheme);
+        document.querySelectorAll('[data-app-theme]').forEach(function (button) {
+            button.addEventListener('click', function () { applyTheme(button.dataset.appTheme); });
+        });
 
 
         var swatches = document.querySelectorAll('.swatch');

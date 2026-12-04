@@ -37,7 +37,7 @@ unset($adminWebPage);
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <link rel="stylesheet" href="css/admin-extra.css?v=flat39">
     <link rel="stylesheet" href="css/filenaming.css?v=fn6">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
     <script src="js/filenaming.js?v=fn6" defer></script>
     <style>
         #fnPage .fn-master-card {

@@ -5,6 +5,9 @@
     var rows = [];
     var catalog = {};
     var saveTimer = null;
+    var saving = Promise.resolve();
+    var savedRows = '';
+    var resetting = false;
     var dragSrc = null;
     var editing = null;
 
@@ -43,6 +46,13 @@
         if (!seen.backuser) rows.push([{ id: 'backuser', style: catalog.backuser ? catalog.backuser.style : 'default' }]);
 
         render();
+        savedRows = JSON.stringify(rows);
+        window.addEventListener('beforeunload', function (event) {
+            if (!resetting && JSON.stringify(rows) !== savedRows) {
+                event.preventDefault();
+                event.returnValue = true;
+            }
+        });
 
         document.getElementById('kb-add-row').addEventListener('click', function () {
             rows.push([]);
@@ -432,7 +442,7 @@
     function post(body) {
         return fetch('account_layout.php', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content },
             body: JSON.stringify(body),
             credentials: 'same-origin'
         }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -440,23 +450,27 @@
     }
 
     function scheduleSave() {
+        if (resetting) return;
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(function () { saveTimer = null; doSave(); }, 500);
     }
 
     function doSave() {
         showToast('در حال ذخیره...', '');
-        post({ rows: rows })
-            .then(function () { showToast('ذخیره شد', 'success'); })
-            .catch(function () { showToast('خطا در ذخیره', 'error'); });
+        var snapshot = JSON.stringify(rows);
+        saving = saving.then(function () { return post({ rows: JSON.parse(snapshot) }); })
+            .then(function () { savedRows = snapshot; showToast('ذخیره شد', 'success'); })
+            .catch(function () { showToast('ذخیره نشد. برای تلاش دوباره، چیدمان را تغییر دهید.', 'error'); });
     }
 
     function resetDefaults() {
         if (!confirm('چیدمان و نمایش دکمه‌ها به حالت پیش‌فرض بازمی‌گردد (رنگ‌ها حفظ می‌شوند). ادامه می‌دهید؟')) return;
+        if (resetting) return;
+        resetting = true;
         if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-        post({ action: 'reset' })
+        saving.then(function () { return post({ action: 'reset' }); })
             .then(function () { window.location.reload(); })
-            .catch(function () { showToast('خطا در بازگردانی', 'error'); });
+            .catch(function () { resetting = false; showToast('خطا در بازگردانی', 'error'); });
     }
 
     var toastTimer = null;

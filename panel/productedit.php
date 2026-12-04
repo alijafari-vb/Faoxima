@@ -39,7 +39,7 @@ unset($adminWebPage);
     <link rel="stylesheet" href="css/product-pricing.css?v=compact-1">
 <script src="js/money-input.js?v=fx1" defer></script>
 <script src="js/product-pricing.js?v=compact-1" defer></script>
-<script src="js/theme.js?v=dark62" defer>
+<script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>

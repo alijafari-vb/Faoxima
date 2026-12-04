@@ -47,7 +47,7 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>تراکنش‌ها | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
-<script src="js/theme.js?v=dark62" defer>
+<script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>
@@ -71,6 +71,9 @@ unset($adminWebPage);
 
             <?php echo \Faoxima\Admin\Web\Support\BulkDelete::fx_bulk_delete_flash_html(); ?>
 
+            <?php if (($_GET['delivery'] ?? '') === 'open'): ?>
+                <p class="aw-notice">پرداخت‌های در انتظار بررسی تحویل · <a class="text-link" href="payment.php">همهٔ تراکنش‌ها</a></p>
+            <?php endif; ?>
             <?php echo \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_flash_html(); ?>
 
             <div class="invoice-overview">
@@ -91,7 +94,7 @@ unset($adminWebPage);
 
             <?php echo \Faoxima\Admin\Web\Support\StatusFilter::fx_status_filter_ui('payment.php', $payStatusOptions, $payStatus, array_merge(['q' => $payQ !== '' ? $payQ : null], $payDateKeep, $payExtraKeep)); ?>
 
-            <?php $fxFd = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_parts('payment.php', $payFilterParams, $payFilterActive ? (int)$pg['total'] : 0, $payFilterCriteria); ?>
+            <?php $fxFd = \Faoxima\Admin\Web\Support\BulkDelete::fx_filter_delete_parts('payment.php', $payFilterParams, $payFilterActive && ($_GET['delivery'] ?? '') !== 'open' ? (int)$pg['total'] : 0, $payFilterCriteria); ?>
             <?php echo \Faoxima\Admin\Web\Support\DateFilter::fx_date_filter_ui('payment.php', '', array_merge(['q' => $payQ !== '' ? $payQ : null, 'status' => $payStatus !== '' ? $payStatus : null], $payExtraKeep), '', $fxFd['button'], $fxFd['form'], true); ?>
             </details>
 

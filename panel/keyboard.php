@@ -48,7 +48,7 @@ unset($adminWebPage);
 <html lang="fa" dir="rtl" data-theme="dark" data-color="blue">
 <head>
     <script>
-    (function(){try{document.documentElement.setAttribute('data-theme','dark'); localStorage.setItem('faoxima_theme','dark');
+    (function(){try{document.documentElement.setAttribute('data-theme',localStorage.getItem('faoxima_theme')==='light'?'light':'dark');
     var c=localStorage.getItem('faoxima_color');
     if(c)document.documentElement.setAttribute('data-color',c);}catch(e){}})();
     </script>
@@ -56,7 +56,7 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>چیدمان کیبورد — پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
-    <script src="js/theme.js?v=dark62" defer>
+    <script src="js/theme.js?v=appearance1" defer>
 
 </script>
     <script src="js/keyboard_editor.js?v=reset2" defer>
@@ -104,6 +104,7 @@ unset($adminWebPage);
         }
         .kb-topbar__grow { flex: 1 1 auto; }
         .kb-actions :is(a, button) { min-width: 44px; min-height: 44px; }
+        .kb-actions :is(a, button):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
         @media (max-width: 600px) {
             .kb-topbar { padding: 10px 13px; gap: 10px; flex-wrap: nowrap; }
             .kb-topbar__brand { min-width: 0; }

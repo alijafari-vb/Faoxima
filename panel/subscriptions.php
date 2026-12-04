@@ -38,12 +38,22 @@ $status = SubscriptionsPage::normalizeStatus($input($filterInput, 'status'));
 $location = $input($filterInput, 'panel');
 $location = strlen($location) <= 200 ? $location : '';
 $online = $input($filterInput, 'online') === '1';
+$missing = !$online && $input($filterInput, 'observation') === 'missing';
+$product = $input($filterInput, 'product');
+$product = mb_strlen($product) <= 200 ? $product : '';
+$maxDays = ServiceSearch::asciiDigits($input($filterInput, 'max_days'));
+$maxDays = preg_match('/^[0-9]{1,4}$/D', $maxDays) ? $maxDays : '';
+$maxGb = str_replace('٫', '.', ServiceSearch::asciiDigits($input($filterInput, 'max_gb')));
+$maxGb = preg_match('/^[0-9]{1,5}(?:\.[0-9]{1,2})?$/D', $maxGb) ? $maxGb : '';
+$maximums = [];
+if ($maxDays !== '') $maximums['days_remaining'] = (int) $maxDays;
+if ($maxGb !== '') $maximums['remaining_bytes'] = (int) round((float) $maxGb * 1024 ** 3);
 $sort = $input($filterInput, 'sort');
 $sort = isset(SubscriptionsPage::SORTS[$sort]) ? $sort : 'recent:d';
 if ($online && !in_array($status, ['', 'active', 'sendedwarn'], true)) {
     $status = '';
 }
-$filters = ['owner' => $owner, 'status' => $status, 'panel' => $location, 'online' => $online ? '1' : '', 'sort' => $sort === 'recent:d' ? '' : $sort];
+$filters = ['owner' => $owner, 'status' => $status, 'panel' => $location, 'online' => $online ? '1' : '', 'sort' => $sort === 'recent:d' ? '' : $sort, 'product' => $product, 'max_days' => $maxDays, 'max_gb' => $maxGb, 'observation' => $missing ? 'missing' : ''];
 $notices = [];
 if ($isPost && $action === 'service_lookup') {
     $query = $input($_POST, 'q');
@@ -185,9 +195,16 @@ if ($invoice !== null) {
         }
     }
 } elseif ($id === '') {
-    $listing = $searchValid ? SubscriptionsPage::listing($pdo, $owner, $search, $status, $location, $pageNumber, sort: $sort, online: $online)
+    $listing = $searchValid ? SubscriptionsPage::listing($pdo, $owner, $search, $status, $location, $pageNumber, sort: $sort, online: $online, product: $product, maximums: $maximums, missing: $missing)
         : ['rows' => [], 'page' => 1, 'pages' => 1, 'total' => 0, 'unavailable' => 0];
     $panels = $pdo->query('SELECT DISTINCT name_panel FROM marzban_panel ORDER BY name_panel')->fetchAll(PDO::FETCH_COLUMN);
+    if ($listing['rows']) {
+        $batchScope = bin2hex(random_bytes(12));
+        $batchScopes = array_filter($_SESSION['subscription_batch_scopes'] ?? [], static fn (array $scope): bool => $scope['expires'] >= time());
+        $batchScopes[$batchScope] = ['expires' => time() + 1800, 'admin' => $adminId, 'back' => $listUrl,
+            'ids' => array_map('strval', array_column($listing['rows'], 'id_invoice'))];
+        $_SESSION['subscription_batch_scopes'] = array_slice($batchScopes, -12, null, true);
+    }
 }
 
 $date = static fn (int $time): string => $time > 0 ? jdate('Y/m/d H:i', $time) : '—';
@@ -217,9 +234,9 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $id === '' ? 'اشتراک‌ها' : 'جزئیات اشتراک' ?></title>
     <link rel="stylesheet" href="css/theme.css?v=identity104">
-    <link rel="stylesheet" href="css/subscriptions.css?v=4">
+    <link rel="stylesheet" href="css/subscriptions.css?v=5">
     <link rel="stylesheet" href="css/activity.css?v=3">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
     <script src="js/subscriptions.js?v=3" defer></script>
 </head>
 <body>
@@ -253,6 +270,7 @@ $expiry = static function (int $time, ?int $duration = null, bool $pending = fal
             </div>
             <?php if ($invoice !== null): ?>
                 <div class="subscription-buttons">
+                    <a class="btn btn-outline" href="guides.php"><?= Icons::icon('circle-info') ?> راهنمای اتصال</a>
                     <a class="btn btn-outline" href="user.php?id=<?= $subscriptionEscape(rawurlencode($invoice['id_user'])) ?>"><?= Icons::icon('user') ?> مدیریت کاربر</a>
                     <a class="btn btn-outline subscription-refresh" href="<?= $subscriptionEscape($detailUrl) ?>"><?= Icons::icon('refresh') ?> بررسی دوباره</a>
                 </div>

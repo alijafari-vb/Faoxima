@@ -122,6 +122,12 @@ check($snapshot['state'] === 'live' && $snapshot['status'] === 'limited' && $sna
     && $snapshot['link'] === 'https://subscriptions.test/sub/test-only-secret', 'Live data distinguishes exhausted subscriptions and normalizes the link');
 check(SubscriptionsPage::snapshot($pdo, $provider, SubscriptionsPage::find($pdo, 'missing-order'), $panel)['state'] === 'missing'
     && SubscriptionsPage::snapshot($pdo, $provider, SubscriptionsPage::find($pdo, 'offline-order'), $panel)['state'] === 'unavailable', '404 and panel failure have separate states');
+check(array_column(SubscriptionsPage::listing($pdo, '', '', '', '', 1, missing: true)['rows'], 'id_invoice') === ['missing-order'],
+    'Only an observed missing subscription enters the monitoring queue');
+$zeroTraffic = array_column(SubscriptionsPage::listing($pdo, '', '', 'end_of_volume', '', 1,
+    product: 'sample-plan', maximums: ['remaining_bytes' => 0])['rows'], 'id_invoice');
+sort($zeroTraffic);
+check($zeroTraffic === ['Exact-Order', 'exhausted-alias'], 'Plan, status and remaining traffic filters compose');
 check(SubscriptionsPage::snapshot($pdo, $provider, $invoice, [])['state'] === 'unavailable'
     && SubscriptionsPage::snapshot($pdo, $provider, $invoice, ['type' => 'Manualsale'])['state'] === 'unsupported', 'Missing configuration and unsupported providers differ');
 

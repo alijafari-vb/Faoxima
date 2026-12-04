@@ -53,6 +53,7 @@ final class PanelReport
             'tab' => $tab, 'period' => $preset, 'from' => $start, 'to' => $end,
             'start' => $start->getTimestamp(), 'end' => $end->modify('+1 day')->getTimestamp(),
             'dimension' => trim($dimension), 'kind' => trim($kind),
+            'group_by' => $tab === 'sales' && ($input['group_by'] ?? '') === 'product' ? 'product' : 'panel',
             'manual_view' => $manualView,
         ];
     }
@@ -79,9 +80,9 @@ final class PanelReport
             ? new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day), $zone) : null;
     }
 
-    public static function load(PDO $pdo, array $filter, ?int $recordPage = null): array
+    public static function load(PDO $pdo, array $filter, ?int $recordPage = null, string $recordScope = ''): array
     {
-        [$source, $labels, $amountLabel, $dimensionLabel] = self::source($pdo, $filter['tab'], $filter['manual_view'] ?? 'booked');
+        [$source, $labels, $amountLabel, $dimensionLabel] = self::source($pdo, $filter['tab'], $filter['manual_view'] ?? 'booked', $filter['group_by'] ?? 'panel');
         $region = 'event_at >= ? AND event_at < ?';
         $range = [$filter['start'], $filter['end']];
         $options = self::rows($pdo, "SELECT dimension, COUNT(*) AS quantity FROM ($source) report_events
@@ -92,14 +93,7 @@ final class PanelReport
         foreach ($kinds as $item) {
             $kindOptions[$item['kind']] ??= $item['kind'];
         }
-        $where = $region;
-        $params = $range;
-        foreach (['dimension', 'kind'] as $field) {
-            if ($filter[$field] !== '') {
-                $where .= " AND BINARY $field = ?";
-                $params[] = $filter[$field];
-            }
-        }
+        [$where, $params] = self::reportWhere($filter);
         $kindLabel = match ($filter['tab']) {
             'sales' => 'نوع فروش', 'manual_sales' => 'نوع ثبت', 'payments' => 'وضعیت پرداخت', 'wallet' => 'جهت گردش',
             'users' => 'نوع حساب', 'activity' => 'نوع انجام‌دهنده',
@@ -122,15 +116,73 @@ final class PanelReport
         $records = null;
         if ($recordPage !== null) {
             $pageSize = 20;
-            $pages = max(1, (int) ceil((int) $all['quantity'] / $pageSize));
+            [$query, $recordParams] = self::recordQuery($source, $filter, $recordScope);
+            $total = (int) self::rows($pdo, "SELECT COUNT(*) AS quantity FROM ($query) detail_rows", $recordParams)[0]['quantity'];
+            $pages = max(1, (int) ceil($total / $pageSize));
             $page = min($pages, max(1, $recordPage));
             $offset = ($page - 1) * $pageSize;
-            $rows = self::rows($pdo, "SELECT event_at, member_id, kind, dimension, amount, reference
-                FROM ($source) report_events WHERE $where
-                ORDER BY event_at DESC, BINARY kind, BINARY reference LIMIT $pageSize OFFSET $offset", $params);
-            $records = compact('page', 'pages', 'pageSize', 'rows');
+            $rows = self::rows($pdo, $query . " ORDER BY event_at DESC, BINARY kind, BINARY reference LIMIT $pageSize OFFSET $offset", $recordParams);
+            $records = compact('page', 'pages', 'pageSize', 'rows', 'total');
         }
         return compact('records', 'all', 'groups', 'details', 'options', 'trend', 'amountLabel', 'dimensionLabel', 'kindLabel', 'kindOptions');
+    }
+
+    private static function reportWhere(array $filter): array
+    {
+        $where = 'event_at >= ? AND event_at < ?';
+        $params = [$filter['start'], $filter['end']];
+        foreach (['dimension', 'kind'] as $field) {
+            if ($filter[$field] !== '') {
+                $where .= " AND BINARY $field = ?";
+                $params[] = $filter[$field];
+            }
+        }
+        return [$where, $params];
+    }
+
+    private static function recordQuery(string $source, array $filter, string $scope): array
+    {
+        [$where, $params] = self::reportWhere($filter);
+        $where .= match ($scope) {
+            'outgoing' => ' AND amount < 0',
+            'members' => ' AND member_id IS NOT NULL',
+            'unassigned' => ' AND dimension IS NULL',
+            default => '',
+        };
+        $from = " FROM ($source) report_events WHERE $where";
+        return [$scope === 'members'
+            ? "SELECT MAX(event_at) AS event_at, member_id, 'member' AS kind, NULL AS dimension,
+                SUM(amount) AS amount, member_id AS reference" . $from . ' GROUP BY member_id'
+            : 'SELECT event_at, member_id, kind, dimension, amount, reference' . $from, $params];
+    }
+
+    public static function downloadRecords(PDO $pdo, array $filter, string $scope): never
+    {
+        [$source] = self::source($pdo, $filter['tab'], $filter['manual_view'] ?? 'booked', $filter['group_by'] ?? 'panel');
+        [$query, $params] = self::recordQuery($source, $filter, $scope);
+        $buffered = $pdo->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY);
+        $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+        $rows = $pdo->prepare($query . ' ORDER BY event_at DESC, BINARY kind, BINARY reference');
+        $rows->execute($params);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="faoxima-' . $filter['tab'] . '-records.csv"');
+        $output = fopen('php://output', 'wb');
+        fwrite($output, "\xef\xbb\xbf");
+        fputcsv($output, ['زمان (تهران)', 'کاربر', 'نوع', 'گروه', 'مبلغ (تومان)', 'مرجع'], ',', '"', '');
+        $zone = new DateTimeZone('Asia/Tehran');
+        while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
+            $date = (new DateTimeImmutable('@' . $row['event_at']))->setTimezone($zone)->format('Y-m-d H:i:s');
+            $line = [$date];
+            foreach (['member_id', 'kind', 'dimension', 'amount', 'reference'] as $field) {
+                $value = (string) $row[$field];
+                $line[] = $field !== 'amount' && preg_match('/\A[\p{Z}\x00-\x20]*(?:[=+@-]|[\t\r\n])/u', $value) ? "'" . $value : $value;
+            }
+            fputcsv($output, $line, ',', '"', '');
+        }
+        $rows->closeCursor();
+        $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, $buffered);
+        fclose($output);
+        exit;
     }
 
     public static function dashboardSummary(PDO $pdo, array $starts, int $until): array
@@ -219,7 +271,7 @@ final class PanelReport
             THEN UNIX_TIMESTAMP(REPLACE($column, '/', '-')) END";
     }
 
-    private static function source(PDO $pdo, string $tab, string $manualView): array
+    private static function source(PDO $pdo, string $tab, string $manualView, string $groupBy = 'panel'): array
     {
         if ($tab === 'manual_sales') {
             $view = self::MANUAL_VIEWS[$manualView] ?? self::MANUAL_VIEWS['booked'];
@@ -244,25 +296,27 @@ final class PanelReport
             $saleTime = self::eventTime('s.time_sell');
             $extraTime = self::eventTime('o.time');
             $refundTime = self::eventTime('r.resolved_at');
+            $dimensionColumn = $groupBy === 'product' ? 'i.name_product' : 'i.Service_location';
+            $purchaseDimension = $groupBy === 'product' ? 's.name_product' : $dimensionColumn;
             $invoiceReference = "CASE WHEN JSON_VALID(o.value) THEN JSON_UNQUOTE(JSON_EXTRACT(o.value, '$.invoice_id')) END";
             $sql = "SELECT $saleTime AS event_at, CONVERT(s.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci AS member_id, 'purchase' AS kind,
-                    NULLIF(i.Service_location,'') AS dimension, " . self::number('s.price_product') . " AS amount, s.id_invoice AS reference
+                    NULLIF($purchaseDimension,'') AS dimension, " . self::number('s.price_product') . " AS amount, s.id_invoice AS reference
                 FROM $purchase s LEFT JOIN invoice i
                     ON CONVERT(i.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci = s.id_invoice
                     AND BINARY i.id_invoice = BINARY s.id_invoice
                 UNION ALL
-                SELECT $extraTime, o.id_user, o.type, NULLIF(i.Service_location,''), " . self::number('o.price') . ", o.id
+                SELECT $extraTime, o.id_user, o.type, NULLIF($dimensionColumn,''), " . self::number('o.price') . ", o.id
                 FROM service_other o LEFT JOIN invoice i
                     ON i.id_invoice = CONVERT($invoiceReference USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     AND BINARY i.id_invoice = BINARY ($invoiceReference)
                 WHERE (o.type = 'extend_user' AND o.status = 'paid') OR (o.type IN ('extra_user','extra_time_user') AND o.status IN ('done','paid'))
                 UNION ALL
-                SELECT $refundTime, r.id_user, 'refund', NULLIF(i.Service_location,''), -r.refund_amount, r.id_invoice
+                SELECT $refundTime, r.id_user, 'refund', NULLIF($dimensionColumn,''), -r.refund_amount, r.id_invoice
                 FROM cancel_service r LEFT JOIN invoice i
                     ON i.id_invoice = CONVERT(r.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     AND BINARY i.id_invoice = BINARY r.id_invoice
                 WHERE r.status = 'accept' AND r.refund_amount IS NOT NULL";
-            return [$sql, self::SALE_LABELS, 'فروش خالص اشتراک', 'موقعیت فعلی اشتراک'];
+            return [$sql, self::SALE_LABELS, 'فروش خالص اشتراک', $groupBy === 'product' ? 'پلن' : 'موقعیت فعلی اشتراک'];
         }
         if ($tab === 'payments') {
             $paid = Statistics::rx_stats_real_payment_predicate('p');

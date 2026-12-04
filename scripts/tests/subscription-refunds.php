@@ -112,7 +112,10 @@ check(SubscriptionRefunds::submit($pdo, $provider, $new, '10', '')['status'] ===
 $west = SubscriptionRefunds::invoice($pdo, 'west', '10');
 $separate = SubscriptionRefunds::submit($pdo, $provider, $west, '10', '');
 check($separate['status'] === 'submitted' && $separate['id'] !== $id, 'Same username in two panels can have independent requests');
-check(SubscriptionRefunds::reject($pdo, $separate['id']), 'Rejection applies only to the targeted request');
+check(SubscriptionRefunds::reject($pdo, $separate['id'], 'web:99', 'original review'), 'Rejection applies only to the targeted request');
+$decision = SubscriptionRefunds::request($pdo, $separate['id']);
+check($decision['decided_by'] === 'web:99' && $decision['decision_reason'] === 'original review' && (int) $decision['resolved_at'] >= $now
+    && (int) $decision['requested_at'] >= $now, 'The decision actor, reason, time and original request time persist together');
 $westAgain = SubscriptionRefunds::submit($pdo, $provider, $west, '10', 'second try');
 check($westAgain['status'] === 'submitted' && $westAgain['id'] !== $separate['id'], 'A rejected request can be replaced for the same eligible order');
 check(SubscriptionRefunds::approve($pdo, $provider, $separate['id'], 100)['status'] === 'closed', 'An old rejected button has no effect');
@@ -148,4 +151,19 @@ check($stockRequest['status'] === 'submitted', 'A subscription with locally deli
 check(SubscriptionRefunds::approve($pdo, $provider, $stockRequest['id'], 25000)['status'] === 'refunded'
     && $provider->removals === $callCount, 'Local stock is refunded without removing a provider user');
 check(!(int) $pdo->query("SELECT COUNT(*) FROM nm_config_stock WHERE assigned_invoice = 'stock'")->fetchColumn(), 'Only the assigned stock item is removed');
+$pdo->exec("INSERT INTO invoice (id_invoice,id_user,username,Status,name_product,Service_location,Service_time,price_product,source_panel_code,user_info) VALUES
+    ('national-stock', '20', 'national-account', 'nm_refund_pending', 'plan', 'east', '30', 12000, 'east-code', 'fixture'),
+    ('national-reject', '20', 'national-reject-account', 'nm_refund_pending', 'plan', 'east', '30', 20000, 'east-code', 'fixture')");
+$pdo->exec("INSERT INTO nm_config_stock (assigned_invoice) VALUES ('national-stock')");
+$national = SubscriptionRefunds::registerNational($pdo, 'national-stock');
+check($national !== null && SubscriptionRefunds::registerNational($pdo, 'national-stock') === $national, 'Legacy national reviews share the same request ID');
+check(SubscriptionRefunds::approve($pdo, $provider, $national, 11999, true, 'web:99')['status'] === 'quote_changed', 'National purchase amount is rechecked');
+check(SubscriptionRefunds::approve($pdo, $provider, $national, 12000, true, 'web:99')['status'] === 'refunded'
+    && SubscriptionRefunds::approve($pdo, $provider, $national, 12000, true, 'telegram:99')['status'] === 'closed', 'National refund and replay use the shared ledger guard');
+check((int) $pdo->query("SELECT COUNT(*) FROM wallet_ledger WHERE ref_id = 'national-stock'")->fetchColumn() === 1
+    && SubscriptionRefunds::request($pdo, $national)['decided_by'] === 'web:99', 'Shared national refund persists its decision and one credit');
+$nationalRejection = SubscriptionRefunds::registerNational($pdo, 'national-reject');
+check(SubscriptionRefunds::reject($pdo, $nationalRejection, 'telegram:99', 'documented')
+    && SubscriptionRefunds::invoice($pdo, 'national-reject')['Status'] === 'active'
+    && SubscriptionRefunds::registerNational($pdo, 'national-reject') === null, 'National rejection restores active status and cannot be reprocessed');
 echo "Subscription refund submission, approval and retry checks passed.\n";

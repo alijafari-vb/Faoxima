@@ -62,10 +62,11 @@ unset($adminWebPage);
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <?php if (($_GET['view'] ?? '') === 'base'): ?><link rel="stylesheet" href="css/admin-workspace.css?v=5"><?php endif; ?>
     <title>متن‌های ربات | پنل فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=toman75">
     <link rel="stylesheet" href="css/textbot_savemode.css?v=sm4">
-    <script src="js/theme.js?v=dark62" defer>
+    <script src="js/theme.js?v=appearance1" defer>
 
 </script>
     <style>
@@ -891,7 +892,7 @@ unset($adminWebPage);
                         ویرایش متن‌های ربات
                     </div>
                     <div class="page-head__sub">تمام برچسب‌های نمایشی و پیام‌های ربات در یک‌جا</div>
-                    <a class="text-link" href="text.php">جست‌وجو در متن‌های پایه و فعلی</a>
+                    <a class="text-link" href="textbot.php?view=base#base-text">متن‌های پایه و فعلی</a>
                 </div>
             </div>
 
@@ -962,6 +963,9 @@ unset($adminWebPage);
                 </div>
             </div>
 
+            <?php if (($_GET['view'] ?? '') === 'base'): ?>
+                <?php require __DIR__ . '/lib/base_text.php'; ?>
+            <?php endif; ?>
             <form method="POST" action="textbot.php" id="textForm" autocomplete="off">
                 <?php echo \Faoxima\Admin\Web\Support\Csrf::fx_csrf_field(); ?>
                 <input type="hidden" name="_action" value="save">

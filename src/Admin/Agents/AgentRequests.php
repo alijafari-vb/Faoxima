@@ -24,9 +24,16 @@ final class AgentRequests
                 token CHAR(20) CHARACTER SET ascii PRIMARY KEY, user_id VARCHAR(40) NOT NULL,
                 requested_at BIGINT UNSIGNED NOT NULL, paid_amount BIGINT UNSIGNED NULL,
                 outcome VARCHAR(12) NOT NULL, decided_at BIGINT UNSIGNED NULL,
-                decided_by VARCHAR(200) NULL, evidence VARCHAR(500) NULL,
+                decided_by VARCHAR(200) NULL, evidence VARCHAR(500) NULL, decision_reason VARCHAR(500) NULL,
                 UNIQUE KEY user_request(user_id, requested_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM agent_request_finance LIKE 'decision_reason'")->fetchColumn()) {
+            try {
+                $pdo->exec('ALTER TABLE agent_request_finance ADD COLUMN decision_reason VARCHAR(500) NULL');
+            } catch (PDOException $error) {
+                if ((int) ($error->errorInfo[1] ?? 0) !== 1060) throw $error;
+            }
         }
     }
 
@@ -89,8 +96,10 @@ final class AgentRequests
     }
 
     public static function decide(PDO $pdo, string $id, string $token, string $outcome, string $actor,
-        ?int $legacyAmount = null, string $evidence = ''): void
+        ?int $legacyAmount = null, string $evidence = '', string $reason = ''): void
     {
+        $reason = trim($reason);
+        if (mb_strlen($reason) > 500) throw new DomainException('دلیل تصمیم باید حداکثر ۵۰۰ نویسه باشد.');
         if (!in_array($outcome, ['accept','reject'], true)) throw new DomainException('تصمیم نامعتبر است.');
         self::ensureSchema($pdo);
         $pdo->beginTransaction();
@@ -127,7 +136,7 @@ final class AgentRequests
                 }
             }
             $pdo->prepare('UPDATE Requestagent SET status=?, type=? WHERE id=?')->execute([$outcome, $outcome === 'accept' ? 'n' : 'None', $id]);
-            $pdo->prepare('UPDATE agent_request_finance SET outcome=?, decided_at=?, decided_by=? WHERE token=?')->execute([$outcome, time(), $actor, $token]);
+            $pdo->prepare('UPDATE agent_request_finance SET outcome=?, decided_at=?, decided_by=?, decision_reason=? WHERE token=?')->execute([$outcome, time(), $actor, $reason === '' ? null : $reason, $token]);
             $pdo->commit();
         } catch (Throwable $error) {
             if ($pdo->inTransaction()) $pdo->rollBack();

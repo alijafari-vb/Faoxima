@@ -28,6 +28,30 @@ final class SubscriptionRefundReview
         return true;
     }
 
+    public static function legacyNational(PDO $pdo, $provider, string $order, string $action, $admin,
+        $callbackId, $messageId, string $text, array $user, $back, array $setting, $reportTopic): void
+    {
+        try {
+            $id = SubscriptionRefunds::registerNational($pdo, $order);
+            if ($id === null) {
+                Replies::nm_adminInstantReply($admin, SubscriptionRefunds::message('closed'), $back, 'HTML');
+                if ($callbackId) telegram('answerCallbackQuery', ['callback_query_id' => $callbackId]);
+                return;
+            }
+            $parts = ['subrf', $action, (string) $id];
+            $data = implode(':', $parts);
+            if ($action === 'subrf_amount') {
+                $data = '';
+                $user['step'] = $action;
+                $user['Processing_value'] = (string) $id;
+            }
+            self::handle($pdo, $provider, $admin, $messageId, $callbackId, $data, $text, $user, $parts, $back, $setting, $reportTopic);
+        } catch (Throwable $error) {
+            error_log('[national refund review] ' . $error::class);
+            Replies::nm_adminInstantReply($admin, 'دریافت درخواست شبکهٔ ملی ممکن نشد. دوباره تلاش کنید.', $back, 'HTML');
+        }
+    }
+
     private static function review(PDO $pdo, $provider, $admin, $messageId, string $data, string $text,
         array $user, array $parts, $back, array $setting, $reportTopic): void
     {
@@ -81,7 +105,7 @@ final class SubscriptionRefundReview
                 return;
             }
             Steps::step('home', $admin);
-            if (!SubscriptionRefunds::reject($pdo, $id)) {
+            if (!SubscriptionRefunds::reject($pdo, $id, 'telegram:' . $admin, $text)) {
                 Replies::nm_adminInstantReply($admin, 'وضعیت درخواست تغییر کرده است.', $back, 'HTML');
                 return;
             }
@@ -100,8 +124,8 @@ final class SubscriptionRefundReview
         $amount = (int) ($request['refund_amount'] ?? 0);
         if ($request['status'] === 'waiting') {
             if ($action === 'auto') {
-                $live = SubscriptionRefunds::panelState($pdo, $provider, $invoice);
-                $amount = SubscriptionRefunds::automaticQuote($pdo, $invoice, $live);
+                $amount = ($request['request_kind'] ?? '') === 'national' ? (int) $invoice['price_product']
+                    : SubscriptionRefunds::automaticQuote($pdo, $invoice, SubscriptionRefunds::panelState($pdo, $provider, $invoice));
                 if ($amount === null) {
                     Replies::nm_adminInstantReply($admin, 'محاسبهٔ مبلغ از وضعیت فعلی اشتراک ممکن نیست. در صورت بررسی، مبلغ را دستی تعیین کنید.',
                         SubscriptionRefunds::keyboard($id), 'HTML');
@@ -117,7 +141,7 @@ final class SubscriptionRefundReview
             }
         }
         $result = $confirming || $request['status'] === 'processing'
-            ? SubscriptionRefunds::approve($pdo, $provider, $id, $amount, $automatic)
+            ? SubscriptionRefunds::approve($pdo, $provider, $id, $amount, $automatic, 'telegram:' . $admin)
             : ['status' => 'quote'];
         if (in_array($result['status'], ['quote', 'quote_changed'], true)) {
             $amount = $result['amount'] ?? $amount;

@@ -59,6 +59,7 @@ final class TicketMediaAndReplies
                 exit;
             }
             $act = (string)$_POST['_action'];
+            $ticketReturn = array_filter(array_intersect_key($_GET, array_flip(['q', 'status', 'p', 'dpreset', 'ddays', 'dfrom', 'dto'])), 'is_string');
             $T = trim((string)($_POST['t'] ?? ''));
             if ($T === '') { header("Location: tickets.php"); exit; }
             $tk = \Faoxima\Admin\Telegram\Tickets::rxAdminTicketFind($T);
@@ -81,7 +82,7 @@ final class TicketMediaAndReplies
                 if (count($mediaTokens) > 0) {
                     sendmessage($iduser, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_panel_tickets_support_replied_tpl', '📩 پشتیبانی به تیکت شما (کد <code>{tracking}</code>) پاسخ داد.{miniapp_note}'), ['tracking' => $T, 'miniapp_note' => $rxMiniAppNote]), $replyKb, 'HTML');
                 } else {
-                    if ($text === '') { header("Location: tickets.php?t=" . urlencode($T)); exit; }
+                    if ($text === '') { header('Location: tickets.php?' . http_build_query(['t' => $T] + $ticketReturn)); exit; }
                     sendmessage($iduser, \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_panel_tickets_support_reply_prefix', '📩 پاسخ پشتیبانی:') . "\n" . $text . $rxMiniAppNote, $replyKb, 'HTML');
                 }
                 $body = trim($text . (count($mediaTokens) ? "\n" . implode(' ', $mediaTokens) : ''));
@@ -89,13 +90,13 @@ final class TicketMediaAndReplies
                 $replyToId = \Faoxima\Admin\Web\Pages\TicketsRequestHelpers::tk_validate_reply_target($pdo, $T, (int)($_POST['reply_to_id'] ?? 0));
                 \Faoxima\Admin\Web\Pages\TicketsRequestHelpers::tk_store_admin_message($pdo, $T, $tk['idsupport'], $iduser, $tk['name_departman'], $body, $time, $replyToId);
                 \Faoxima\Admin\Telegram\Tickets::rxAdminTicketStatus($T, 'Answered');
-                header("Location: tickets.php?t=" . urlencode($T));
+                header('Location: tickets.php?' . http_build_query(['t' => $T] + $ticketReturn));
                 exit;
             }
             if ($act === 'close') {
                 \Faoxima\Admin\Telegram\Tickets::rxAdminTicketStatus($T, 'close');
                 sendmessage($iduser, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_panel_tickets_closed_by_support_tpl', '🔒 تیکت شما (کد <code>{tracking}</code>) توسط پشتیبانی بسته شد.'), ['tracking' => $T]), null, 'HTML');
-                header("Location: tickets.php?t=" . urlencode($T));
+                header('Location: tickets.php?' . http_build_query(['t' => $T] + $ticketReturn));
                 exit;
             }
             if ($act === 'reopen') {
@@ -108,7 +109,7 @@ final class TicketMediaAndReplies
                     $reopenKb = json_encode(['inline_keyboard' => [[['text' => \Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_panel_tickets_reply_btn', '💬 پاسخ'), 'callback_data' => 'ticketreply_' . $T]]]], JSON_UNESCAPED_UNICODE);
                     sendmessage($iduser, \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_panel_tickets_reopened_tpl', '🔓 تیکت شما (کد <code>{tracking}</code>) دوباره باز شد. می‌توانید پیام ارسال کنید.'), ['tracking' => $T]), $reopenKb, 'HTML');
                 }
-                header("Location: tickets.php?t=" . urlencode($T));
+                header('Location: tickets.php?' . http_build_query(['t' => $T] + $ticketReturn));
                 exit;
             }
             if ($act === 'delete') {

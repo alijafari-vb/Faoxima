@@ -31,7 +31,7 @@ $activityScope = [];
     <title>سوابق فعالیت‌ها | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
     <link rel="stylesheet" href="css/activity.css?v=3">
-    <script src="js/theme.js?v=dark62" defer></script>
+    <script src="js/theme.js?v=appearance1" defer></script>
 </head>
 <body>
 <div id="container">

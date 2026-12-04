@@ -46,6 +46,11 @@ final class ServiceSearch
         ]);
     }
 
+    public static function ownerReference(string $query): ?string
+    {
+        return str_starts_with(strtolower($query), 'tg:') ? self::numericId(substr($query, 3)) : null;
+    }
+
     public static function isNumericQuery(string $query): bool
     {
         return ctype_digit(ltrim(self::asciiDigits(trim($query)), '#'));
@@ -543,6 +548,13 @@ final class ServiceSearch
                 AND (($days) BETWEEN 1 AND 5 OR ($bytes) BETWEEN 1 AND 1073741823)";
         }
         return self::ADMIN_STATUS;
+    }
+
+    public static function cachedMaximumCondition(string $metric): string
+    {
+        return match ($metric) {
+            'days_remaining', 'remaining_bytes' => self::cachedSortExpression($metric) . ' <= :maximum_' . $metric,
+        };
     }
 
     private static function cachedSortExpression(string $sort): string

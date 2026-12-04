@@ -51,7 +51,7 @@ unset($adminWebPage);
     <link rel="stylesheet" href="css/subscriptions.css?v=3">
     <link rel="stylesheet" href="css/activity.css?v=3">
 <script src="js/money-input.js?v=fx1" defer></script>
-<script src="js/theme.js?v=dark62" defer>
+<script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>
@@ -115,7 +115,14 @@ unset($adminWebPage);
                 <?php if (empty($user['activity_archive'])): ?>
                     <nav class="fx-workspace-links" aria-label="بخش‌های پروفایل">
                         <a href="#user-subscriptions"><?= \Faoxima\Admin\Web\Support\Icons::icon('package') ?> اشتراک‌ها</a>
-                        <a href="user.php?id=<?= rawurlencode($activityUser) ?>&amp;activity_source=wallet_ledger#activity-history"><?= \Faoxima\Admin\Web\Support\Icons::icon('wallet') ?> گردش کیف پول</a>
+                        <a href="user.php?<?= htmlspecialchars(http_build_query(['id' => $activityUser, 'activity_source' => 'wallet_ledger'] + array_intersect_key($_GET, array_flip(['q', 'role', 'ufilter', 'p']))), ENT_QUOTES, 'UTF-8') ?>#activity-history"><?= \Faoxima\Admin\Web\Support\Icons::icon('wallet') ?> گردش کیف پول</a>
+                        <?php $ownerReference = rawurlencode('tg:' . $activityUser); ?>
+                        <a href="invoice.php?q=<?= $ownerReference ?>"><?= \Faoxima\Admin\Web\Support\Icons::icon('receipt') ?> سفارش‌ها</a>
+                        <?php if ($__hdr_can_manage_subscriptions): ?>
+                            <a href="payment.php?q=<?= $ownerReference ?>"><?= \Faoxima\Admin\Web\Support\Icons::icon('credit-card') ?> پرداخت‌ها</a>
+                            <a href="receipts.php?q=<?= $ownerReference ?>"><?= \Faoxima\Admin\Web\Support\Icons::icon('receipt') ?> رسیدها</a>
+                        <?php endif; ?>
+                        <a href="tickets.php?q=<?= $ownerReference ?>&amp;status=all"><?= \Faoxima\Admin\Web\Support\Icons::icon('message') ?> تیکت‌ها</a>
                         <a href="#activity-history"><?= \Faoxima\Admin\Web\Support\Icons::icon('clock') ?> سوابق فعالیت</a>
                     </nav>
                 <?php endif; ?>

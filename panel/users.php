@@ -43,7 +43,7 @@ unset($adminWebPage);
     <title>مدیریت کاربران | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=userstable102">
 <link rel="stylesheet" href="css/admin-workspace.css?v=3">
-<script src="js/theme.js?v=dark62" defer>
+<script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>

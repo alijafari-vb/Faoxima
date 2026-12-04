@@ -123,12 +123,12 @@ final class CancelserviceRequest
             $rows['cs:' . $r['id']] = [
                 'review'  => !empty($r['id_invoice']) ? (int)$r['id'] : null,
                 'idlabel' => 'C' . (int)($r['id'] ?? 0),
-                'type'    => 'بازگشت وجه اشتراک',
+                'type'    => FinancialRequestIndex::TYPES[$r['request_kind'] ?? 'refund'] ?? 'بازگشت وجه اشتراک',
                 'source'  => 'فاکسیما',
                 'user'    => (string)($r['id_user'] ?? ''),
                 'details' => 'نام اشتراک: ' . (string)($r['username'] ?? '') . $order . (trim((string)($r['description'] ?? '')) !== '' ? ' — ' . (string)$r['description'] : ''),
                 'amount'  => isset($r['refund_amount']) ? (int)$r['refund_amount'] : null,
-                'date'    => !empty($r['resolved_at']) ? date('Y/m/d H:i:s', (int)$r['resolved_at']) : '',
+                'date'    => !empty($r['requested_at']) ? date('Y/m/d H:i:s', (int)$r['requested_at']) : (!empty($r['resolved_at']) ? date('Y/m/d H:i:s', (int)$r['resolved_at']) : ''),
                 'stLabel' => $stLabel, 'stClass' => $stClass, 'stKey' => $stKey,
                 'pk'      => 'cs:' . (int)($r['id'] ?? 0),
                 'fdok'    => $closed,
@@ -139,6 +139,7 @@ final class CancelserviceRequest
         foreach ($load('nm', 'invoice', 'id_invoice') as $r) {
             $refundTs = \Faoxima\Admin\Web\Pages\CancelserviceRequestHelpers::fx_req_ts($r['time_sell'] ?? '');
             $rows['nm:' . $r['id_invoice']] = [
+                'national_order' => $r['id_invoice'],
                 'idlabel' => (string)($r['id_invoice'] ?? ''),
                 'type'    => 'بازگشت وجه (نت ملی)',
                 'source'  => 'ربات',

@@ -8227,3 +8227,7 @@ select.fx-select-native {
     #main-content .wrapper.fx-page-list.fx-filter-drawer .fx-status-filter__pills { flex-wrap: wrap; }
     #main-content .wrapper.fx-page-list.fx-filter-drawer > .card.fx-date-filter { border-radius: 0 0 15px 15px; }
 }
+
+.catalog-sections { display: flex; flex-wrap: wrap; gap: 7px; margin-block-end: 14px; }
+.catalog-sections [aria-current="page"] { border-color: var(--accent-mid); color: var(--accent-ink); background: var(--accent-soft); }
+.product-price-list .product-price-origin { display: inline-block; margin-inline-start: 4px; padding: 1px 5px; background: var(--surface-2); color: var(--text-muted); border-radius: 4px; }

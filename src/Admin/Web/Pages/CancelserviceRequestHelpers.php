@@ -10,7 +10,7 @@ final class CancelserviceRequestHelpers
     $r = strtolower(trim((string)$raw));
     $raws = (string)$raw;
     if (in_array($r, ['unpaid','waiting','awaitinghash','pending'], true) || strpos($r,'wait')!==false || mb_strpos($raws,'در انتظار')!==false) return ['در انتظار', 'badge-warning', 'wait'];
-    if ($r === 'processing') return ['در حال انجام', 'badge-warning', 'wait'];
+    if (in_array($r, ['processing', 'reconciling', 'manual_review', 'manualpending'], true)) return ['در حال انجام', 'badge-warning', 'wait'];
     if ($r === 'accept' || $r === 'paid' || $r === 'success' || mb_strpos($raws,'تایید')!==false || mb_strpos($raws,'موفق')!==false) return ['تاییدشده', 'badge-active', 'ok'];
     if ($r === 'reject' || $r === 'rejected' || $r === 'cancelled' || mb_strpos($raws,'رد')!==false || mb_strpos($raws,'لغو')!==false) return ['ردشده', 'badge-block', 'reject'];
     if ($r === 'expire' || $r === 'expired' || mb_strpos($raws,'منقضی')!==false) return ['منقضی', 'badge-gray', 'expire'];

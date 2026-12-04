@@ -94,9 +94,8 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
         function hexOf(c){ function h(v){ var x=v.toString(16); return x.length<2?'0'+x:x; } return '#'+h(c[0])+h(c[1])+h(c[2]); }
         function inkFor(r,g,b,light){ var bgL=surfaceLum(light); if(ratioOn(r,g,b,bgL)>=4.5) return hexOf([r,g,b]); var lo=0,hi=1,i,mid,c; for(i=0;i<24;i++){ mid=(lo+hi)/2; c=mixInk(r,g,b,mid,light); if(ratioOn(c[0],c[1],c[2],bgL)>=4.5) hi=mid; else lo=mid; } c=mixInk(r,g,b,hi,light); var gd=0; while(ratioOn(c[0],c[1],c[2],bgL)<4.5 && gd++<255){ hi=Math.min(1,hi+0.004); c=mixInk(r,g,b,hi,light); } return hexOf(c); }
 
-        var light = false;
-        html.setAttribute('data-theme', 'dark');
-        localStorage.setItem('faoxima_theme', 'dark');
+        var light = localStorage.getItem('faoxima_theme') === 'light';
+        html.setAttribute('data-theme', light ? 'light' : 'dark');
 
         var hex;
         if (PRESET[color]) { hex = PRESET[color]; html.setAttribute('data-color', color); }
@@ -510,7 +509,7 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
 
 <?php if (isset($_SESSION['user']) && $_SESSION['user'] !== ''): ?>
 <link rel="stylesheet" href="css/panel-directory.css?v=4">
-<script src="js/panel-navigation.js?v=2" defer></script>
+<script src="js/panel-navigation.js?v=3" defer></script>
 <link rel="stylesheet" href="css/ads.css?v=adtheme112">
 <div id="fxAdModalHost" data-endpoint="ad_api.php" hidden></div>
 <script src="js/ads.js?v=ad1" defer></script>

@@ -46,7 +46,7 @@ $serviceEscape = static fn ($value): string => htmlspecialchars((string) $value,
     <title>عملیات اشتراک | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=filterdrawer111">
     <link rel="stylesheet" href="css/activity.css?v=3">
-<script src="js/theme.js?v=dark62" defer>
+<script src="js/theme.js?v=appearance1" defer>
 
 </script>
 </head>

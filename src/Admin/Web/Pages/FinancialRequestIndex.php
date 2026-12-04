@@ -42,17 +42,23 @@ final class FinancialRequestIndex
                 " . $key('LOWER(TRIM(payment_Status))') . " raw_status, LOWER(payment_Status) IN ('reject','rejected','expire','expired') removable
                 FROM Payment_report WHERE 1=1" . $search(['id','id_user','id_order','id_invoice']);
         }
-        if (($type === '' || $type === 'refund') && $has('cancel_service', 'استرداد اشتراک')) {
+        if (in_array($type, ['', 'refund', 'national'], true) && $has('cancel_service', 'استرداد اشتراک')) {
             $resolved = in_array('resolved_at', $schema['cancel_service'], true) ? $time('resolved_at') : 'NULL';
+            $hasKind = in_array('request_kind', $schema['cancel_service'], true);
+            $kind = $hasKind ? $key('request_kind') : "'refund'";
+            $stamp = in_array('requested_at', $schema['cancel_service'], true) ? "COALESCE(requested_at, $resolved)" : $resolved;
             $columns = ['id','id_user','username'];
             if (in_array('id_invoice', $schema['cancel_service'], true)) $columns[] = 'id_invoice';
-            $branches[] = "SELECT 'cs' src, " . $key('id') . " ref, id sequence_no, 'refund' kind, $resolved stamp,
+            $branches[] = "SELECT 'cs' src, " . $key('id') . " ref, id sequence_no, $kind kind, $stamp stamp,
                 " . $key('LOWER(TRIM(status))') . " raw_status, status IN ('accept','reject') removable
                 FROM cancel_service WHERE 1=1" . $search($columns);
         }
         if (($type === '' || $type === 'national') && $has('invoice', 'استرداد شبکهٔ ملی')) {
+            $unclaimed = !empty($hasKind) ? " AND NOT EXISTS (SELECT 1 FROM cancel_service c
+                WHERE c.id_invoice = invoice.id_invoice AND BINARY c.id_invoice = BINARY invoice.id_invoice
+                AND c.request_kind = 'national' AND c.status IN ('waiting','processing'))" : '';
             $branches[] = "SELECT 'nm' src, " . $key('id_invoice') . " ref, 0 sequence_no, 'national' kind, " . $time('time_sell') . " stamp,
-                'waiting' raw_status, 0 removable FROM invoice WHERE Status = 'nm_refund_pending'" . $search(['id_user','username','id_invoice']);
+                'waiting' raw_status, 0 removable FROM invoice WHERE Status = 'nm_refund_pending'$unclaimed" . $search(['id_user','username','id_invoice']);
         }
         if (!$branches) {
             return ['references' => [], 'page' => 1, 'pages' => 1, 'total' => 0, 'deletable' => 0, 'tokens' => [], 'missing' => $missing];
@@ -63,7 +69,7 @@ final class FinancialRequestIndex
             $params[] = $type;
         }
         if ($status !== '') {
-            $from .= " AND CASE WHEN raw_status IN ('unpaid','pending','processing') OR raw_status LIKE '%wait%' OR raw_status LIKE '%در انتظار%' THEN 'wait'
+            $from .= " AND CASE WHEN raw_status IN ('unpaid','pending','processing','reconciling','manual_review','manualpending') OR raw_status LIKE '%wait%' OR raw_status LIKE '%در انتظار%' THEN 'wait'
                 WHEN raw_status IN ('accept','paid','success') OR raw_status LIKE '%تایید%' OR raw_status LIKE '%موفق%' THEN 'ok'
                 WHEN raw_status IN ('reject','rejected','cancelled') OR raw_status LIKE '%رد%' OR raw_status LIKE '%لغو%' THEN 'reject'
                 WHEN raw_status IN ('expire','expired') OR raw_status LIKE '%منقضی%' THEN 'expire' ELSE 'other' END = ?";
