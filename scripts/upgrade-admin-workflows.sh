@@ -9,7 +9,15 @@ app_user=${APP_USER:-rbphp_dcf6a4bf6086}
 php=${PHP_BIN:-/usr/bin/php8.3}
 service=${FPM_SERVICE:-php8.3-fpm}
 oldest=ce8f7737b01357bd3c67efffeb9170a16c83aeea
-bases=(8cf3c20909fbc903797f295af858206e3775a9a3 a0bc635796e802e61e2c5bad9e61adf5f26cb8c1 de4a10f2320c61dabbb13184890f4d0d446cf25a ac049aa6a5bccab6e6bbe199ec8da8cf62922859 11a9b6bfae91832656d1fa3704d132b52655b47d "$oldest")
+bases=(
+    8cf3c20909fbc903797f295af858206e3775a9a3
+    331fedc46246b4088be47482967a9aa66e639ecd
+    a0bc635796e802e61e2c5bad9e61adf5f26cb8c1
+    de4a10f2320c61dabbb13184890f4d0d446cf25a
+    ac049aa6a5bccab6e6bbe199ec8da8cf62922859
+    11a9b6bfae91832656d1fa3704d132b52655b47d
+    "$oldest"
+)
 [[ $target =~ ^[0-9a-f]{40}$ ]]
 git -C "$src" merge-base --is-ancestor "${bases[0]}" "$target"
 exec 9>"${LOCK_DIR:-/run/lock}/faoxima-$(basename "$app")-upgrade.lock"
@@ -20,7 +28,7 @@ backup=$(mktemp -d "${BACKUP_PARENT:-/root}/faoxima-admin-workflows.XXXXXX")
 patch=$backup/update.patch
 : > "$patch"
 cd "$app"
-git -C "$src" diff --name-only -z --no-renames "$oldest" "$target" -- panel src > "$backup/paths"
+git -C "$src" diff --name-only -z --no-renames "$oldest" "$target" -- panel src table.php > "$backup/paths"
 test -s "$backup/paths"
 : > "$backup/originals"
 : > "$backup/added"
@@ -85,9 +93,10 @@ require 'src/bootstrap.php';
 require 'config.php';
 if (!$pdo instanceof PDO) throw new RuntimeException('Database unavailable');
 Faoxima\Admin\Agents\AgentRequests::ensureSchema($pdo);
-echo "\nAGENT_SCHEMA_READY\n";
+Faoxima\Services\Fulfillment\SubscriptionRefunds::ensureSchema($pdo);
+echo "\nADMIN_SCHEMA_READY\n";
 PHP
-grep -qx AGENT_SCHEMA_READY "$backup/schema.log"
+grep -qx ADMIN_SCHEMA_READY "$backup/schema.log"
 systemctl reload "$service"
 systemctl is-active --quiet "$service"
 trap - EXIT INT TERM
