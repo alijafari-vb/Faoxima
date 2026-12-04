@@ -233,6 +233,17 @@ final class SubscriptionInvoice
         }
         if ($stmt->rowCount() > 0) {
             \Faoxima\Core\Database\SelectCache::clearSelectCacheRow('invoice', 'id_invoice', $invoice['id_invoice']);
+            if ($sample !== null && intdiv((int)($cached['traffic_sample']['checked_at'] ?? 0), 21600) !== intdiv((int)$sample['checked_at'], 21600)) {
+                try {
+                    \Faoxima\Admin\Web\Pages\SubscriptionWorkspace::record($pdo, $invoice, [
+                        'state'=>'live', 'checked_at'=>$sample['checked_at'],
+                        'panel_user_id'=>ServiceSearch::numericId($panelData['panel_user_id'] ?? null),
+                        'used_traffic'=>$panelData['used_traffic'], 'data_limit'=>$panelData['data_limit'],
+                    ]);
+                } catch (\Throwable $error) {
+                    // Optional analytics must not interrupt synchronization or notifications.
+                }
+            }
             return $status;
         }
         return $current;
