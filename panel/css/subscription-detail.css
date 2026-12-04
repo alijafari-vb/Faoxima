@@ -49,3 +49,10 @@
 .subscription-notes small { color:var(--text-muted); }
 .subscription-notes p { white-space:pre-wrap; overflow-wrap:anywhere; margin-top:6px; }
 @media(max-width:640px) { .subscription-tools-grid { grid-template-columns:1fr; padding:12px; } }
+
+.subscription-operation-dialog { position:fixed; inset:0; margin:auto; width:min(660px,calc(100% - 24px)); max-width:100%; max-height:calc(100dvh - 24px); overflow:auto; padding:0; color:var(--text-main); background:var(--surface-1); border:1px solid var(--border-strong); border-radius:16px; }
+.subscription-operation-dialog::backdrop { background:rgba(0,0,0,.62); }
+.subscription-dialog-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; border-bottom:1px solid var(--border-mid); background:var(--surface-2); }
+.subscription-operation-dialog .subscription-form { margin:0; }
+.subscription-operation-dialog .subscription-operation-fields { min-width:0; }
+@media(max-width:480px) { .subscription-operation-dialog { max-height:calc(100dvh - 12px); width:calc(100% - 12px); } }
