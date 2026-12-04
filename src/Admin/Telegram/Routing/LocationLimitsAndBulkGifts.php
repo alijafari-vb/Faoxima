@@ -87,6 +87,8 @@ final class LocationLimitsAndBulkGifts
             $adminAction = 21;
         } elseif ($user['step'] == "getvaluegift") {
             $adminAction = 22;
+        } elseif ($datain == "gift_edit_message" && ($GLOBALS['adminrulecheck']['rule'] ?? '') === 'administrator') {
+            $adminAction = 24;
         } elseif ($user['step'] == "gettextgift") {
             $adminAction = 23;
         }

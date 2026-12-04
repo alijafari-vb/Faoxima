@@ -21,6 +21,11 @@ final class NavParents
                 'statistics'                => 'home',
                 'subscription_search'       => 'subscriptions',
                 'subscriptions'             => 'home',
+                'orders'                    => 'home',
+                'admin_find_users'           => 'usershub',
+                'admin_find_orders'          => 'orders',
+                'admin_receipt_reason'      => 'orders',
+                'admin_mgr'                  => 'settings_hub',
                 'products'                  => 'shop',
                 'categories'                => 'shop',
                 'product_editor'            => 'products',
@@ -87,8 +92,8 @@ final class NavParents
                 'getmessageforward'         => 'usershub',
                 'getbtnresponseforward'     => 'usershub',
                 'GetusernameconfigAndOrdedrs' => 'usershub',
-                'addadmin'                  => 'usershub',
-                'getrule'                   => 'usershub',
+                'addadmin'                  => 'admin_mgr',
+                'getrule'                   => 'admin_mgr',
                 'webpanel_mgr_get_uname'    => 'settings',
                 'webpanel_mgr_get_ip'       => 'settings',
                 'getmeesagestatus'          => 'usershub',
@@ -104,9 +109,9 @@ final class NavParents
                 'GetPricetimeextra'         => 'PanelMenu',
                 'gettime_expire_agent'      => 'usershub',
                 'getlistidcart'             => 'usershub',
-                'getpanelgift'              => 'usershub',
-                'getvaluegift'              => 'usershub',
-                'gettextday'                => 'usershub',
+                'getpanelgift'              => 'subscriptions',
+                'getvaluegift'              => 'subscriptions',
+                'gettextday'                => 'subscriptions',
                 'gettextSystemMessage'      => 'usershub',
                 'get_time_start'            => 'home',
                 'get_time_end'              => 'home',
@@ -479,7 +484,7 @@ final class NavParents
                 'getlimitchangenewbyuser'           => 'usershub',
                 'getpanelhidebotsaz'                => 'usershub',
                 'getremovehidepanel'                => 'usershub',
-                'gettextgift'                       => 'usershub',
+                'gettextgift'                       => 'subscriptions',
 
                 'getrenewcashtarget'                => 'shop',
                 'getrenewcashtargetdays'            => 'shop',
@@ -504,7 +509,7 @@ final class NavParents
         if ($set === null) {
             $set = array_flip([
                 'home', 'usershub', 'shop', 'products', 'product_editor', 'categories',
-                'panels', 'PanelMenu', 'finance', 'settings', 'settings_hub', 'statistics', 'subscriptions', 'cronjobs',
+                'panels', 'PanelMenu', 'finance', 'settings', 'settings_hub', 'statistics', 'subscriptions', 'orders', 'admin_mgr', 'cronjobs',
                 'help', 'help_edit', 'channel', 'channel_manage', 'channelhub', 'support', 'premium_emoji',
                 'featcat_main', 'featcat_bot', 'featcat_users', 'featcat_crons', 'featcat_shop',
                 'featcat_lottery', 'featcat_antispam', 'featcat_redis',
@@ -807,8 +812,17 @@ final class NavParents
                 \Faoxima\Services\Subscriptions\AdminSubscriptions::showMenu($from_id);
                 return true;
 
+            case 'orders':
+                \Faoxima\Admin\Telegram\Handlers\AdminOrderDirectory::showMenu($from_id);
+                return true;
+
+            case 'admin_mgr':
+                \Faoxima\Admin\Telegram\Handlers\UserNotesAndReceipts::showAdminSettings($from_id);
+                return true;
+
             case 'usershub':
                 \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
+                self::rxNavSetState($from_id, 'usershub');
                 $send($adminUsersMenu ?? $fallback, '👥 <b>مدیریت کاربران</b>');
                 return true;
 

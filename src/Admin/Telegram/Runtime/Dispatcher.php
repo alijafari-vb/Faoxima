@@ -356,6 +356,14 @@ final class Dispatcher
             )) {
                 return;
             }
+            if (($adminrulecheck['rule'] ?? '') === 'administrator'
+                && \Faoxima\Admin\Keyboard\AdminBackButton::inScope($from_id)
+                && $pdo instanceof \PDO
+                && \Faoxima\Admin\Telegram\Handlers\ManagementDirectory::handle(
+                    $pdo, $from_id, (string) $datain, (array) $update, (array) $user
+                )) {
+                return;
+            }
             if (\Faoxima\Admin\Telegram\Routing\DashboardAndNavigation::handle(
                 CartManage: $CartManage ?? null,
                 NowPaymentsManage: $NowPaymentsManage ?? null,

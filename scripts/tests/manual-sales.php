@@ -154,10 +154,11 @@ $pdo = new PDO(getenv('FAOXIMA_TEST_DSN') ?: throw new RuntimeException('Use a d
     getenv('FAOXIMA_TEST_DB_USER') ?: 'root', getenv('FAOXIMA_TEST_DB_PASSWORD') ?: '',
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]);
 $pdo->exec("CREATE TABLE user (id VARCHAR(32) PRIMARY KEY, Balance BIGINT, step VARCHAR(50), Processing_value TEXT,
-    nav_state VARCHAR(64) DEFAULT 'home',
+    nav_state VARCHAR(64) DEFAULT 'home', step_stack TEXT,
     username VARCHAR(32) DEFAULT 'fixture', register BIGINT DEFAULT 1, codeInvitation VARCHAR(16) DEFAULT 'fixture',
     agent VARCHAR(5) DEFAULT 'f', User_Status VARCHAR(16) DEFAULT 'Active', verify INT DEFAULT 1,
-    last_message_time BIGINT DEFAULT 0, message_count INT DEFAULT 0)");
+    cardpayment VARCHAR(16) DEFAULT '1', affiliatescount VARCHAR(16) DEFAULT '0',
+    last_message_time BIGINT DEFAULT 0, message_count INT DEFAULT 0) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 $pdo->exec("INSERT INTO user (id, Balance, step, Processing_value) VALUES ('10',0,'home','0'),('11',0,'home','0'),('20',25000,'home','0')");
 $pdo->exec("CREATE TABLE setting (redis_enabled VARCHAR(10), keyboardmain TEXT, Channel_Report VARCHAR(32),
     inlinebtnmain VARCHAR(16), roll_Status VARCHAR(16), Bot_Status VARCHAR(16))");
@@ -180,12 +181,16 @@ $volumePrices = '{"f":2000,"n":1500,"n2":1000}';
 $timePrices = '{"f":1000,"n":500,"n2":0}';
 $pdo->prepare("UPDATE marzban_panel SET pricecustomvolume=?, pricecustomtime=? WHERE id=1")->execute([$volumePrices, $timePrices]);
 $pdo->exec("CREATE TABLE invoice (id_invoice VARCHAR(200) PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(70), Service_location VARCHAR(70),
-    time_sell VARCHAR(30), name_product VARCHAR(70), price_product VARCHAR(20), Volume VARCHAR(16), Service_time VARCHAR(16),
+    time_sell VARCHAR(30), name_product VARCHAR(70), price_product VARCHAR(20), Volume VARCHAR(16), Service_time VARCHAR(16), Volume_unit VARCHAR(10) DEFAULT 'GB',
     Status VARCHAR(20), uuid VARCHAR(40), bottype VARCHAR(20), notifctions TEXT, ip_limit VARCHAR(20), user_info TEXT, discount_amount VARCHAR(20), discount_code VARCHAR(20))
-    DEFAULT CHARSET=utf8mb4");
-$pdo->exec("CREATE TABLE Payment_report (id_user VARCHAR(32), payment_Status VARCHAR(24), Payment_Method VARCHAR(40), time VARCHAR(30),
-    at_updated VARCHAR(30), price VARCHAR(20)) DEFAULT CHARSET=utf8mb4");
-$pdo->exec("CREATE TABLE service_other (id_user VARCHAR(32), type VARCHAR(40), price VARCHAR(30), value TEXT, status VARCHAR(20), time VARCHAR(30))");
+    DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+$pdo->exec("CREATE TABLE Payment_report (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(32),
+    id_order VARCHAR(70), id_invoice VARCHAR(100), payment_Status VARCHAR(24), Payment_Method VARCHAR(40), time VARCHAR(30),
+    at_updated VARCHAR(30), price VARCHAR(20), dec_not_confirmed TEXT, direct_payment_done TINYINT)
+    DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+$pdo->exec("CREATE TABLE service_other (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, id_user VARCHAR(32), username VARCHAR(70),
+    type VARCHAR(40), price VARCHAR(30), value TEXT, status VARCHAR(20), time VARCHAR(30))
+    DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 $pdo->exec("CREATE TABLE cancel_service (id_invoice VARCHAR(200), id_user VARCHAR(32), status VARCHAR(20), refund_amount BIGINT, resolved_at VARCHAR(30))");
 
         $pdo->exec("CREATE TABLE IF NOT EXISTS admin_manual_sale (
@@ -227,22 +232,24 @@ checkSale(ManualSales::available($pdo) && count(ManualSaleProvisioning::panels($
 $APIKEY = 'local-manual-sale-fixture';
 $_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] = Transport::getTelegramExpectedSecretToken();
 class_alias(FixtureManualSalePanel::class, 'ManagePanel');
-$webhookClick = static function (string $callback, string $sender = '10'): array {
+$webhookClick = static function (string $callback, string $sender = '10', bool $isText = false, string $chatType = 'private'): array {
     global $update, $from_id, $datain, $text, $callback_query_id, $message_id, $Chat_type, $domainhosts,
         $username, $first_name, $last_name, $admin_ids, $adminrulecheck, $rx_admin_instant_deleted, $manualReplies;
     $from_id = $sender;
-    $datain = $callback;
-    $text = '';
-    $Chat_type = 'private';
+    $datain = $isText ? '' : $callback;
+    $text = $isText ? $callback : '';
+    $Chat_type = $chatType;
     $domainhosts = 'fixture.invalid';
     $first_name = $last_name = $username = 'fixture';
-    $callback_query_id = 'fixture-callback';
+    $callback_query_id = $isText ? '' : 'fixture-callback';
     $message_id = 1;
-    $adminrulecheck = ['rule' => 'administrator'];
+    $adminrulecheck = ['rule' => $sender === '11' ? 'support' : 'administrator'];
     $rx_admin_instant_deleted = null;
     $manualReplies = [];
-    $update = ['callback_query' => ['id' => $callback_query_id, 'data' => $callback,
-        'message' => ['chat' => ['id' => $sender, 'type' => $Chat_type]]]];
+    $chat = ['id' => $Chat_type === 'private' ? $sender : '-100123', 'type' => $Chat_type];
+    $update = $isText ? ['message' => ['chat' => $chat, 'text' => $text]] : [
+        'callback_query' => ['id' => $callback_query_id, 'data' => $callback, 'message' => ['chat' => $chat]]
+    ];
     if (Webhook::run() === true && in_array($sender, $admin_ids, true)) {
         Dispatcher::run();
     }
@@ -256,13 +263,13 @@ $keyboardRows = static fn ($value) => is_array($value) ? $value['inline_keyboard
 $mainRows = $keyboardRows($keyboardadmin);
 $menuCallback = $mainRows[0][0]['callback_data'];
 checkSale(array_map(static fn ($row) => array_column($row, 'callback_data'), $mainRows) === [
-    ['adminsale:menu'], ['admin_usershub', 'subadmin'], ['admin_panels'], ['admin_status', 'adm_settings_hub'], ['backuser'],
-] && $mainRows[0][0]['style'] === 'success' && $mainRows[4][0]['style'] === 'primary', 'The dashboard matches the requested layout and preserves the fixed colors');
+    ['adminsale:menu'], ['admin_usershub'], ['subadmin', 'adm_orders'], ['admin_panels'], ['admin_status', 'adm_settings_hub'], ['backuser'],
+] && $mainRows[0][0]['style'] === 'success' && $mainRows[5][0]['style'] === 'primary', 'The dashboard matches the requested layout and preserves the fixed colors');
 $settingsReply = $webhookClick('adm_settings_hub');
 $settingsRows = $keyboardRows($settingsReply[2]);
 checkSale(array_column(array_merge(...$settingsRows), 'callback_data') === [
-    'admin_readiness', 'admin_finance', 'admin_shop', 'admin_help', 'admin_support', 'admin_channelhub', 'admin_settings', 'adm_hub_main',
-] && end($settingsRows)[0]['style'] === 'primary', 'All seven settings sections are grouped behind the live settings callback');
+    'admin_readiness', 'admin_finance', 'admin_shop', 'admin_help', 'admin_support', 'admin_channelhub', 'admin_settings', 'set_adminmgr', 'adm_hub_main',
+] && end($settingsRows)[0]['style'] === 'primary', 'The live settings callback groups the admin configuration and existing settings sections');
 foreach (['finance', 'shop', 'help', 'support', 'channelhub', 'settings'] as $state) {
     checkSale(NavParents::rxNavParent($state) === 'settings_hub', 'The parent of a settings subpage is the settings hub');
 }
@@ -298,7 +305,7 @@ $pdo->beginTransaction();
 $pdo->prepare("UPDATE user SET register=? WHERE id='20'")->execute([$periods['week']->getTimestamp()]);
 $pdo->prepare('UPDATE invoice SET time_sell=? WHERE id_invoice=?')->execute([$periods['month']->getTimestamp(), $regular]);
 $pdo->prepare('UPDATE admin_manual_sale_payment SET occurred_at=? WHERE sale_id=?')->execute([$periods['day']->getTimestamp(), $legacy]);
-$paymentFixture = $pdo->prepare('INSERT INTO Payment_report VALUES (?,?,?,?,?,?)');
+$paymentFixture = $pdo->prepare('INSERT INTO Payment_report (id_user,payment_Status,Payment_Method,time,at_updated,price) VALUES (?,?,?,?,?,?)');
 $paymentFixture->execute(['20', 'paid', 'fixture gateway', (string) $periods['week']->getTimestamp(), null, '12345']);
 $paymentFixture->execute(['20', 'paid', 'add balance by admin', (string) $periods['week']->getTimestamp(), null, '99999']);
 $paymentFixture->execute(['20', 'waiting', 'fixture gateway', (string) $periods['day']->getTimestamp(), null, '11999']);
@@ -485,7 +492,7 @@ checkSale((int) $pdo->query('SELECT SUM(Balance) FROM user')->fetchColumn() === 
     && (int) $pdo->query('SELECT COUNT(*) FROM Payment_report')->fetchColumn() === 0
     && (int) $pdo->query('SELECT COUNT(*) FROM service_other')->fetchColumn() === 0, 'Standalone accounting does not touch wallet, user payments or ordinary extension records');
 
-$pdo->prepare("INSERT INTO Payment_report VALUES ('20','paid','fixture',?,NULL,'10000')")->execute([(string) $now]);
+$pdo->prepare("INSERT INTO Payment_report (id_user,payment_Status,Payment_Method,time,at_updated,price) VALUES ('20','paid','fixture',?,NULL,'10000')")->execute([(string) $now]);
 $payments = PanelReport::load($pdo, PanelReport::filters(['tab' => 'payments']));
 $grouped = array_column(Statistics::rx_stats_real_payment_totals($pdo), null, 'Payment_Method');
 Statistics::snapshotPurchase($pdo, $legacy, $now);
@@ -676,4 +683,126 @@ checkSale(ManualSaleProvisioning::submit($pdo, $ManagePanel, '10', ['id' => $man
     'volume' => 10, 'days' => 30, 'price' => 120000, 'paid' => false])['state'] === 'delivered'
     && (int) ManualSales::subscription($pdo, $subscription['id'])['debt'] === 420000
     && $findInvoice($oldInvoice) === $oldBefore, 'A later real renewal stacks its debt on the same subscription without touching the old invoice');
+$pdo->exec("UPDATE user SET username='customer', agent='n2', User_Status='block', Balance=-1500, affiliatescount='2' WHERE id='20'");
+$pdo->exec("INSERT INTO user (id, username, Balance, step, Processing_value, agent, cardpayment) VALUES
+    ('100','example_name',10500,'home','0','n','0'),('9','exampleXname',500,'home','0','f','0')");
+$pdo->exec("UPDATE user SET username=CONCAT('test_',id), cardpayment='0' WHERE id IN ('10','11')");
+for ($id = 101; $id < 110; $id++) {
+    $pdo->prepare("INSERT INTO user (id, username, Balance, step, Processing_value, cardpayment) VALUES (?, ?, ?, 'home', '0','0')")
+        ->execute([(string) $id, "page$id", $id]);
+}
+$types = static fn (array $keyboard) => array_column(array_merge(...$keyboard), 'callback_data');
+$fetchKeyboard = static function (string $callback) use ($webhookClick, $keyboardRows): array {
+    $reply = $webhookClick($callback);
+    checkSale(isset($reply[2]), "No Telegram response to $callback");
+    return $keyboardRows($reply[2]);
+};
+$users = $fetchKeyboard('admin_usershub');
+checkSale(in_array('uadm_find', $types($users), true) && in_array('systemsms', $types($users), true)
+    && !in_array('voloume_or_day_all', $types($users), true) && !in_array('admin_users', $types($users), true),
+    'The first users screen has the operational menus and no duplicate hub or gift control');
+$agents = $fetchKeyboard('uadm:agent:i:d:1');
+checkSale($agents[1][1]['text'] === '100' && $agents[2][1]['text'] === '20'
+    && str_starts_with($agents[1][0]['text'], '🟢') && str_starts_with($agents[2][0]['text'], '🔴')
+    && !isset($agents[2][0]['style'], $agents[2][1]['style']) && $agents[2][2]['style'] === 'danger'
+    && !isset($agents[1][2]['style']) && $agents[0][1]['style'] === 'primary', 'Directory sorts Telegram IDs numerically and colors only negative amounts');
+$reversed = $fetchKeyboard($agents[0][1]['callback_data']);
+checkSale($reversed[1][1]['text'] === '20' && end($reversed)[0]['callback_data'] === 'admin_usershub'
+    && end($reversed)[0]['style'] === 'primary', 'Sortable headers reverse the ordering and blue Back opens Users');
+$all = $fetchKeyboard('uadm:all:i:d:1');
+checkSale($all[9][0]['style'] === 'primary' && $all[9][0]['callback_data'] === 'uadm:all:i:d:2', 'Page controls are blue');
+$next = $fetchKeyboard($all[9][0]['callback_data']);
+checkSale($next[1][1]['text'] === '101', 'Pagination keeps a deterministic numeric order');
+checkSale(\Faoxima\Admin\Telegram\Handlers\ManagementDirectory::userReturn($agents[2][1]['callback_data']) === 'uadm:agent:i:d:1',
+    'Opening the user profile retains its list context');
+foreach (['debt', 'active', 'ref', 'card', 'block'] as $filter) {
+    $filtered = $fetchKeyboard("uadm:$filter:i:d:1");
+    checkSale($filtered[1][1]['text'] === '20' && count($filtered) === 4, "Correct directory filter: $filter");
+}
+$webhookClick('uadm_find');
+$searchReply = $webhookClick('@example_', '10', true);
+$searched = $keyboardRows($searchReply[2]);
+checkSale($searched[1][1]['text'] === '100' && count($searched) === 4, 'Username search escapes literal underscores');
+checkSale($fetchKeyboard($searched[0][1]['callback_data'])[1][1]['text'] === '100', 'User search persists for sorting');
+$webhookClick('uadm_find');
+checkSale($keyboardRows($webhookClick('۲۰', '10', true)[2])[1][1]['text'] === '20', 'Persian Telegram ID searches match the numeric record');
+checkSale(!str_contains($webhookClick('uadm:all:i:d:1', '11')[1] ?? '', 'همهٔ کاربران')
+    && !str_contains($webhookClick('uadm:all:i:d:1', '10', false, 'supergroup')[1] ?? '', 'همهٔ کاربران'),
+    'Support and group updates cannot open private administration directories');
+$admins = $fetchKeyboard('set_adminmgr');
+checkSale(end($admins)[0]['callback_data'] === 'adm_settings_hub', 'Admin settings moved under settings');
+
+foreach ([
+    ['Filter-Ending', 'ending-svc', $now + 5 * 86400 - 60, 10 * RX_PF_GIB, 0],
+    ['Filter-Volume', 'volume-svc', $now + 30 * 86400, RX_PF_GIB, 1],
+    ['Filter-Expired', 'expired-svc', $now - 100, 10 * RX_PF_GIB, 0],
+    ['Filter-Empty', 'depleted-svc', $now + 1000000, RX_PF_GIB, RX_PF_GIB],
+    ['Filter-Unlimited', 'unlimited-svc', 0, 0, 0],
+] as [$key, $label, $expires, $limit, $usage]) {
+    $invoiceInsert->execute([$key, '20', $label, 'Rebecca Fixture', $now, 'Regular plan', 10000, 10, 10, 'active', 'user',
+        json_encode(['expire' => $expires, 'data_limit' => $limit, 'used_traffic' => $usage])]);
+}
+$sub = $fetchKeyboard('subadmin');
+checkSale(in_array('voloume_or_day_all', $types($sub), true) && end($sub)[0]['style'] === 'primary', 'Bulk volume/time is accessible under subscriptions');
+$gift = $webhookClick('voloume_or_day_all');
+checkSale(str_contains($gift[1] ?? '', 'هدیه') && str_contains($webhookClick('backmenu')[1] ?? '', 'مدیریت اشتراک‌ها'),
+    'Back from the first bulk-gift step returns to subscriptions without a charge or gift');
+$ending = $types($fetchKeyboard('sadm:ending:days_remaining:a:1'));
+$expired = $types($fetchKeyboard('sadm:expired:recent:d:1'));
+$hasInvoice = static fn (array $callbacks, string $id) => (bool) array_filter($callbacks, static fn ($value) => str_starts_with($value, "manageinvoice_$id:"));
+checkSale($hasInvoice($ending, 'Filter-Ending') && $hasInvoice($ending, 'Filter-Volume')
+    && !$hasInvoice($ending, 'Filter-Expired') && !$hasInvoice($ending, 'Filter-Unlimited')
+    && $hasInvoice($expired, 'Filter-Expired') && $hasInvoice($expired, 'Filter-Empty'),
+    'Subscription expiry filters detect deadline and exhausted quota and exclude unlimited subscriptions');
+
+$invoiceInsert->execute(['OpenOrder', '20', 'pending-svc', 'Rebecca Fixture', $now, 'Regular plan', 3500, 15, 30, 'unpaid', 'user', '{}']);
+$longCode = str_repeat('z', 55);
+$invoiceInsert->execute([$longCode, '20', 'long-code', 'Rebecca Fixture', $now, 'Regular plan', 3600, 15, 30, 'unpaid', 'user', '{}']);
+$pdo->prepare("INSERT INTO service_other (id_user,username,type,price,status,time) VALUES
+    ('20','normal-svc','extra_user','1200','done',?), ('20','normal-svc','wallet_renewal','9000','done',?),
+    ('20','normal-svc','extend_user','50000','paid',?)")
+    ->execute(array_fill(0, 3, date('Y/m/d H:i:s', $now)));
+$pdo->prepare("INSERT INTO Payment_report (id_user,id_order,id_invoice,payment_Status,Payment_Method,time,price)
+    VALUES ('20','pay-unique','getconfigafterpay|pending-svc','waiting','cart to cart',?,'3500')")->execute([$now]);
+$receiptId = (string) $pdo->lastInsertId();
+
+$ordersMenu = $fetchKeyboard('adm_orders');
+checkSale(in_array('oadm:receipts:t:d:1', $types($ordersMenu), true) && in_array('oadm_find', $types($ordersMenu), true)
+    && end($ordersMenu)[0]['style'] === 'primary', 'The orders menu contains order lookup and pending receipts');
+$orders = $fetchKeyboard('oadm:open:a:a:1');
+checkSale($orders[1][1]['text'] === '3,500' && $orders[1][2]['text'] === '⏳'
+    && $orders[2][1]['text'] === '3,600' && strlen($orders[2][0]['callback_data']) <= 64,
+    'Open orders are sortable by price and long stored codes fit Telegram callbacks');
+$orderDetail = $webhookClick($orders[2][0]['callback_data']);
+$orderDetails = $keyboardRows($orderDetail[2]);
+checkSale(str_contains($orderDetail[1], $longCode) && str_contains($orderDetail[1], '15 GB')
+    && end($orderDetails)[0]['callback_data'] === 'oadm:open:a:a:1', 'The order opens with its real code, plan details and exact return page');
+$complete = $fetchKeyboard('oadm:extra:t:d:1');
+checkSale($complete[1][1]['text'] === '1,200' && $complete[1][2]['text'] === '✅', 'Completed traffic orders are listed from service history');
+$renewals = $fetchKeyboard('oadm:renew:t:d:1');
+checkSale($renewals[1][1]['text'] === '50,000' && count($renewals) === 4,
+    'Completed wallet renewal reservations do not duplicate the paid order');
+$webhookClick('oadm_find');
+$searchReply = $webhookClick('order:pay-unique', '10', true);
+$searched = $keyboardRows($searchReply[2]);
+checkSale(str_contains($searched[1][0]['text'], 'pay-unique'), 'Order search finds payment codes');
+$receiptTable = $fetchKeyboard('admin_invoices');
+$detail = $receiptTable[1][0]['callback_data'];
+$receipt = $fetchKeyboard($detail);
+checkSale($receipt[0][0]['callback_data'] === "oadm_r:c:$receiptId:receipts:t:d:1" && end($receipt)[0]['callback_data'] === 'oadm:receipts:t:d:1',
+    'Pending receipt detail links to confirmation, rejection and the precise list');
+$reject = $receipt[0][1]['callback_data'];
+$prompt = $fetchKeyboard($reject);
+checkSale($prompt[0][0]['callback_data'] === $detail && $pdo->query("SELECT payment_Status FROM Payment_report WHERE id_order='pay-unique'")->fetchColumn() === 'waiting',
+    'Opening the reason prompt does not reject the receipt');
+$webhookClick($detail);
+checkSale($pdo->query("SELECT payment_Status FROM Payment_report WHERE id_order='pay-unique'")->fetchColumn() === 'waiting', 'Back cancels the receipt draft');
+$webhookClick($reject);
+$webhookClick('رسید خوانا نیست', '10', true);
+checkSale($pdo->query("SELECT dec_not_confirmed FROM Payment_report WHERE id_order='pay-unique' AND payment_Status='reject'")->fetchColumn()
+    === 'رسید خوانا نیست', 'Submitting the rejection uses the existing atomic receipt workflow');
+$webhookClick("oadm_r:d:$receiptId:receipts:t:d:1");
+checkSale($pdo->query("SELECT COUNT(*) FROM Payment_report WHERE id_order='pay-unique'")->fetchColumn() == 1, 'A stale delete action leaves decided receipts intact');
+echo "Telegram user and order directories, sorting, filters, expiry and receipt navigation passed.\n";
+
 echo "Manual management access, migration, issuance and QR, renewal, independent accounting, tables, navigation, recovery and both removal modes passed.\n";

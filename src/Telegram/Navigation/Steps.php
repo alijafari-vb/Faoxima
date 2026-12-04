@@ -470,7 +470,11 @@ final class Steps
         global $user, $textbotlang;
         $currentStep = (string) $currentStep;
 
-        if ($currentStep === 'getpanelgift' || $currentStep === 'add_Balance_all') {
+        if ($currentStep === 'getpanelgift') {
+            \Faoxima\Services\Subscriptions\AdminSubscriptions::showMenu($from_id);
+            return true;
+        }
+        if ($currentStep === 'add_Balance_all') {
             $backMsg = isset($textbotlang['Admin']['Back-menu']) ? $textbotlang['Admin']['Back-menu'] : 'به منوی قبل بازگشتید!';
             $usersHubKb = $GLOBALS['adminUsersMenu'] ?? null;
             self::step('home', $from_id);
@@ -484,6 +488,7 @@ final class Steps
                         ['text' => "🔋 حجم", 'callback_data' => 'typegift_volume'],
                         ['text' => "⏳ زمان", 'callback_data' => 'typegift_day'],
                     ],
+                    [\Faoxima\Admin\Keyboard\AdminBackButton::button('voloume_or_day_all')],
                 ],
             ]);
             self::step('home', $from_id);

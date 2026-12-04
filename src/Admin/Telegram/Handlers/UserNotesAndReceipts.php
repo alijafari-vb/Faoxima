@@ -11,6 +11,27 @@ use PDO;
  */
 final class UserNotesAndReceipts
 {
+    public static function showAdminSettings($chat): void
+    {
+        \Faoxima\Telegram\Navigation\Steps::step('home', $chat);
+        \Faoxima\Telegram\Navigation\NavParents::rxNavSetState($chat, 'admin_mgr');
+        $rows = [];
+        foreach (\Faoxima\Core\Database\Db::select('admin', '*', null, null, 'fetchAll') as $admin) {
+            $id = trim((string) ($admin['id_admin'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+            $rows[] = [
+                ['text' => "👤 $id", 'callback_data' => 'adminlist'],
+                ['text' => '❌ حذف', 'callback_data' => 'removeadmin_' . $id],
+            ];
+        }
+        $rows[] = [ManagementDirectory::button('➕ افزودن ادمین', 'addnewadmin')];
+        $rows[] = [\Faoxima\Admin\Keyboard\AdminBackButton::button('adm_settings_hub')];
+        \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($chat, '👮 <b>تنظیمات ادمین</b>',
+            ['inline_keyboard' => $rows], 'HTML');
+    }
+
     public static function handle(
         $adminAction,
         $adminChannelMenu,
@@ -70,27 +91,7 @@ final class UserNotesAndReceipts
             \Faoxima\Telegram\Navigation\Steps::step('home', $from_id);
             break;
         case 3:
-            $list_admin = \Faoxima\Core\Database\Db::select("admin", "*", null, null, "fetchAll");
-            $keyboardadmin = ['inline_keyboard' => []];
-            foreach ($list_admin as $admin) {
-                $adminId = isset($admin['id_admin']) ? trim($admin['id_admin']) : '';
-                if ($adminId === '') {
-                    continue;
-                }
-                $keyboardadmin['inline_keyboard'][] = [
-                    ['text' => "❌", 'callback_data' => "removeadmin_" . $adminId],
-                    ['text' => $adminId, 'callback_data' => "adminlist"],
-                ];
-            }
-            $keyboardadmin['inline_keyboard'][] = [
-                ['text' => "👨‍💻 اضافه کردن ادمین", 'callback_data' => "addnewadmin"],
-            ];
-            $keyboardadmin['inline_keyboard'][] = [
-                ['text' => "🔙 بازگشت به منوی قبل", 'callback_data' => "admin_usershub"],
-                ['text' => "🏠 منوی مدیریت", 'callback_data' => "adm_hub_main"],
-            ];
-            $keyboardadmin = json_encode($keyboardadmin);
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 در بخش زیر می توانید لیست ادمین ها را مشاهده کنید همچنین با زدن دکمه ضربدر می توانید یک ادمین را حذف کنید", $keyboardadmin, 'HTML');
+            self::showAdminSettings($from_id);
             break;
         case 4:
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['users']['selectoption'], $adminPanelsMenu, 'HTML');

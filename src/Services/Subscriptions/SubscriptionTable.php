@@ -100,8 +100,12 @@ final class SubscriptionTable
         $limit = 8;
         $pages = max(1, (int) ceil($total / $limit));
         $page = min((int) $page, $pages);
+        $columns = 'id_invoice, id_user, username, Service_location, Status, time_sell, user_info';
+        if ($cached && str_starts_with($prefix, 'sadm:')) {
+            $columns .= ', (' . ServiceSearch::cachedListStateSql() . ') AS cached_list_state';
+        }
         $rows = ServiceSearch::invoicePage($pdo, $scope, $params, $limit, ($page - 1) * $limit, $sort, $direction === 'a',
-            'id_invoice, id_user, username, Service_location, Status, time_sell, user_info', !$cached && $total <= 50);
+            $columns, !$cached && $total <= 50);
         $current = "$prefix:$sort:$direction:$page";
         $rowTarget = is_string($details) ? $details : static fn(array $row): string => $details($row, $current);
         $buttons = self::buttons($rows, $sort, $direction, $prefix, $rowTarget);
@@ -111,8 +115,8 @@ final class SubscriptionTable
         } else {
             $caption .= "\nبرای مرتب‌سازی، سرستون را بزنید.\n$total اشتراک · صفحه $page از $pages";
             $navigation = [];
-            if ($page > 1) { $navigation[] = self::button('قبلی', "$prefix:$sort:$direction:" . ($page - 1)); }
-            if ($page < $pages) { $navigation[] = self::button('بعدی', "$prefix:$sort:$direction:" . ($page + 1)); }
+            if ($page > 1) { $navigation[] = self::button('◀️ قبلی', "$prefix:$sort:$direction:" . ($page - 1)); }
+            if ($page < $pages) { $navigation[] = self::button('بعدی ▶️', "$prefix:$sort:$direction:" . ($page + 1)); }
             if ($navigation !== []) { $buttons[] = $navigation; }
             if ($cached || $total > 50) { $caption .= "\nحجم و روز از آخرین اطلاعات ثبت‌شده‌اند."; }
         }

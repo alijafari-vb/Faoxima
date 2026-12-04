@@ -38,12 +38,9 @@ final class SettingsMenus
             [AdminBackButton::button('adm_settings_hub')],
         ]);
 
-        $adminUsersMenu = \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_encode([
-            [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => $textbotlang['Admin']['btnkeyboardadmin']['managruser'], 'callback_data' => 'admin_users'], 'admin_users', $_rx_adm_styles)],
-            [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "👨‍🔧 بخش ادمین", 'callback_data' => 'set_adminmgr'], 'set_adminmgr', $_rx_set_styles)],
-            [\Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_style(['text' => "💵 رسید های تایید نشده", 'callback_data' => 'admin_invoices'], 'admin_invoices', $_rx_adm_styles)],
-            [AdminBackButton::button('adm_hub_main')],
-        ]);
+        $adminUsersMenu = \Faoxima\Telegram\Keyboard\LayoutFunctions::rx_kb_encode(
+            \Faoxima\Admin\Telegram\Handlers\ManagementDirectory::usersKeyboard(), true
+        );
 
         return [$setting_panel, $adminPanelsMenu, $adminChannelMenu, $adminUsersMenu];
     }

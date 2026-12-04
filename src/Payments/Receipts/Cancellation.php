@@ -247,12 +247,16 @@ final class Cancellation
         return $out;
     }
 
-    public static function receiptHardDelete($runtimePdo, string $orderId): bool
+    public static function receiptHardDelete($runtimePdo, string $orderId, bool $waitingOnly = false): bool
     {
         $pdo = $runtimePdo;
         if (!($pdo instanceof PDO)) return false;
         if (method_exists(\Faoxima\Payments\Receipts\ReceiptRuntime::class, 'rx_sbv_is_verify_order') && \Faoxima\Payments\Receipts\ReceiptOrders::isVerifyOrder($runtimePdo, $orderId)) return false;
-        $stmt = $pdo->prepare("DELETE FROM Payment_report WHERE id_order = :id_order AND " . \Faoxima\Payments\Receipts\ManualReview::receiptScopeSql());
+        $scope = ManualReview::receiptScopeSql();
+        if ($waitingOnly) {
+            $scope .= " AND payment_Status = 'waiting' AND COALESCE(direct_payment_done, 0) = 0";
+        }
+        $stmt = $pdo->prepare("DELETE FROM Payment_report WHERE id_order = :id_order AND $scope");
         $stmt->bindValue(':id_order', $orderId, PDO::PARAM_STR);
         $stmt->execute();
         if (method_exists(\Faoxima\Core\Database\SelectCache::class, 'clearSelectCache')) \Faoxima\Core\Database\SelectCache::clearSelectCache('Payment_report');

@@ -213,11 +213,12 @@ final class WalletAndFinanceSettings
             $returnTo = 'subadmin';
             $fromSubscriptionSearch = ($user['step'] ?? '') === 'subscription_search';
             if ($fromSubscriptionSearch) { $returnTo = 'subadmin_search'; }
-            if (preg_match('/:(subadmin_search|sadm:(?:all|online):(?:recent|username|remaining_bytes|days_remaining):[ad]:[1-9][0-9]{0,6})$/D', (string) $datain, $returnMatch)) {
+            if (preg_match('/:(subadmin_search|sadm:(?:all|online|ending|expired):(?:recent|username|remaining_bytes|days_remaining):[ad]:[1-9][0-9]{0,6})$/D', (string) $datain, $returnMatch)) {
                 $returnTo = $returnMatch[1];
             }
+            $returnTo = AdminOrderDirectory::returnCallback((string) $datain) ?? $returnTo;
             $isMainAdmin = ($adminrulecheck['rule'] ?? '') === 'administrator';
-            if (preg_match('/^manageinvoice_([A-Za-z0-9_-]+)(?::[a-z0-9_:]+)?$/D', (string) $datain, $selected)) {
+            if (preg_match('/^manageinvoice_([A-Za-z0-9_-]+)(?::[A-Za-z0-9_:\-~]+)?$/D', (string) $datain, $selected)) {
                 $stmt = $pdo->prepare('SELECT * FROM invoice WHERE BINARY id_invoice = :selected LIMIT 1');
                 $stmt->execute([':selected' => $selected[1]]);
             } else {

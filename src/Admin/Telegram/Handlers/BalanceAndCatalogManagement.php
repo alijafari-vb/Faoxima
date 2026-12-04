@@ -210,9 +210,11 @@ final class BalanceAndCatalogManagement
             ][$user['roll_Status']];
             if ($subbuyuser['SUM(price_product)'] == null)
                 $subbuyuser['SUM(price_product)'] = 0;
+            $back = AdminOrderDirectory::returnCallback((string) $datain) ?? ManagementDirectory::userReturn((string) $datain);
+            $returnSuffix = $back === 'admin_usershub' ? '' : ':' . $back;
             $keyboardmanage = [
                 'inline_keyboard' => [
-                    [['text' => "♻️  بروزرسانی اطلاعات", 'callback_data' => "updateinfouser_" . $id_user],],
+                    [['text' => "♻️  بروزرسانی اطلاعات", 'callback_data' => "updateinfouser_" . $id_user . $returnSuffix],],
                     [['text' => $textbotlang['Admin']['ManageUser']['addbalanceuser'], 'callback_data' => "addbalanceuser_" . $id_user], ['text' => $textbotlang['Admin']['ManageUser']['lowbalanceuser'], 'callback_data' => "lowbalanceuser_" . $id_user],],
                     [['text' => $textbotlang['Admin']['ManageUser']['banuserlist'], 'callback_data' => "banuserlist_" . $id_user], ['text' => $textbotlang['Admin']['ManageUser']['unbanuserlist'], 'callback_data' => "unbanuserr_" . $id_user]],
                     [['text' => $textbotlang['Admin']['ManageUser']['addagent'], 'callback_data' => "addagent_" . $id_user], ['text' => $textbotlang['Admin']['ManageUser']['removeagent'], 'callback_data' => "removeagent_" . $id_user]],
@@ -272,9 +274,11 @@ final class BalanceAndCatalogManagement
                     ['text' => "محدودیت تغییر لوکیشن", 'callback_data' => "changeloclimitbyuser_" . $id_user]
                 ];
             }
-            $keyboardmanage['inline_keyboard'][] = [
-                ['text' => "❌ بستن", 'callback_data' => 'close_stat']
-            ];
+            if (\Faoxima\Admin\Keyboard\AdminBackButton::inScope($from_id)) {
+                $keyboardmanage['inline_keyboard'][] = [\Faoxima\Admin\Keyboard\AdminBackButton::button($back)];
+            } else {
+                $keyboardmanage['inline_keyboard'][] = [['text' => "❌ بستن", 'callback_data' => 'close_stat']];
+            }
             $keyboardmanage = json_encode($keyboardmanage, JSON_UNESCAPED_UNICODE);
             if ($user['register'] != "none") {
                 if ($user['register'] == null)
@@ -391,8 +395,12 @@ $text_expie_agent
                 ));
                 Editmessagetext($from_id, $message_id, $textinfouser, $keyboardmanage);
             } elseif (is_string($datain) && strpos($datain, 'manageuser_') === 0) {
-                telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'cache_time' => 0]);
-                sendmessage($from_id, $textinfouser, $keyboardmanage, 'HTML');
+                if ($returnSuffix !== '') {
+                    \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textinfouser, $keyboardmanage, 'HTML');
+                } else {
+                    telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'cache_time' => 0]);
+                    sendmessage($from_id, $textinfouser, $keyboardmanage, 'HTML');
+                }
             } else {
                 \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textinfouser, $keyboardmanage, 'HTML');
                 \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['users']['selectoption'], $keyboardadmin, 'HTML');

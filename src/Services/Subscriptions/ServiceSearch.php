@@ -530,6 +530,21 @@ final class ServiceSearch
             ELSE Status END";
     }
 
+    public static function adminListScope(string $filter): string
+    {
+        if ($filter === 'expired') {
+            return "Status IN ('active','sendedwarn','end_of_time','end_of_volume','expired','limited') AND ("
+                . self::cachedListStateSql() . ") IN ('end_of_time','end_of_volume')";
+        }
+        if ($filter === 'ending') {
+            $days = self::cachedSortExpression('days_remaining');
+            $bytes = self::cachedSortExpression('remaining_bytes');
+            return "Status IN ('active','sendedwarn') AND (" . self::cachedListStateSql() . ") IN ('active','sendedwarn')
+                AND (($days) BETWEEN 1 AND 5 OR ($bytes) BETWEEN 1 AND 1073741823)";
+        }
+        return self::ADMIN_STATUS;
+    }
+
     private static function cachedSortExpression(string $sort): string
     {
         $json = "CASE WHEN JSON_VALID(user_info) THEN user_info ELSE '{}' END";

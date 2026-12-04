@@ -15,9 +15,14 @@ final class AdminSubscriptions
         Steps::step('home', $chat);
         NavParents::rxNavSetState($chat, 'subscriptions');
         Replies::nm_adminInstantReply($chat, '📦 <b>مدیریت اشتراک‌ها</b>', ['inline_keyboard' => [
-            [SubscriptionTable::button('همهٔ اشتراک‌ها', 'sadm:all:recent:d:1')],
-            [SubscriptionTable::button('اشتراک‌های آنلاین', 'sadm:online:recent:d:1')],
-            [SubscriptionTable::button('جستجوی اشتراک', 'subadmin_search')],
+            [SubscriptionTable::button('🔎 جستجوی اشتراک', 'subadmin_search')],
+            [
+                SubscriptionTable::button('📋 فهرست اشتراک‌ها', 'sadm:all:recent:d:1'),
+                SubscriptionTable::button('🎁 حجم یا زمان همگانی', 'voloume_or_day_all'),
+            ],
+            [SubscriptionTable::button('🟢 اشتراک‌های آنلاین', 'sadm:online:recent:d:1')],
+            [SubscriptionTable::button('⌛ اشتراک‌های رو به اتمام', 'sadm:ending:days_remaining:a:1')],
+            [SubscriptionTable::button('🔴 اشتراک‌های منقضی‌شده', 'sadm:expired:recent:d:1')],
             [AdminBackButton::button('adm_hub_main')],
         ]], 'HTML');
     }
@@ -34,18 +39,30 @@ final class AdminSubscriptions
             Editmessagetext($chat, $message, 'نام اشتراک، شناسهٔ اشتراک یا لینک اشتراک را بفرستید.', json_encode(['inline_keyboard' => [$back]]), 'HTML');
             return true;
         }
-        if (!preg_match('/^sadm:(all|online):(recent|username|remaining_bytes|days_remaining):[ad]:[1-9][0-9]{0,6}$/D', $callback, $match)) {
+        if (!preg_match('/^sadm:(all|online|ending|expired):(recent|username|remaining_bytes|days_remaining):[ad]:[1-9][0-9]{0,6}$/D', $callback, $match)) {
             return false;
         }
-        $online = $match[1] === 'online';
-        [$scope, $params, $unavailable] = $online ? ServiceSearch::onlineScope($pdo) : [ServiceSearch::ADMIN_STATUS, [], 0];
-        $summary = $unavailable > 0 ? "\nوضعیت اتصال $unavailable پنل در دسترس نیست." : '';
-        $back[] = SubscriptionTable::button('جستجوی اشتراک', 'subadmin_search');
+        $filter = $match[1];
+        $title = match ($filter) {
+            'online' => 'اشتراک‌های آنلاین',
+            'ending' => 'اشتراک‌های رو به اتمام',
+            'expired' => 'اشتراک‌های منقضی‌شده',
+            default => 'همهٔ اشتراک‌ها',
+        };
+        [$scope, $params, $unavailable] = $filter === 'online'
+            ? ServiceSearch::onlineScope($pdo)
+            : [ServiceSearch::adminListScope($filter), [], 0];
+        $summary = match (true) {
+            $unavailable > 0 => "\nوضعیت اتصال $unavailable پنل در دسترس نیست.",
+            $filter === 'ending' => "\nاشتراک فعال با حداکثر ۵ روز یا کمتر از ۱ گیگابایت مانده.",
+            $filter === 'expired' => "\nاشتراک‌هایی که زمان یا حجمشان تمام شده است.",
+            default => '',
+        };
         Steps::step('home', $chat);
-        SubscriptionTable::show($pdo, $chat, $message, $callback, 'sadm:' . $match[1],
-            $online ? 'اشتراک‌های آنلاین' : 'همهٔ اشتراک‌ها', $scope, $params,
+        NavParents::rxNavSetState($chat, 'subscriptions');
+        SubscriptionTable::show($pdo, $chat, $message, $callback, 'sadm:' . $filter, $title, $scope, $params,
             static fn(array $row, string $returnTo): string => SubscriptionTable::adminDetails($row['id_invoice'], $returnTo),
-            [$back], true, true, $summary);
+            [[SubscriptionTable::button('🔎 جستجوی اشتراک', 'subadmin_search')], $back], true, true, $summary);
         return true;
     }
 }

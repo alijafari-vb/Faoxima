@@ -226,11 +226,12 @@ final class LocationLimitsAndBulkGifts
             }
             $userslist = json_decode($userslistData, true);
             if (is_array($userslist) && count($userslist) != 0) {
-                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ سیستم ارسال هدیه درحال انجام عملیات است پس از پایان و اطلاع رسانی  می توانید پیام جدید را ارسال نمایید.", $keyboardadmin, 'HTML');
+                \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "❌ سیستم ارسال هدیه درحال انجام عملیات است پس از پایان و اطلاع رسانی  می توانید پیام جدید را ارسال نمایید.", ['inline_keyboard' => [[\Faoxima\Admin\Keyboard\AdminBackButton::button('subadmin')]]], 'HTML');
                 return;
             }
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 برای سرویس های کدام پنل میخواهید حجم یا زمان هدیه دهید؟", $json_list_marzban_panel, "html");
             \Faoxima\Telegram\Navigation\Steps::step("getpanelgift", $from_id);
+            \Faoxima\Telegram\Navigation\NavParents::rxNavSetState($from_id, 'subscriptions');
             break;
         case 20:
             if (!isset($update['message']) && empty($text)) { return; }
@@ -246,6 +247,7 @@ final class LocationLimitsAndBulkGifts
                         ['text' => "🔋 حجم", 'callback_data' => 'typegift_volume'],
                         ['text' => "⏳ زمان", 'callback_data' => 'typegift_day'],
                     ],
+                    [\Faoxima\Admin\Keyboard\AdminBackButton::button('voloume_or_day_all')],
                 ]
             ]);
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 یکی از هدیه های زیر را انتخاب نمایید.", $keyboardstatistics, "html");
@@ -280,13 +282,20 @@ final class LocationLimitsAndBulkGifts
                     [
                         ['text' => "✅ تایید و شروع فرآیند", 'callback_data' => 'startgift'],
                     ],
-                    [
-                        ['text' => "❌ لغو", 'callback_data' => 'cancel_gift'],
-                    ],
+                    [\Faoxima\Admin\Keyboard\AdminBackButton::button('gift_edit_message')],
                 ]
             ]);
             \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 ادمین عزیز با تایید بر روی گزینه زیر فرآیند اعمال هدیه ها آغاز خواهد شد توجه داشته باشید با توجه به محدودیت ها اعمال هدیه زمان بر خواهد بود.", $keyboardstatistics, "html");
             \Faoxima\Telegram\Navigation\Steps::step("home", $from_id);
+            break;
+        case 24:
+            $draft = json_decode((string) ($user['Processing_value'] ?? ''), true);
+            if (!isset($draft['name_panel'], $draft['typegift'], $draft['value'])) {
+                \Faoxima\Services\Subscriptions\AdminSubscriptions::showMenu($from_id);
+                return;
+            }
+            \Faoxima\Telegram\Navigation\Steps::step("gettextgift", $from_id);
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, "📌 متنی که می‌خواهید برای کاربر ارسال شود را بفرستید.", $backadmin, 'HTML');
             break;
         }
 

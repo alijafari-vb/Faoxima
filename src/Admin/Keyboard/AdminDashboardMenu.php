@@ -13,9 +13,10 @@ final class AdminDashboardMenu
             return LayoutFunctions::rx_kb_encode([
                 [['text' => '🧾 فروش دستی', 'callback_data' => ManualSaleConversation::CALLBACK_PREFIX . 'menu',
                     'style' => 'success', '_rxkeep' => true]],
+                [self::button('👥 مدیریت کاربران', 'admin_usershub', $_rx_adm_styles)],
                 [
-                    self::button('👥 مدیریت کاربران', 'admin_usershub', $_rx_adm_styles),
                     self::button('📦 مدیریت اشتراک‌ها', 'subadmin', $_rx_adm_styles),
+                    self::button('🧾 مدیریت سفارش‌ها', 'adm_orders', $_rx_adm_styles),
                 ],
                 [self::button('🖥 مدیریت پنل‌ها و سرورها', 'admin_panels', $_rx_adm_styles)],
                 [
@@ -52,6 +53,7 @@ final class AdminDashboardMenu
             [self::button('📚 تنظیمات آموزش', 'admin_help'), self::button('🎧 تنظیمات پشتیبانی', 'admin_support')],
             [self::button('📢 تنظیمات کانال', 'admin_channelhub')],
             [self::button('🛠 تنظیمات فنی و ربات', 'admin_settings')],
+            [self::button('👮 تنظیمات ادمین', 'set_adminmgr')],
             [AdminBackButton::button('adm_hub_main')],
         ], true);
     }
@@ -61,7 +63,8 @@ final class AdminDashboardMenu
         return match ($callback) {
             'adm_settings_hub' => 'settings_hub',
             'admin_status', 'adm_stats_home' => 'statistics',
-            'admin_usershub' => 'usershub',
+            'admin_usershub', 'admin_users', 'backlistuser' => 'usershub',
+            'adm_orders' => 'orders',
             'subadmin' => 'subscriptions',
             'admin_panels' => 'panels',
             'admin_finance' => 'finance',
