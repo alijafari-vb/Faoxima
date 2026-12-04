@@ -79,7 +79,7 @@ final class PanelReport
             ? new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day), $zone) : null;
     }
 
-    public static function load(PDO $pdo, array $filter): array
+    public static function load(PDO $pdo, array $filter, ?int $recordPage = null): array
     {
         [$source, $labels, $amountLabel, $dimensionLabel] = self::source($pdo, $filter['tab'], $filter['manual_view'] ?? 'booked');
         $region = 'event_at >= ? AND event_at < ?';
@@ -119,7 +119,18 @@ final class PanelReport
         $trend = self::rows($pdo, "SELECT DATE(FROM_UNIXTIME(event_at)) AS bucket, COUNT(*) AS quantity,
             COALESCE(SUM(ABS(amount)),0) AS amount FROM ($source) report_events WHERE $where GROUP BY bucket ORDER BY bucket", $params);
 
-        return compact('all', 'groups', 'details', 'options', 'trend', 'amountLabel', 'dimensionLabel', 'kindLabel', 'kindOptions');
+        $records = null;
+        if ($recordPage !== null) {
+            $pageSize = 20;
+            $pages = max(1, (int) ceil((int) $all['quantity'] / $pageSize));
+            $page = min($pages, max(1, $recordPage));
+            $offset = ($page - 1) * $pageSize;
+            $rows = self::rows($pdo, "SELECT event_at, member_id, kind, dimension, amount, reference
+                FROM ($source) report_events WHERE $where
+                ORDER BY event_at DESC, BINARY kind, BINARY reference LIMIT $pageSize OFFSET $offset", $params);
+            $records = compact('page', 'pages', 'pageSize', 'rows');
+        }
+        return compact('records', 'all', 'groups', 'details', 'options', 'trend', 'amountLabel', 'dimensionLabel', 'kindLabel', 'kindOptions');
     }
 
     public static function dashboardSummary(PDO $pdo, array $starts, int $until): array
@@ -212,20 +223,20 @@ final class PanelReport
     {
         if ($tab === 'manual_sales') {
             $view = self::MANUAL_VIEWS[$manualView] ?? self::MANUAL_VIEWS['booked'];
-            $empty = "SELECT 0 AS event_at, NULL AS member_id, '' AS kind, '' AS dimension, 0 AS amount WHERE 1=0";
+            $empty = "SELECT 0 AS event_at, NULL AS member_id, '' AS kind, '' AS dimension, 0 AS amount, '' AS reference WHERE 1=0";
             if (!ManualSales::available($pdo)) {
                 return [$empty, [], $view, 'موقعیت'];
             }
             if ($manualView === 'collected') {
                 return ["SELECT e.occurred_at AS event_at, m.customer_id AS member_id, e.action AS kind,
-                    m.panel_name AS dimension, e.amount AS amount FROM admin_manual_sale_payment e
+                    m.panel_name AS dimension, e.amount AS amount, e.id AS reference FROM admin_manual_sale_payment e
                     JOIN admin_manual_sale m ON m.id=e.sale_id WHERE m.state='delivered' AND e.amount<>0",
                     ['received' => 'دریافت وجه', 'reversed' => 'اصلاح دریافت'], $view, 'موقعیت'];
             }
             $unpaid = $manualView === 'unpaid' ? ' AND m.paid_at IS NULL' : '';
             return ["SELECT m.created_at AS event_at, m.customer_id AS member_id,
                 CASE WHEN m.paid_at IS NULL THEN 'unpaid' ELSE 'paid' END AS kind,
-                m.panel_name AS dimension, m.amount AS amount FROM admin_manual_sale m WHERE m.state='delivered' $unpaid",
+                m.panel_name AS dimension, m.amount AS amount, m.id AS reference FROM admin_manual_sale m WHERE m.state='delivered' $unpaid",
                 ['paid' => 'پرداخت‌شده', 'unpaid' => 'پرداخت‌نشده'], $view, 'موقعیت'];
         }
         if ($tab === 'sales') {
@@ -235,18 +246,18 @@ final class PanelReport
             $refundTime = self::eventTime('r.resolved_at');
             $invoiceReference = "CASE WHEN JSON_VALID(o.value) THEN JSON_UNQUOTE(JSON_EXTRACT(o.value, '$.invoice_id')) END";
             $sql = "SELECT $saleTime AS event_at, CONVERT(s.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci AS member_id, 'purchase' AS kind,
-                    NULLIF(i.Service_location,'') AS dimension, " . self::number('s.price_product') . " AS amount
+                    NULLIF(i.Service_location,'') AS dimension, " . self::number('s.price_product') . " AS amount, s.id_invoice AS reference
                 FROM $purchase s LEFT JOIN invoice i
                     ON CONVERT(i.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci = s.id_invoice
                     AND BINARY i.id_invoice = BINARY s.id_invoice
                 UNION ALL
-                SELECT $extraTime, o.id_user, o.type, NULLIF(i.Service_location,''), " . self::number('o.price') . "
+                SELECT $extraTime, o.id_user, o.type, NULLIF(i.Service_location,''), " . self::number('o.price') . ", o.id
                 FROM service_other o LEFT JOIN invoice i
                     ON i.id_invoice = CONVERT($invoiceReference USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     AND BINARY i.id_invoice = BINARY ($invoiceReference)
                 WHERE (o.type = 'extend_user' AND o.status = 'paid') OR (o.type IN ('extra_user','extra_time_user') AND o.status IN ('done','paid'))
                 UNION ALL
-                SELECT $refundTime, r.id_user, 'refund', NULLIF(i.Service_location,''), -r.refund_amount
+                SELECT $refundTime, r.id_user, 'refund', NULLIF(i.Service_location,''), -r.refund_amount, r.id_invoice
                 FROM cancel_service r LEFT JOIN invoice i
                     ON i.id_invoice = CONVERT(r.id_invoice USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     AND BINARY i.id_invoice = BINARY r.id_invoice
@@ -260,7 +271,7 @@ final class PanelReport
             return ["SELECT CASE WHEN p.payment_Status = 'paid' THEN COALESCE($updated, $created) ELSE $created END AS event_at,
                     CONVERT(p.id_user USING utf8mb4) COLLATE utf8mb4_unicode_ci AS member_id,
                     COALESCE(NULLIF(LOWER(p.payment_Status), ''),'unknown') AS kind,
-                    NULLIF(p.Payment_Method,'') AS dimension, CASE WHEN $paid THEN " . self::number('p.price') . " ELSE 0 END AS amount
+                    NULLIF(p.Payment_Method,'') AS dimension, CASE WHEN $paid THEN " . self::number('p.price') . " ELSE 0 END AS amount, p.id AS reference
                 FROM Payment_report p WHERE p.Payment_Method NOT IN ('add balance by admin','low balance by admin')",
                 ['paid' => 'پرداخت‌شده', 'waiting' => 'در انتظار بررسی', 'unpaid' => 'پرداخت‌نشده',
                     'reject' => 'ردشده', 'processing' => 'در حال پردازش', 'unknown' => 'نامشخص', 'cancelled' => 'لغوشده'],
@@ -268,14 +279,14 @@ final class PanelReport
         }
         if ($tab === 'wallet') {
             return ["SELECT UNIX_TIMESTAMP(w.created_at) AS event_at, w.id_user AS member_id,
-                w.direction AS kind, NULLIF(w.category,'') AS dimension, CASE WHEN w.direction = 'debit' THEN -w.amount ELSE w.amount END AS amount
+                w.direction AS kind, NULLIF(w.category,'') AS dimension, CASE WHEN w.direction = 'debit' THEN -w.amount ELSE w.amount END AS amount, w.id AS reference
                 FROM wallet_ledger w", ['credit' => 'افزایش موجودی', 'debit' => 'کاهش موجودی'], 'تغییر خالص موجودی', 'نوع گردش کیف پول'];
         }
         if ($tab === 'users') {
             return ["SELECT " . self::eventTime('u.register') . " AS event_at, u.id AS member_id,
                 CASE WHEN u.agent IN ('n','n2') THEN u.agent ELSE 'f' END AS kind,
                 CASE WHEN u.agent = 'n' THEN 'نماینده' WHEN u.agent = 'n2' THEN 'نمایندهٔ پیشرفته' ELSE 'مشتری' END AS dimension,
-                0 AS amount FROM user u", self::ROLES, '', 'گروه کاربری فعلی'];
+                0 AS amount, u.id AS reference FROM user u", self::ROLES, '', 'گروه کاربری فعلی'];
         }
         $channels = ActivityHistory::CHANNELS;
         $channelCases = '';
@@ -283,7 +294,7 @@ final class PanelReport
             $channelCases .= ' WHEN ' . $pdo->quote($key) . ' THEN ' . $pdo->quote($label);
         }
         return ["SELECT occurred_at AS event_at, user_id AS member_id, actor_kind AS kind,
-            CASE channel $channelCases ELSE 'نامشخص' END AS dimension, 0 AS amount FROM fx_activity",
+            CASE channel $channelCases ELSE 'نامشخص' END AS dimension, 0 AS amount, id AS reference FROM fx_activity",
             ActivityHistory::ACTORS, '', 'مسیر ثبت رویداد'];
     }
 }

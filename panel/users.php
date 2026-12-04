@@ -26,6 +26,7 @@ if (\Faoxima\Admin\Web\Pages\UsersRequest::handle(
         u_total: $u_total,
         userCardLink: $userCardLink,
         userFilter: $userFilter,
+        role: $role,
         userQ: $userQ
     ) !== true) {
     unset($adminWebPage);
@@ -41,6 +42,7 @@ unset($adminWebPage);
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>مدیریت کاربران | ربات فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=userstable102">
+<link rel="stylesheet" href="css/admin-workspace.css?v=3">
 <script src="js/theme.js?v=dark62" defer>
 
 </script>
@@ -113,8 +115,15 @@ unset($adminWebPage);
                 </a>
             </div>
 
-            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('users.php', $userQ, ['ufilter' => $userFilter !== '' ? $userFilter : null], 'جستجو در شناسه، نام کاربری، شماره تلفن یا نام سفارشی…'); ?>
+            <?php echo \Faoxima\Admin\Web\Support\SearchFilter::fx_search_ui('users.php', $userQ, ['role' => $role, 'ufilter' => $userFilter !== '' ? $userFilter : null], 'جستجو در شناسه، نام کاربری، شماره تلفن یا نام سفارشی…'); ?>
 
+            <nav class="aw-tabs" aria-label="سطح کاربری">
+                <?php foreach (['' => 'همهٔ سطح‌ها'] + \Faoxima\Admin\Users\UserDirectory::ROLES as $key => $label):
+                    $url = 'users.php?' . http_build_query(array_filter(['q' => $userQ, 'ufilter' => $userFilter, 'role' => $key], static fn ($v) => $v !== ''));
+                ?>
+                    <a href="<?= htmlspecialchars($url, ENT_QUOTES, 'UTF-8') ?>"<?= $key === $role ? ' aria-current="page"' : '' ?>><?= $label ?></a>
+                <?php endforeach; ?>
+            </nav>
             <div class="card users-results">
                 <div class="users-results__head"><div><h2>فهرست کاربران</h2><p>اطلاعات حساب، موجودی و وضعیت دسترسی کاربران</p></div><span class="users-result-count"><?php echo strtr(number_format((int)$pg['total']), ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']); ?> کاربر در نتایج</span></div>
                 <div class="table-wrap">
@@ -160,7 +169,7 @@ unset($adminWebPage);
                                 <td data-label="زیرمجموعه"><?php echo (int)$list['affiliatescount']; ?> <small class="text-muted">نفر</small></td>
                                 <td data-label="وضعیت" data-summary="1" data-filter-value="<?php echo $statusText; ?>"><span class="badge <?php echo $statusClass; ?>"><?php echo $statusText; ?></span></td>
                                 <td data-label="عملیات" class="cell-actions">
-                                    <a href="user.php?<?= htmlspecialchars(http_build_query(array_filter(['id' => $list['id'], 'q' => $userQ, 'ufilter' => $userFilter, 'p' => $pg['page'] > 1 ? $pg['page'] : null], static fn ($value) => $value !== null && $value !== '')), ENT_QUOTES, 'UTF-8') ?>" class="btn-action" title="مدیریت" aria-label="مدیریت">
+                                    <a href="user.php?<?= htmlspecialchars(http_build_query(array_filter(['id' => $list['id'], 'role' => $role, 'q' => $userQ, 'ufilter' => $userFilter, 'p' => $pg['page'] > 1 ? $pg['page'] : null], static fn ($value) => $value !== null && $value !== '')), ENT_QUOTES, 'UTF-8') ?>" class="btn-action" title="مدیریت" aria-label="مدیریت">
                                         <?php echo \Faoxima\Admin\Web\Support\Icons::icon('pen-to-square', 'svg-icon'); ?>
                                     </a>
                                 </td>
@@ -168,7 +177,7 @@ unset($adminWebPage);
                         <?php endforeach; ?>
                         </tbody>
                     </table>
-                    <?php echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html($pg['page'], $pg['pages'], $pg['total'], count($listusers), 'users.php', ['q' => $userQ !== '' ? $userQ : null, 'ufilter' => $userFilter !== '' ? $userFilter : null]); ?>
+                    <?php echo \Faoxima\Admin\Web\Support\Pagination::fx_pager_html($pg['page'], $pg['pages'], $pg['total'], count($listusers), 'users.php', ['q' => $userQ !== '' ? $userQ : null, 'role' => $role, 'ufilter' => $userFilter !== '' ? $userFilter : null]); ?>
                 </div>
             </div>
 

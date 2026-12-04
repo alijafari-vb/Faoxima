@@ -46,7 +46,7 @@
             setMenu(false, true);
         } else if (event.key === 'Tab') {
             const controls = Array.from(drawer.querySelectorAll('button, summary, a[href]')).filter(el =>
-                el.getClientRects().length && (el.matches('summary') || !el.closest('details:not([open])'))
+                el.checkVisibility ? el.checkVisibility() : el.offsetHeight > 0 && !(el.matches('summary') ? el.parentElement.parentElement : el).closest('details:not([open])')
             );
             const first = controls[0];
             const last = controls[controls.length - 1];

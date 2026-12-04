@@ -251,6 +251,9 @@ $paymentDay = ['tab' => 'payments', 'period' => 'custom', 'from' => '۱۴۰۴/۰
 $matched = PanelReport::load($pdo, PanelReport::filters($paymentDay + ['dimension' => 'cart to cart']));
 check((int) $matched['all']['quantity'] === 2 && (int) $matched['all']['net'] === 45000
     && $matched['trend'][0]['bucket'] === '2025-03-21', 'Local day includes both endpoints correctly and records receipts on settlement day');
+$records = PanelReport::load($pdo, PanelReport::filters($paymentDay + ['dimension' => 'cart to cart']), 10)['records'];
+check($records['page'] === 1 && array_column($records['rows'], 'reference') == [2, 1]
+    && array_sum(array_column($records['rows'], 'amount')) == 45000, 'Drill-down rows match the filtered total and settlement dates');
 $unpaid = PanelReport::load($pdo, PanelReport::filters($paymentDay + ['kind' => 'unpaid', 'dimension' => 'cart to cart']));
 check((int) $unpaid['all']['quantity'] === 1 && (int) $unpaid['all']['net'] === 0, 'Status and method compose and unpaid amounts do not become income');
 $all = PanelReport::load($pdo, PanelReport::filters($paymentDay));

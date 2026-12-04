@@ -17,7 +17,9 @@ $error = '';
 $data = null;
 try {
     $filter = PanelReport::filters($_GET);
-    $data = PanelReport::load($pdo, $filter);
+    $showRecords = ($_GET['view'] ?? '') === 'records' && !isset($_GET['download']);
+    $recordPage = filter_var($_GET['p'] ?? 1, FILTER_VALIDATE_INT);
+    $data = PanelReport::load($pdo, $filter, $showRecords ? max(1, (int) $recordPage) : null);
     if (($_GET['download'] ?? null) === 'csv') {
         PanelReport::downloadCsv($filter, $data);
     }
@@ -77,7 +79,7 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>گزارش‌ها و تحلیل | فاکسیما</title>
     <link rel="stylesheet" href="css/theme.css?v=workspace1">
-    <link rel="stylesheet" href="css/admin-workspace.css?v=1">
+    <link rel="stylesheet" href="css/admin-workspace.css?v=4">
     <script src="js/theme.js?v=workspace1" defer></script>
     <script src="js/admin-workspace.js?v=1" defer></script>
 </head>
@@ -160,6 +162,26 @@ $peak = $trend === [] ? 1 : max(1, max(array_column($trend, 'count')));
             <?php if ((int) $data['all']['quantity'] === 0): ?>
                 <p class="aw-notice" role="status">برای بازه و فیلتر انتخاب‌شده داده‌ای ثبت نشده است.</p>
             <?php else: ?>
+                <?php if ($data['records'] === null): ?>
+                    <a class="btn btn-outline" href="<?= $escape($reportLink(['view' => 'records'] + $activeFilters)) ?>#report-records"><?= Icons::icon('list') ?> ردیف‌های تشکیل‌دهندهٔ گزارش</a>
+                <?php else: $records = $data['records']; ?>
+                    <section class="aw-card aw-report-card" id="report-records">
+                        <header class="aw-card__head"><h2>ردیف‌های گزارش</h2>
+                            <a class="text-link" href="<?= $escape($reportLink($activeFilters)) ?>">بستن جزئیات</a></header>
+                        <div class="aw-table-wrap"><table class="aw-table aw-records">
+                            <thead><tr><th>زمان</th><th>نوع و مرجع ثبت</th><th>کاربر</th><?php if ($unit): ?><th>مبلغ (تومان)</th><?php endif; ?></tr></thead>
+                            <tbody><?php foreach ($records['rows'] as $entry): ?>
+                                <tr><td data-label="زمان"><bdi><?= $escape(jdate('Y/m/d H:i', (int) $entry['event_at'])) ?></bdi></td>
+                                    <td data-label="نوع و مرجع"><?= $escape($data['kindOptions'][$entry['kind']] ?? $entry['kind']) ?> · <bdi><?= $escape($entry['reference']) ?></bdi></td>
+                                    <td data-label="کاربر"><?php if (ctype_digit((string) $entry['member_id'])): ?>
+                                        <a href="user.php?id=<?= rawurlencode($entry['member_id']) ?>"><bdi><?= $escape($entry['member_id']) ?></bdi></a>
+                                    <?php else: ?>—<?php endif; ?></td>
+                                    <?php if ($unit): ?><td data-label="تومان"><bdi><?= $number($entry['amount']) ?></bdi></td><?php endif; ?></tr>
+                            <?php endforeach; ?></tbody>
+                        </table></div>
+                        <?= Pagination::fx_pager_html($records['page'], $records['pages'], (int) $data['all']['quantity'], count($records['rows']), 'reports.php', ['view' => 'records'] + $activeFilters + $periodLinks, pageSize: $records['pageSize']) ?>
+                    </section>
+                <?php endif; ?>
                 <section class="aw-card aw-report-card" aria-labelledby="trend-title">
                     <div class="aw-card__head"><div><h2 id="trend-title">روند <?= $monthly ? 'ماهانهٔ میلادی' : 'روزانه' ?></h2>
                         <p>تعداد ثبت‌ها در هر <?= $monthly ? 'ماه' : 'روز' ?>، بر اساس زمان تهران</p></div></div>

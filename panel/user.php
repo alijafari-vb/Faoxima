@@ -76,7 +76,7 @@ unset($adminWebPage);
                         پروفایل کاربر
                     </div>
                     <div class="page-head__sub">
-                        <?php $listQuery = http_build_query(array_filter(array_intersect_key($_GET, array_flip(['q','ufilter','p'])), 'is_string')); ?>
+                        <?php $listQuery = http_build_query(array_filter(array_intersect_key($_GET, array_flip(['q','role','ufilter','p'])), 'is_string')); ?>
                         <a href="users.php<?= $listQuery === '' ? '' : '?' . htmlspecialchars($listQuery, ENT_QUOTES, 'UTF-8') ?>" class="text-link">
                             <?php echo \Faoxima\Admin\Web\Support\Icons::icon('arrow-right', 'svg-icon'); ?> بازگشت به لیست
                         </a>

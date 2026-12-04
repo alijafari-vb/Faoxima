@@ -6,6 +6,7 @@ use PDO;
 
 final class UserDirectory
 {
+    public const ROLES = ['f' => 'مشتری', 'n' => 'نماینده', 'n2' => 'نمایندهٔ پیشرفته'];
     private const AGENT_DEBT = "Balance < 0 AND agent IN ('n', 'n2')";
 
     public static function summary(PDO $pdo): array
@@ -20,7 +21,7 @@ final class UserDirectory
         return [$u_total, $u_block, $u_active, $u_balance, (int)($statsRow['debt'] ?? 0)];
     }
 
-    public static function page(PDO $pdo, string $userQ, string $userFilter): array
+    public static function page(PDO $pdo, string $userQ, string $userFilter, string $role = ''): array
     {
         $userWhereSql = '1=1';
         $userParams = [];
@@ -35,6 +36,10 @@ final class UserDirectory
         } elseif ($userFilter === 'agent_debt') {
             $userWhereSql .= ' AND ' . self::AGENT_DEBT;
             $userOrderSql = 'Balance ASC, id DESC';
+        }
+        if (isset(self::ROLES[$role])) {
+            $userWhereSql .= ' AND agent = :role';
+            $userParams[':role'] = $role;
         }
         if ($userQ !== '') {
             [$condition, $searchParams] = UserSearch::condition($pdo, $userQ, $userWhereSql);

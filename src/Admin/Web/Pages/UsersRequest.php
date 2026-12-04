@@ -24,7 +24,8 @@ final class UsersRequest
         &$u_total,
         &$userCardLink,
         &$userFilter,
-        &$userQ
+        &$userQ,
+        &$role
     ) {
         $query = $pdo->prepare("SELECT * FROM admin WHERE username=:username");
         $query->bindParam("username", $_SESSION["user"], PDO::PARAM_STR);
@@ -55,7 +56,8 @@ final class UsersRequest
             $style = 'text-decoration:none; color:inherit; cursor:pointer;' . ($userFilter === $filter ? ' border-color:var(--accent); box-shadow:0 0 0 1px var(--accent);' : '');
             return 'href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '" style="' . $style . '"' . ($userFilter === $filter ? ' aria-current="true"' : '');
         };
-        [$pg, $listusers] = \Faoxima\Admin\Web\Pages\UsersRequestHelpers::fx_users_page($pdo, $userQ, $userFilter);
+        $role = is_string($_GET['role'] ?? null) && isset(\Faoxima\Admin\Users\UserDirectory::ROLES[$_GET['role']]) ? $_GET['role'] : '';
+        [$pg, $listusers] = UsersRequestHelpers::fx_users_page($pdo, $userQ, $userFilter, $role);
 
         return true;
     }

@@ -162,3 +162,11 @@
 .ux-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; }
 .ux-facts dt { color: var(--text-muted); font-size: .85rem; }
 .ux-facts dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+
+.panel-nav-extra > summary {
+    padding: .6rem .8rem;
+    cursor: pointer;
+    font-size: .85rem;
+    color: var(--text-muted);
+}
+.panel-nav-extra > summary:focus-visible { outline: 2px solid var(--accent); }

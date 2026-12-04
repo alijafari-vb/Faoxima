@@ -473,16 +473,21 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
                         <?= Icons::icon('chevron-down', 'svg-icon panel-nav-chevron') ?>
                     </summary>
                     <div class="panel-nav-children">
-                        <?php foreach ($__sections as $__section => $__items): ?>
-                            <?php if (count($__sections) > 1): ?><p class="panel-nav-caption"><?= $__section ?></p><?php endif; ?>
+                        <?php foreach ($__sections as $__section => $__items):
+                            $__urls = array_column($__items, 0);
+                            $__fold = !array_diff($__urls, $__secondaryTools);
+                            $__inside = in_array($__current, array_map('strtolower', $__urls), true);
+                        ?>
+                            <?php if ($__fold): ?><details class="panel-nav-extra"<?= $__inside ? ' open' : '' ?>><summary><?= $__section ?></summary>
+                            <?php elseif (count($__sections) > 1): ?><p class="panel-nav-caption"><?= $__section ?></p><?php endif; ?>
                             <ul class="sidebar-menu" aria-label="<?= $__section ?>">
                                 <?php foreach ($__items as [$__link, $__itemLabel]):
                                     $__selected = PanelNavigation::selected($__current, $__link);
-                                    if (!$__selected && in_array($__link, $__secondaryTools, true)) continue;
                                 ?>
                                     <li><a href="<?= $__link ?>"<?= $__selected ? ' class="active" aria-current="' . ($__current === strtolower($__link) ? 'page' : 'location') . '"' : '' ?>><?= $__itemLabel ?></a></li>
                                 <?php endforeach; ?>
                             </ul>
+                            <?php if ($__fold): ?></details><?php endif; ?>
                         <?php endforeach; ?>
                     </div>
                 </details>
@@ -504,8 +509,8 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
 <div class="sidebar-overlay"></div>
 
 <?php if (isset($_SESSION['user']) && $_SESSION['user'] !== ''): ?>
-<link rel="stylesheet" href="css/panel-directory.css?v=3">
-<script src="js/panel-navigation.js?v=1" defer></script>
+<link rel="stylesheet" href="css/panel-directory.css?v=4">
+<script src="js/panel-navigation.js?v=2" defer></script>
 <link rel="stylesheet" href="css/ads.css?v=adtheme112">
 <div id="fxAdModalHost" data-endpoint="ad_api.php" hidden></div>
 <script src="js/ads.js?v=ad1" defer></script>

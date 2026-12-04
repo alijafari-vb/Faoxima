@@ -11,8 +11,8 @@ final class UsersRequestHelpers
     return \Faoxima\Admin\Users\UserDirectory::summary($pdo);
 }
 
-    public static function fx_users_page(PDO $pdo, string $userQ, string $userFilter): array
+    public static function fx_users_page(PDO $pdo, string $userQ, string $userFilter, string $role = ''): array
 {
-    return \Faoxima\Admin\Users\UserDirectory::page($pdo, $userQ, $userFilter);
+    return \Faoxima\Admin\Users\UserDirectory::page($pdo, $userQ, $userFilter, $role);
 }
 }

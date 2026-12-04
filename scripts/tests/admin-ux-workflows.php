@@ -26,6 +26,9 @@ $pdo->exec("CREATE TABLE user (id VARCHAR(40) PRIMARY KEY, Balance BIGINT, User_
 $pdo->exec("INSERT INTO user VALUES ('1',500000,'active','f',NULL),('2',-150000,'active','n2',NULL),('3',-1000,'block','f',NULL)");
 check(UserDirectory::summary($pdo) === [3,1,2,500000,150000], 'Wallet cards use positive balances and representative debt');
 [, $debt] = UserDirectory::page($pdo, '', 'agent_debt');
+[, $resellers] = UserDirectory::page($pdo, '', 'agent_debt', 'n2');
+[, $customers] = UserDirectory::page($pdo, '', 'agent_debt', 'f');
+check(array_column($resellers, 'id') === ['2'] && $customers === [], 'Role and debt filters compose');
 check(array_column($debt, 'id') === ['2'], 'Representative debt opens only the corresponding accounts');
 check(str_contains(Pagination::fx_pager_html(2, 2, 6, 1, 'users.php'), '۶ تا ۶ از ۶'), 'Final page range');
 
