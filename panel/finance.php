@@ -131,13 +131,16 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
         <a class="btn btn-outline" href="reports.php?tab=wallet"><?= Icons::icon('wallet') ?> گزارش گردش کیف پول</a>
     </header>
     <div class="aw-workbench">
-        <nav class="aw-side-tabs" aria-label="تنظیمات پرداخت">
-            <?php foreach ($sections as $key => [$label]): ?>
-                <a href="finance.php?section=<?= $escape($key) ?>"<?= $key === $selected ? ' aria-current="page"' : '' ?>>
-                    <?= Icons::icon($navIcons[$key]) ?><span><?= $escape($label) ?></span>
-                </a>
-            <?php endforeach; ?>
-        </nav>
+        <details class="panel-section-switch" open>
+            <summary><span>بخش تنظیمات</span><strong><?= $escape($section[0]) ?></strong><?= Icons::icon('chevron-down') ?></summary>
+            <nav class="aw-side-tabs" aria-label="تنظیمات پرداخت">
+                <?php foreach ($sections as $key => [$label]): ?>
+                    <a href="finance.php?section=<?= $escape($key) ?>"<?= $key === $selected ? ' aria-current="page"' : '' ?>>
+                        <?= Icons::icon($navIcons[$key]) ?><span><?= $escape($label) ?></span>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+        </details>
         <div class="aw-workbench__body">
             <?php if ($flash !== null): ?><p class="aw-notice aw-notice--success" role="status"><?= $escape($flash) ?></p><?php endif; ?>
             <?php if ($error !== ''): ?><p class="aw-notice aw-notice--error" role="alert"><?= $escape($error) ?></p><?php endif; ?>

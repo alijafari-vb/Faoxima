@@ -172,60 +172,6 @@
         }
 
 
-        function toggleSidebar() {
-            if (window.innerWidth <= 992) {
-                document.body.classList.toggle('sidebar-open');
-            } else {
-                document.body.classList.toggle('sidebar-collapsed');
-            }
-        }
-
-        var toggleMenuBtn = document.getElementById('sidebar-toggle-btn');
-        if (toggleMenuBtn) {
-            toggleMenuBtn.addEventListener('click', toggleSidebar);
-        }
-        var overlay = document.querySelector('.sidebar-overlay');
-        if (overlay) {
-            overlay.addEventListener('click', function () {
-                document.body.classList.remove('sidebar-open');
-            });
-        }
-
-
-        var path = (location.pathname.split('/').pop() || 'index.php').toLowerCase();
-        var links = document.querySelectorAll('.sidebar-menu a');
-        for (var j = 0; j < links.length; j++) {
-            var href = (links[j].getAttribute('href') || '').toLowerCase();
-            if (!href) continue;
-            if (path === href ||
-                (path.indexOf('useredit') !== -1 && href.indexOf('users.php') !== -1) ||
-                (path === 'user.php' && href === 'users.php') ||
-                (path === 'productedit.php' && href === 'product.php')) {
-                links[j].classList.add('active');
-            }
-        }
-
-
-
-
-
-        var groups = document.querySelectorAll('.nav-group');
-        for (var g = 0; g < groups.length; g++) {
-            (function (grp) {
-                var btn = grp.querySelector('.nav-group__btn');
-                if (!btn) return;
-                btn.addEventListener('click', function (ev) {
-                    ev.stopPropagation();
-                    btn.setAttribute('aria-expanded', String(grp.classList.toggle('open')));
-                });
-                if (grp.querySelector('.sidebar-menu a.active')) {
-                    grp.classList.add('open');
-                    btn.setAttribute('aria-expanded', 'true');
-                }
-            })(groups[g]);
-        }
-
-
         var ddWraps = document.querySelectorAll('.hdr-dd-wrap');
         for (var d = 0; d < ddWraps.length; d++) {
             (function (wrap) {

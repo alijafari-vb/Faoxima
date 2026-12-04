@@ -71,6 +71,9 @@ check(PanelNavigation::area('productedit.php') === 'sales'
     && PanelNavigation::search($admin, '101', 'آموزش دانلود')[0]['url'] === 'guides.php'
     && PanelNavigation::search($admin, '101', 'آمادگی فروش')[0]['url'] === 'readiness.php'
     && PanelNavigation::search($staff, '101', 'آمادگی فروش') === [], 'Search ranks titles and matches contextual terms without leaking admin pages');
+check(PanelNavigation::area('discounts.php') === 'sales' && PanelNavigation::area('agent_requests.php') === 'customers'
+    && PanelNavigation::area('trust_channel.php') === 'settings' && PanelNavigation::selected('order.php', 'invoice.php'),
+    'Submenu groups and detail pages lead back to the owning tool');
 check(PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'https://panel.test', 'HTTP_HOST' => 'panel.test', 'HTTPS' => 'on'])
     && !PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'http://panel.test', 'HTTP_HOST' => 'panel.test', 'HTTPS' => 'on'])
     && !PanelAccess::sameOriginPost(['HTTP_ORIGIN' => 'https://sibling.test', 'HTTP_HOST' => 'panel.test', 'HTTP_SEC_FETCH_SITE' => 'same-site']),

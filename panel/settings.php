@@ -71,14 +71,17 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
         <a class="btn btn-outline" href="activity.php?activity_source=panel_settings"><?= Icons::icon('clock') ?> سوابق تغییرات</a>
     </header>
     <div class="aw-workbench">
-        <nav class="aw-side-tabs" aria-label="تنظیمات ربات و مینی‌اپ">
-            <?php foreach ($sectionsNav as $key => [$label, $icon]): ?>
-                <a href="settings.php?section=<?= $escape($key) ?>"<?= $key === $activeSection ? ' aria-current="page"' : '' ?>>
-                    <?= Icons::icon($icon) ?><span><?= $escape($label) ?></span>
-                </a>
-            <?php endforeach; ?>
-            <a class="aw-side-tabs__link" href="finance.php"><?= Icons::icon('wallet') ?> تنظیمات پرداخت</a>
-        </nav>
+        <details class="panel-section-switch" open>
+            <summary><span>بخش تنظیمات</span><strong><?= $escape($sectionsNav[$activeSection][0]) ?></strong><?= Icons::icon('chevron-down') ?></summary>
+            <nav class="aw-side-tabs" aria-label="تنظیمات ربات و مینی‌اپ">
+                <?php foreach ($sectionsNav as $key => [$label, $icon]): ?>
+                    <a href="settings.php?section=<?= $escape($key) ?>"<?= $key === $activeSection ? ' aria-current="page"' : '' ?>>
+                        <?= Icons::icon($icon) ?><span><?= $escape($label) ?></span>
+                    </a>
+                <?php endforeach; ?>
+                <a class="aw-side-tabs__link" href="finance.php"><?= Icons::icon('wallet') ?> تنظیمات پرداخت</a>
+            </nav>
+        </details>
         <div class="aw-workbench__body">
             <?php if ($activeSection === 'reporting'): ?>
                 <nav class="aw-subtabs" aria-label="گزارش تلگرام">

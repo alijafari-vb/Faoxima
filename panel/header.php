@@ -1,5 +1,7 @@
 <?php
 
+use Faoxima\Admin\Web\Support\Icons;
+use Faoxima\Admin\Web\Support\PanelNavigation;
 
 if (!method_exists(\Faoxima\Admin\Web\Support\AdBoot::class, 'fx_ad_gate')) {
     http_response_code(503);
@@ -332,11 +334,13 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
 <header class="app-header">
     <div class="hdr-actions">
         <div class="hdr-context">
-            <button class="btn-icon" id="sidebar-toggle-btn" type="button" aria-label="باز/بسته کردن منو">
+            <button class="btn-icon" id="panel-menu-toggle" aria-controls="panel-sidebar" type="button" aria-label="باز/بسته کردن منو">
                 <?php echo \Faoxima\Admin\Web\Support\Icons::icon('bars', 'svg-icon'); ?>
             </button>
             <div class="hdr-context__copy">
-                <span class="hdr-context__title">پنل مدیریت</span>
+                <?php if (isset($__areas[$__area]) && $__current !== 'workspace.php'): ?>
+                    <a class="hdr-context__title" href="workspace.php?area=<?= $__area ?>"><?= $__areas[$__area][0] ?></a>
+                <?php else: ?><span class="hdr-context__title">پنل مدیریت</span><?php endif; ?>
                 <span class="hdr-context__subtitle"><?= htmlspecialchars($__title, ENT_QUOTES, 'UTF-8') ?></span>
             </div>
         </div>
@@ -426,30 +430,49 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
     </div>
 </header>
 
-<aside class="app-sidebar">
+<aside class="app-sidebar" id="panel-sidebar">
+    <div class="panel-nav-mobile-head">
+        <strong>منوی مدیریت</strong>
+        <button type="button" class="btn-icon" data-close-menu aria-label="بستن منو"><?= Icons::icon('xmark') ?></button>
+    </div>
     <nav class="sidebar-scroll" aria-label="منوی پنل مدیریت">
         <ul class="sidebar-menu">
             <li><a href="index.php"<?= $__current === 'index.php' ? ' class="active" aria-current="page"' : '' ?>>
                 <span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon('house') ?></span><span>نمای کلی</span>
             </a></li>
         </ul>
-        <ul class="sidebar-menu" aria-label="دسترسی سریع">
-            <?php foreach ($__shortcuts as [$__link, $__itemLabel, $__itemIcon]): ?>
-                <li><a href="<?= $__link ?>"<?= \Faoxima\Admin\Web\Support\PanelNavigation::selected($__current, $__link) ? ' class="active" aria-current="page"' : '' ?>>
-                    <span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon($__itemIcon) ?></span><span><?= $__itemLabel ?></span>
-                    <?php if ($__link === 'tickets.php' && $__hdr_open_tickets > 0): ?><span class="menu-badge"><?= (int) $__hdr_open_tickets ?></span><?php endif; ?>
-                </a></li>
-            <?php endforeach; ?>
-        </ul>
+        <div class="panel-favorites" data-panel-favorites="<?= htmlspecialchars((string) ($__header_admin['id_admin'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" hidden>
+            <p class="panel-nav-caption">دسترسی سریع</p>
+            <ul class="sidebar-menu" aria-label="دسترسی سریع"></ul>
+        </div>
         <div class="sidebar-tools">
-            <a class="sidebar-tools__label" href="workspace.php"<?= $__current === 'workspace.php' && !isset($__areas[$__area]) ? ' aria-current="page"' : '' ?>>ابزارهای مدیریت</a>
-            <ul class="sidebar-menu">
-                <?php foreach ($__areas as $__key => [$__label, $__icon]): ?>
-                    <li><a href="workspace.php?area=<?= $__key ?>"<?= $__area === $__key && $__current === 'workspace.php' ? ' class="active" aria-current="page"' : '' ?><?= $__area === $__key && $__current !== 'workspace.php' ? ' data-current-area' : '' ?>>
-                        <span class="menu-symbol"><?= \Faoxima\Admin\Web\Support\Icons::icon($__icon) ?></span><span><?= $__label ?></span>
-                    </a></li>
-                <?php endforeach; ?>
-            </ul>
+            <a class="sidebar-tools__label" href="workspace.php"<?= $__current === 'workspace.php' && !isset($__areas[$__area]) ? ' aria-current="page"' : '' ?>>
+                <?= Icons::icon('grid') ?> فهرست ابزارها
+            </a>
+            <?php foreach ($__areas as $__key => [$__label, $__icon, $__sections]): ?>
+                <details class="panel-nav-group" name="panel-navigation"<?= $__key === $__area ? ' open data-current-area' : '' ?>>
+                    <summary class="nav-group__btn">
+                        <span class="menu-symbol"><?= Icons::icon($__icon) ?></span>
+                        <span class="nav-group__label"><?= $__label ?></span>
+                        <?php if ($__key === 'customers' && $__hdr_open_tickets > 0): ?>
+                            <span class="menu-badge" aria-label="<?= (int) $__hdr_open_tickets ?> تیکت بی‌پاسخ"><?= (int) $__hdr_open_tickets ?></span>
+                        <?php endif; ?>
+                        <?= Icons::icon('chevron-down', 'svg-icon panel-nav-chevron') ?>
+                    </summary>
+                    <div class="panel-nav-children">
+                        <?php foreach ($__sections as $__section => $__items): ?>
+                            <?php if (count($__sections) > 1): ?><p class="panel-nav-caption"><?= $__section ?></p><?php endif; ?>
+                            <ul class="sidebar-menu" aria-label="<?= $__section ?>">
+                                <?php foreach ($__items as [$__link, $__itemLabel]):
+                                    $__selected = PanelNavigation::selected($__current, $__link);
+                                ?>
+                                    <li><a href="<?= $__link ?>"<?= $__selected ? ' class="active" aria-current="' . ($__current === strtolower($__link) ? 'page' : 'location') . '"' : '' ?>><?= $__itemLabel ?></a></li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+            <?php endforeach; ?>
         </div>
     </nav>
 
@@ -467,7 +490,8 @@ $__hdr_notif_total = $__hdr_new_orders + $__hdr_open_tickets;
 <div class="sidebar-overlay"></div>
 
 <?php if (isset($_SESSION['user']) && $_SESSION['user'] !== ''): ?>
-<link rel="stylesheet" href="css/panel-directory.css?v=1">
+<link rel="stylesheet" href="css/panel-directory.css?v=2">
+<script src="js/panel-navigation.js?v=1" defer></script>
 <link rel="stylesheet" href="css/ads.css?v=adtheme112">
 <div id="fxAdModalHost" data-endpoint="ad_api.php" hidden></div>
 <script src="js/ads.js?v=ad1" defer></script>

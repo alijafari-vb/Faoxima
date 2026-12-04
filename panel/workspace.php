@@ -26,6 +26,11 @@ if ($invalid) {
 }
 $title = $area[0] ?? 'ابزارهای مدیریت';
 $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$favoriteButton = static function (string $url, string $label) use ($escape): string {
+    return '<button type="button" class="panel-favorite-btn" hidden data-favorite="' . $escape($url)
+        . '" aria-pressed="false" aria-label="' . $escape('دسترسی سریع به ' . $label) . '">'
+        . Icons::icon('star') . '</button>';
+};
 $queueCounts = [];
 if ($key === 'finance' && $area !== null) {
     try {
@@ -54,39 +59,63 @@ if ($key === 'finance' && $area !== null) {
 <main id="main-content"><div class="wrapper panel-directory">
     <header class="panel-directory__head">
         <?php if ($area !== null || $invalid): ?><a href="workspace.php" class="text-link"><?= Icons::icon('arrow-right') ?> همهٔ ابزارها</a><?php endif; ?>
-        <h1><?= Icons::icon($area[1] ?? 'grid') ?> <?= $escape($title) ?></h1>
+        <div class="panel-directory__toolbar">
+            <h1><?= Icons::icon($area[1] ?? 'grid') ?> <?= $escape($title) ?></h1>
+            <?php if (!$invalid && $area === null): ?>
+                <label class="panel-tool-filter" hidden>
+                    <?= Icons::icon('filter') ?>
+                    <input type="search" data-tool-filter aria-label="فیلتر ابزارها" placeholder="فیلتر بر اساس نام یا کاربرد ابزار" autocomplete="off">
+                </label>
+            <?php endif; ?>
+        </div>
     </header>
     <?php if ($invalid): ?>
         <p class="card" role="status">این بخش در دسترس نیست.</p>
     <?php elseif ($area === null): ?>
+        <p data-tool-status role="status" aria-live="polite"></p>
         <div class="panel-directory__grid">
             <?php foreach ($areas as $areaKey => [$name, $icon, $sections]):
+                $url = 'workspace.php?area=' . rawurlencode($areaKey);
                 $items = array_merge(...array_values($sections));
-                $examples = array_slice(array_column($items, 1), 0, 3);
             ?>
-                <a class="panel-directory__area card" href="workspace.php?area=<?= $escape($areaKey) ?>">
-                    <span class="panel-directory__icon"><?= Icons::icon($icon) ?></span>
-                    <div><h2><?= $escape($name) ?></h2><p><?= $escape(implode('، ', $examples)) ?></p></div>
-                    <?= Icons::icon('chevron-left', 'svg-icon panel-directory__arrow') ?>
-                </a>
+                <section class="card panel-tool-group" data-tool-group="<?= $escape($name) ?>">
+                    <h2><a href="<?= $escape($url) ?>" class="panel-tool-title">
+                        <span class="panel-directory__icon"><?= Icons::icon($icon) ?></span>
+                        <?= $escape($name) ?>
+                        <?= Icons::icon('chevron-left', 'svg-icon panel-directory__arrow') ?>
+                    </a></h2>
+                    <ul>
+                        <?php foreach ($items as $index => [$toolUrl, $label, , $description]): ?>
+                            <li class="panel-tool-row" data-tool-text="<?= $escape($label . ' ' . $description) ?>"<?= $index >= 3 ? ' hidden' : '' ?>>
+                                <a href="<?= $escape($toolUrl) ?>"><?= $escape($label) ?></a>
+                                <?= $favoriteButton($toolUrl, $label) ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <?php if (count($items) > 3): ?>
+                        <a class="panel-tool-all" href="<?= $escape($url) ?>">همهٔ <?= Pagination::fx_persian_num(count($items)) ?> ابزار این بخش <?= Icons::icon('chevron-left') ?></a>
+                    <?php endif; ?>
+                </section>
             <?php endforeach; ?>
         </div>
     <?php else: ?>
-        <?php foreach ($area[2] as $sectionTitle => $items): ?>
-            <section class="card panel-directory__section">
-                <h2><?= $escape($sectionTitle) ?></h2>
-                <ul>
-                    <?php foreach ($items as [$url, $label, $icon, $description]): ?>
-                        <li><a href="<?= $escape($url) ?>">
-                            <span class="panel-directory__icon"><?= Icons::icon($icon) ?></span>
-                            <span><strong><?= $escape($label) ?></strong>
-                                <?php if (!empty($queueCounts[$url])): ?><span class="aw-status" data-state="pending"><?= Pagination::fx_persian_num($queueCounts[$url]) ?> در انتظار</span><?php endif; ?>
-                                <small><?= $escape($description) ?></small></span>
-                            <?= Icons::icon('chevron-left', 'svg-icon panel-directory__arrow') ?>
-                        </a></li>
-                    <?php endforeach; ?>
-                </ul>
-            </section>
-        <?php endforeach; ?>
+        <div class="panel-directory__sections">
+            <?php foreach ($area[2] as $sectionTitle => $items): ?>
+                <section class="card panel-directory__section">
+                    <h2><?= $escape($sectionTitle) ?></h2>
+                    <ul>
+                        <?php foreach ($items as [$url, $label, $icon, $description]): ?>
+                            <li class="panel-tool-row"><a href="<?= $escape($url) ?>">
+                                <span class="panel-directory__icon"><?= Icons::icon($icon) ?></span>
+                                <span><strong><?= $escape($label) ?></strong>
+                                    <?php if (!empty($queueCounts[$url])): ?><span class="aw-status" data-state="pending"><?= Pagination::fx_persian_num($queueCounts[$url]) ?> در انتظار</span><?php endif; ?>
+                                    <small><?= $escape($description) ?></small></span>
+                                <?= Icons::icon('chevron-left', 'svg-icon panel-directory__arrow') ?>
+                            </a><?= $favoriteButton($url, $label) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </section>
+            <?php endforeach; ?>
+        </div>
     <?php endif; ?>
 </div></main></div></body></html>
