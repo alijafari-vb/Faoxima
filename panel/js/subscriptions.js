@@ -16,6 +16,16 @@
     });
 
     const form = document.querySelector('[data-subscription-action]');
+    for (const shortcut of document.querySelectorAll('[data-operation-shortcut]')) {
+        shortcut.addEventListener('click', () => {
+            const radio = Array.from(form?.querySelectorAll('input[name="operation"]') || []).find(r => r.value === shortcut.dataset.operationShortcut);
+            if (radio) {
+                radio.checked = true;
+                radio.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        });
+    }
+    document.querySelector('[data-copy-link-shortcut]')?.addEventListener('click', () => copy?.click());
     const amount = form?.querySelector('[data-subscription-amount]');
     if (amount) {
         const updateAmount = () => {
