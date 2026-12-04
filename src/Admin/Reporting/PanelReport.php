@@ -121,7 +121,7 @@ final class PanelReport
             $pages = max(1, (int) ceil($total / $pageSize));
             $page = min($pages, max(1, $recordPage));
             $offset = ($page - 1) * $pageSize;
-            $rows = self::rows($pdo, $query . " ORDER BY event_at DESC, BINARY kind, BINARY reference LIMIT $pageSize OFFSET $offset", $recordParams);
+            $rows = self::rows($pdo, self::orderedRecords($query) . " LIMIT $pageSize OFFSET $offset", $recordParams);
             $records = compact('page', 'pages', 'pageSize', 'rows', 'total');
         }
         return compact('records', 'all', 'groups', 'details', 'options', 'trend', 'amountLabel', 'dimensionLabel', 'kindLabel', 'kindOptions');
@@ -156,13 +156,19 @@ final class PanelReport
             : 'SELECT event_at, member_id, kind, dimension, amount, reference' . $from, $params];
     }
 
+    private static function orderedRecords(string $query): string
+    {
+        return "SELECT * FROM ($query) detail_rows
+            ORDER BY detail_rows.event_at DESC, BINARY detail_rows.kind, BINARY detail_rows.reference";
+    }
+
     public static function downloadRecords(PDO $pdo, array $filter, string $scope): never
     {
         [$source] = self::source($pdo, $filter['tab'], $filter['manual_view'] ?? 'booked', $filter['group_by'] ?? 'panel');
         [$query, $params] = self::recordQuery($source, $filter, $scope);
         $buffered = $pdo->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY);
         $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
-        $rows = $pdo->prepare($query . ' ORDER BY event_at DESC, BINARY kind, BINARY reference');
+        $rows = $pdo->prepare(self::orderedRecords($query));
         $rows->execute($params);
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="faoxima-' . $filter['tab'] . '-records.csv"');
