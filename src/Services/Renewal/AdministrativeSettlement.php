@@ -217,7 +217,7 @@ final class AdministrativeSettlement
             $options['expected_state'] = array_intersect_key($built['snapshot'], array_flip(['status', 'data_limit', 'expire', 'pending_duration']));
         }
         try {
-            $extend = $managePanel->extend($built['method_label'], $q['gb'], $q['days'], (string) $d['u'], $q['code'], $panel['code_panel'], null, $options);
+            $extend = $managePanel->extend($built['method_label'], $q['gb'], $q['days'], (string) $d['u'], $q['code'], $panel['code_panel'], ($d['quick'] ?? '') === 'expiry' ? $built['plan'] : null, $options);
         } catch (Throwable $e) {
             \Faoxima\Payments\Fulfillment\PaymentPolicy::log('ADMIN_RENEWAL_EXCEPTION', $e->getMessage(), ['username' => (string) $d['u'], 'ref' => $options['ref']]);
             return ['state' => 'failed', 'extend' => ['status' => false, 'code' => 'exception', 'msg' => $e->getMessage()], 'revisable' => false];
