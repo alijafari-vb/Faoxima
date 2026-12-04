@@ -37,8 +37,8 @@ $lookupActive = isset($filters['lookup']);
             <a class="btn btn-outline" href="<?= $subscriptionEscape($url($filters)) ?>"><?= Icons::icon('refresh') ?> تازه‌سازی</a>
         <?php endif; ?>
         <?php if ($followupAvailable && !$online): ?>
-            <a class="btn btn-outline subscription-followup-filter" href="<?= $subscriptionEscape($url(array_replace($filters, ['followup' => $followupOnly ? '' : '1']))) ?>"
-                <?= $followupOnly ? 'aria-current="page"' : '' ?>><?= Icons::icon('flag') ?> <?= $followupOnly ? 'نمایش همه' : 'نیازمند پیگیری' ?></a>
+            <a class="btn btn-outline subscription-followup-filter" href="<?= $subscriptionEscape($url(array_replace($filters, ['followup' => '1']))) ?>"
+                <?= $followupOnly ? 'aria-current="page"' : '' ?>><?= Icons::icon('flag') ?> نیازمند پیگیری</a>
         <?php endif; ?>
     </div>
 
