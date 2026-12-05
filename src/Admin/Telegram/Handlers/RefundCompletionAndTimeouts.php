@@ -48,7 +48,8 @@ final class RefundCompletionAndTimeouts
                 $callback_query_id, $message_id, (string) $text, $user, $backadmin, $setting, $otherreport);
             break;
         case 4:
-            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $textbotlang['Admin']['cronjob']['setvolumeremove'] . $setting['cronvolumere'] . "روز", $backadmin, 'HTML');
+            $message = "📌 مهلت حذف پس از نخستین تشخیص اتمام حجم را به روز وارد کنید. این تنظیم برای سهمیه‌های بدون بازنشانی دوره‌ای در ربکا، مرزبان و پاسارگارد اعمال می‌شود.\nمهلت فعلی " . (int) $setting['cronvolumere'] . " روز";
+            \Faoxima\Telegram\Support\Replies::nm_adminInstantReply($from_id, $message, $backadmin, 'HTML');
             \Faoxima\Telegram\Navigation\Steps::step("getcronvolumere", $from_id);
             break;
         case 5:

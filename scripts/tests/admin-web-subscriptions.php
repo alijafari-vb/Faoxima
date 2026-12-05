@@ -7,6 +7,7 @@ use Faoxima\Admin\Web\Pages\SubscriptionFollowups;
 use Faoxima\Admin\Web\Pages\SubscriptionsPage;
 use Faoxima\Admin\Web\Support\BulkDelete;
 use Faoxima\Cron\Services\ServiceMonitor;
+use Faoxima\Services\Subscriptions\SubscriptionCleanup;
 use Faoxima\Services\Renewal\ReservationExecution;
 use Faoxima\Services\Renewal\ReservationOrders;
 use Faoxima\Services\Renewal\ReservationStore;
@@ -29,6 +30,20 @@ if (PHP_SAPI === 'cli-server') {
         echo '["depleted"]';
     } elseif ($path === '/api/user/depleted') {
         echo json_encode($live);
+    } elseif ($path === '/api/user/cleanup-cron') {
+        $marker = $stateFile . '.cleanup';
+        if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
+            file_put_contents($marker, 'deleted');
+            echo '{"detail":"Deleted"}';
+        } elseif (is_file($marker)) {
+            http_response_code(404);
+            echo '{"detail":"User not found"}';
+        } else {
+            echo json_encode([
+                'id' => 62, 'username' => 'cleanup-cron', 'status' => 'expired', 'expire' => time() - 3 * 86400,
+                'data_limit' => 500, 'used_traffic' => 250, 'data_limit_reset_strategy' => 'no_reset',
+            ]);
+        }
     } elseif ($path === '/api/user/activated' || $path === '/api/user/waiting') {
         $activated = str_ends_with($path, '/activated');
         echo json_encode([
@@ -82,7 +97,9 @@ $pdo->exec("CREATE TABLE invoice (
     id_invoice VARCHAR(200) PRIMARY KEY, id_user VARCHAR(40), username VARCHAR(100), Status VARCHAR(40),
     time_sell VARCHAR(30), Service_location VARCHAR(100), name_product VARCHAR(100), price_product VARCHAR(20),
     notifctions TEXT, uuid TEXT, user_info TEXT, invalidated_at INT UNSIGNED NULL) DEFAULT COLLATE=utf8mb4_unicode_ci");
-$insert = $pdo->prepare("INSERT INTO invoice VALUES (?, ?, ?, ?, '1980000000', ?, 'sample-plan', '20000', NULL, ?, ?, NULL)");
+$insert = $pdo->prepare("INSERT INTO invoice (id_invoice, id_user, username, Status, time_sell, Service_location, name_product,
+    price_product, notifctions, uuid, user_info, invalidated_at)
+    VALUES (?, ?, ?, ?, '1980000000', ?, 'sample-plan', '20000', NULL, ?, ?, NULL)");
 $insert->execute(['Exact-Order', '100', 'depleted', 'end_of_volume', 'main', '11111111-2222-4333-8444-555555555555', '{"panel_user_id":46}']);
 $insert->execute(['other-46', '46', 'in-name-46', 'active', 'elsewhere', null, '{}']);
 $insert->execute(['missing-order', '100', 'missing', 'active', 'main', null, '{}']);
@@ -303,4 +320,71 @@ $pdo->exec("UPDATE invoice SET time_cron = NULL WHERE id_invoice = 'waiting-conn
 (new ServiceMonitor())->RunNotifactions();
 check(SubscriptionsPage::listing($pdo, '100', 'order:first-connection', 'active', '', 1)['rows'][0]['days_remaining'] === 1
     && SubscriptionsPage::find($pdo, 'waiting-connection')['Status'] === 'send_on_hold', 'Scheduled checks synchronize the first connection even with all notifications disabled');
+
+$now = time();
+$timeFlags = ['remove' => true];
+$volumeFlags = ['remove_volume' => true];
+$grace = ['removedayc' => '2', 'cronvolumere' => '3'];
+$limited = ['status' => 'limited', 'expire' => 0, 'data_limit' => 500, 'used_traffic' => 500,
+    'data_limit_reset' => 'no_reset', 'online_at' => '2000-01-01', 'panel_user_id' => '60'];
+$local = ['Status' => 'end_of_volume', 'user_info' => '{}'];
+check(SubscriptionCleanup::due($local, $limited, 'rebecca', $timeFlags, $grace, $now) === null,
+    'Unlimited time does not trigger expiration cleanup');
+$expired = array_replace($limited, ['status' => 'expired', 'expire' => $now - 2 * 86400]);
+check(SubscriptionCleanup::due($local, $expired, 'rebecca', $timeFlags, $grace, $now - 1) === null
+    && SubscriptionCleanup::due($local, $expired, 'rebecca', $timeFlags, $grace, $now) === 'removeTime', 'Expiration waits for the full grace period');
+$observed = SubscriptionCleanup::observe($limited, [], $now);
+check(SubscriptionCleanup::due($local, $limited, 'rebecca', $volumeFlags, $grace, $now) === null,
+    'A first observation does not inherit the age of the last connection');
+$recorded = array_replace($local, ['user_info' => json_encode($observed)]);
+check(SubscriptionCleanup::due($recorded, $limited, 'rebecca', $volumeFlags, $grace, $now + 3 * 86400) === 'removevolume'
+    && SubscriptionCleanup::due($recorded, array_replace($limited, ['status' => 'expired']), 'rebecca', $volumeFlags, $grace, $now + 3 * 86400) === 'removevolume'
+    && SubscriptionCleanup::due($recorded, array_replace($limited, ['data_limit_reset' => 'month']), 'rebecca', $volumeFlags, $grace, $now + 3 * 86400) === null,
+    'Volume grace is tied to the observation and recurring quotas are protected');
+$replenished = SubscriptionCleanup::observe(array_replace($limited, ['status' => 'active', 'data_limit' => 1000]), $observed, $now);
+check(!isset($replenished['volume_exhausted_at'])
+    && SubscriptionCleanup::observe($limited, $replenished, $now + 1)['volume_exhausted_at'] === $now + 1,
+    'Replenishment clears the previous observation');
+check(SubscriptionCleanup::observe(array_replace($limited, ['panel_user_id' => '61']), $observed, $now + 1)['volume_exhausted_at'] === $now + 1,
+    'An observed replacement account cannot inherit an old cleanup clock');
+
+$pdo->exec('CREATE TABLE cancel_service (id_invoice VARCHAR(200), status VARCHAR(30))');
+$pdo->exec('CREATE TABLE Payment_report (id_user VARCHAR(40), payment_Status VARCHAR(30), id_invoice VARCHAR(200))');
+$insert->execute(['cleanup-order', '100', 'cleanup', 'end_of_volume', 'main', null,
+    json_encode(SubscriptionCleanup::observe(array_replace($limited, ['username' => 'cleanup']), [], $now - 4 * 86400))]);
+$cleanupInvoice = SubscriptionsPage::find($pdo, 'cleanup-order');
+$cleanupProvider = new class($limited + ['username' => 'cleanup']) {
+    public int $deletions = 0;
+    public function __construct(public array $live) {}
+    public function DataUser(): array { return $this->live; }
+    public function RemoveUser(): array
+    {
+        $this->deletions++;
+        $this->live = ['status' => 'Unsuccessful', 'http_code' => 404];
+        return ['status' => 'Unsuccessful'];
+    }
+};
+$processCleanup = static fn () => SubscriptionCleanup::process($pdo, $cleanupProvider, $cleanupInvoice, 'rebecca', $volumeFlags, $grace);
+$pdo->exec("INSERT INTO cancel_service VALUES ('cleanup-order', 'waiting')");
+check($processCleanup() === 'skipped' && $cleanupProvider->deletions === 0, 'An open refund protects the subscription');
+$pdo->exec("UPDATE cancel_service SET status = 'reject'");
+$cleanupProvider->live['panel_user_id'] = '61';
+check($processCleanup() === 'skipped' && $cleanupProvider->deletions === 0, 'A reused username with a different Rebecca ID is protected');
+$cleanupProvider->live['panel_user_id'] = '60';
+check($processCleanup() === 'remove_failed' && $cleanupProvider->deletions === 1
+    && SubscriptionCleanup::pendingAttempt(SubscriptionsPage::find($pdo, 'cleanup-order')) !== null,
+    'An ambiguous provider response records the attempt and keeps local visibility until reconciled');
+check($processCleanup() === 'removevolume' && $cleanupProvider->deletions === 1
+    && SubscriptionsPage::find($pdo, 'cleanup-order') === null, 'A confirmed missing account archives the original invoice without deleting twice');
+check((int) $pdo->query("SELECT price_product FROM invoice WHERE id_invoice = 'cleanup-order' AND Status = 'removevolume'")->fetchColumn() === 20000,
+    'Cleanup retains the original purchase and price');
+$insert->execute(['cron-cleanup-order', '100', 'cleanup-cron', 'end_of_time', 'main', null, '{"panel_user_id":"62"}']);
+$pdo->exec('ALTER TABLE setting ADD removedayc INT DEFAULT 2, ADD cronvolumere INT DEFAULT 3');
+$pdo->prepare('UPDATE setting SET cron_status = ?')->execute([json_encode([
+    'volume' => false, 'day' => false, 'remove' => true, 'remove_volume' => false,
+])]);
+\Faoxima\Core\Database\SelectCache::clearSelectCache('setting');
+(new ServiceMonitor())->RunNotifactions();
+check($pdo->query("SELECT Status FROM invoice WHERE id_invoice = 'cron-cleanup-order'")->fetchColumn() === 'removeTime'
+    && $provider->DataUser('main', 'cleanup-cron')['http_code'] === 404, 'Scheduled cleanup verifies a real Rebecca DELETE and archives the bot subscription');
 echo "Web admin subscription search, confirmed operations, and history passed.\n";

@@ -43,12 +43,16 @@ $fieldGroups = match ($selected) {
         ['نمایندگی و پشتیبانی', array_slice($all, 9, 6), false],
         ['ضد هرزنامه', array_slice($all, 15), true],
     ],
-    'schedule' => [['زمان و حجم باقی‌مانده', array_slice($all, 0, 5), false], ['', ['cron_status'], false]],
+    'schedule' => [
+        ['هشدارها و پایش', ['daywarn', 'volumewarn', 'on_hold_day', 'panel_curl_timeout'], false],
+        ['مهلت حذف خودکار اشتراک', ['removedayc', 'cronvolumere'], false],
+        ['', ['cron_status'], false],
+    ],
     default => [['', $all, false]],
 };
 $sheetNote = match ($selected) {
     'reporting' => 'با تغییر گروه، شناسهٔ تاپیک‌های قبلی پاک می‌شود.',
-    'schedule' => 'پاک‌سازی، اشتراک‌های واجد شرایط را پس از مهلت تعیین‌شده حذف می‌کند.',
+    'schedule' => 'هر نوع حذف خودکار را جداگانه روشن کنید. مهلت حجم از نخستین تشخیص اتمام حجم حساب می‌شود. صفر یعنی حذف در نخستین بررسی واجد شرایط. سابقهٔ خرید حفظ می‌شود.',
     default => '',
 };
 $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

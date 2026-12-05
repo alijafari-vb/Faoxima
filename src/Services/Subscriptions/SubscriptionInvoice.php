@@ -190,6 +190,11 @@ final class SubscriptionInvoice
             || !isset($panelData['status']) || $panelData['status'] === 'Unsuccessful') {
             return $current;
         }
+        $knownId = ServiceSearch::cachedPanelUserId($invoice);
+        $liveId = ServiceSearch::numericId($panelData['panel_user_id'] ?? null);
+        if ($knownId !== null && $liveId !== null && $knownId !== $liveId) {
+            return $current;
+        }
         $panelData['status'] = SubscriptionStatus::providerState($panelData, time());
         $status = $preserveStatus ? $current : SubscriptionStatus::observed($current, $panelData['status']);
         $panelData = ServiceSearch::preservePanelUserId($invoice, $panelData);
@@ -201,7 +206,9 @@ final class SubscriptionInvoice
             ])) + $cached;
         }
         unset($panelData['admin_missing_at']);
-        $sample = TrafficTrend::sample($panelData, $cached, time());
+        $now = time();
+        $panelData = SubscriptionCleanup::observe($panelData, $cached, $now);
+        $sample = TrafficTrend::sample($panelData, $cached, $now);
         if ($sample === null) {
             unset($panelData['traffic_sample']);
         } else {

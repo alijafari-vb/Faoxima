@@ -66,7 +66,8 @@ final class PanelSettings
         $routine = [
             'daywarn' => $limit('هشدار انقضا (روز مانده)', 0, 365),
             'volumewarn' => $limit('هشدار حجم (گیگابایت مانده)', 0, 100000),
-            'removedayc' => $limit('مهلت پیش از پاک‌سازی (روز)', 0, 3650),
+            'removedayc' => $limit('مهلت بعد از انقضا (روز)', 0, 3650),
+            'cronvolumere' => $limit('مهلت بعد از تشخیص اتمام حجم (روز)', 0, 3650),
             'on_hold_day' => $limit('مهلت اولین اتصال (روز)', 0, 365),
             'panel_curl_timeout' => $limit('مهلت پاسخ پنل (ثانیه)', 1, 120),
             'cron_status' => ['flags', 'کارهای زمان‌بندی‌شده', [

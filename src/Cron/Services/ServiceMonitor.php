@@ -3,7 +3,9 @@
 namespace Faoxima\Cron\Services;
 
 use Faoxima\Services\Subscriptions\SubscriptionInvoice;
+use Faoxima\Services\Subscriptions\SubscriptionCleanup;
 use Faoxima\Services\Subscriptions\SubscriptionStatus;
+use Faoxima\Services\Subscriptions\ServiceSearch;
 use ManagePanel;
 use PDO;
 use Throwable;
@@ -30,7 +32,7 @@ final class ServiceMonitor
         $this->Panel = new ManagePanel();
         $this->reportCron = \Faoxima\Core\Database\Db::select("topicid", "idreport", "report", "reportcron", "select")['idreport'];
         $this->setting = \Faoxima\Core\Database\Db::select("setting", "*");
-        $this->status_cron = json_decode($this->setting['cron_status'], true);
+        $this->status_cron = \Faoxima\Core\Cron\Crontab::normalizeCronStatus($this->setting['cron_status'] ?? null);
         $this->text_Purchased_services = \Faoxima\Core\Database\Db::select("textbot", "text", "id_text", "text_Purchased_services", "select")['text'];
         $this->textBotLang = \Faoxima\Telegram\Conversation\ConversationData::languagechange('../text.json');
     }
@@ -74,6 +76,11 @@ final class ServiceMonitor
             $this->rescheduleInvoiceCheck($invoice['id_invoice'], $delay);
             return;
         }
+        if (in_array($data['userData']['status'] ?? '', ['Unsuccessful', 'deleted'], true)) {
+            \Faoxima\Core\Database\Db::update("invoice", "time_cron", time(), "id_invoice", $invoice['id_invoice']);
+            $this->applyCleanup($data, $invoice);
+            return;
+        }
 
         $initialState = json_decode((string) ($invoice['notifctions'] ?? ''), true);
         if (!is_array($initialState)) {
@@ -83,10 +90,11 @@ final class ServiceMonitor
         $timeCycle = (int) ($initialState['time_cycle'] ?? 0);
         \Faoxima\Core\Database\Db::update("invoice", "time_cron", time(), "id_invoice", $invoice['id_invoice']);
         $data = $this->persistProviderState($data, $invoice);
-        $freshInvoice = \Faoxima\Core\Database\Db::select("invoice", "id_invoice,id_user,username,Service_location,name_product,bottype,Status,notifctions,uuid", "id_invoice", $invoice['id_invoice']);
-        if (is_array($freshInvoice)) {
-            $invoice = $freshInvoice;
+        $freshInvoice = SubscriptionInvoice::find($this->pdo, (string) $invoice['id_user'], $invoice['username'], (string) $invoice['id_invoice']);
+        if ($freshInvoice === null || $freshInvoice['Service_location'] !== $invoice['Service_location']) {
+            return;
         }
+        $invoice = $freshInvoice;
         $check_send = json_decode((string) ($invoice['notifctions'] ?? ''), true);
         if (!is_array($check_send)) {
             $check_send = [];
@@ -98,6 +106,7 @@ final class ServiceMonitor
     private function persistProviderState(array $data, array $invoice): array
     {
         $data['userData']['status'] = SubscriptionStatus::providerState($data['userData'], time());
+        $data['userData'] = ServiceSearch::preservePanelUserId($invoice, $data['userData']);
         try {
             SubscriptionInvoice::savePanelSnapshot($this->pdo, $invoice, $data['userData']);
         } catch (Throwable $e) {
@@ -120,15 +129,10 @@ final class ServiceMonitor
         if ($timeCycleStable && (!$timeUserDone || !$timeReportDone) && $this->status_cron['day']) {
             $this->checkTimeExpiration($data['invoice'], $data['user'], $data['userData'], $invoice['username'], $timeUserDone, $timeReportDone, $timeCycle);
         }
-        $removalResult = false;
-        if ($this->status_cron['remove']) $removalResult = $this->shouldRemoveService($data['invoice'], $data['user'], $data['userData'], $invoice['username']);
-        if ($removalResult === false && $this->status_cron['remove_volume']) {
-            $removalResult = $this->shouldRemoveServiceـvolume($data['invoice'], $data['user'], $data['userData'], $invoice['username'], $data['panel']);
+        if (!$this->applyCleanup($data, $invoice) && !\Faoxima\Cron\Runtime\CronRuntime::rx_cron_time_up()
+            && $data['panel']['inboundstatus'] === 'oninbounddisable' && $data['panel']['type'] === 'marzban') {
+            $this->active_inbound_expire($data['invoice'], $data['userData'], $data['panel']);
         }
-        if ($removalResult === null) {
-            $this->rescheduleInvoiceCheck($invoice['id_invoice'], self::FAILED_CHECK_DELAY);
-        }
-        if ($removalResult === false && !\Faoxima\Cron\Runtime\CronRuntime::rx_cron_time_up() && $data['panel']['inboundstatus'] == "oninbounddisable" && $data['panel']['type'] == "marzban") $this->active_inbound_expire($data['invoice'],  $data['userData'], $data['panel']);
     }
 
     private function rescheduleInvoiceCheck($invoiceId, int $delay): void
@@ -143,7 +147,8 @@ final class ServiceMonitor
         list($w, $n) = method_exists(\Faoxima\Cron\Runtime\CronRuntime::class, 'rx_cron_shard') ? \Faoxima\Cron\Runtime\CronRuntime::rx_cron_shard() : [0, 1];
         $shard = ($n > 1) ? " AND MOD(CRC32(id_invoice), $n) = $w " : "";
         $limit = method_exists(\Faoxima\Cron\Runtime\CronBatches::class, 'rx_cron_batch_size') ? \Faoxima\Cron\Runtime\CronBatches::rx_cron_batch_size(50) : 30;
-        $QUERY = "SELECT * FROM invoice WHERE Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold', 'on_hold') AND name_product != 'سرویس تست' AND (time_cron <= '$time_hours' OR time_cron IS NULL)$shard ORDER BY time_cron LIMIT " . (int) $limit;
+        $statuses = "'" . implode("','", SubscriptionCleanup::CANDIDATES) . "'";
+        $QUERY = "SELECT * FROM invoice WHERE Status IN ($statuses) AND name_product != 'سرویس تست' AND (time_cron <= '$time_hours' OR time_cron IS NULL)$shard ORDER BY time_cron LIMIT " . (int) $limit;
         $stmt = $this->pdo->prepare($QUERY);
         $stmt->execute();
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -164,7 +169,13 @@ final class ServiceMonitor
 
         $userData = $this->Panel->DataUser($invoice['Service_location'], $username, 'links', (string) $invoice['id_invoice']);
         if (($userData['paused_by'] ?? '') === 'credit') return false;
-        if (!is_array($userData) || ($userData['status'] ?? '') == "Unsuccessful" || ($userData['username'] ?? $username) !== $username) return;
+        if (!is_array($userData) || ($userData['username'] ?? $username) !== $username) return;
+        if (in_array($userData['status'] ?? '', ['Unsuccessful', 'deleted'], true) && SubscriptionCleanup::pendingAttempt($invoice) === null) return;
+        if ($panelInfo['type'] === 'rebecca') {
+            $knownId = ServiceSearch::cachedPanelUserId($invoice);
+            $liveId = ServiceSearch::numericId($userData['panel_user_id'] ?? null);
+            if ($knownId !== null && $liveId !== null && $knownId !== $liveId) return false;
+        }
         return [
             'invoice' => $invoice,
             'panel' => $panelInfo,
@@ -217,117 +228,64 @@ final class ServiceMonitor
             return true;
         }
     }
-    private function hasPendingQueuedRenewal($username)
+    private function applyCleanup(array $data, array $invoice): bool
     {
-        $username = (string) $username;
-        $stmt = $this->pdo->prepare("SELECT id FROM queued_renewal WHERE username = :username AND status IN ('pending', 'processing', 'retry', 'reconciling') LIMIT 1");
-        $stmt->execute([':username' => $username]);
-        return $stmt->fetch(PDO::FETCH_ASSOC) !== false;
+        $panelType = (string) $data['panel']['type'];
+        if (SubscriptionCleanup::pendingAttempt($invoice) === null
+            && SubscriptionCleanup::due($invoice, $data['userData'], $panelType, $this->status_cron, $this->setting, time()) === null) {
+            return false;
+        }
+        if (\Faoxima\Cron\Runtime\CronRuntime::rx_cron_time_up()) {
+            return true;
+        }
+
+        $this->deletionAttempts++;
+        $result = SubscriptionCleanup::process($this->pdo, $this->Panel, $invoice, $panelType, $this->status_cron, $this->setting);
+        if ($result === 'retry' || $result === 'remove_failed') {
+            $this->rescheduleInvoiceCheck($invoice['id_invoice'], self::FAILED_CHECK_DELAY);
+            if ($result === 'remove_failed') {
+                $name = htmlspecialchars($invoice['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                $this->sendReportNotification("⚠️ حذف خودکار اشتراک <code>{$name}</code> در پنل تأیید نشد. بررسی دوباره زمان‌بندی شد.");
+            }
+            return true;
+        }
+        if ($result !== 'removeTime' && $result !== 'removevolume') {
+            return false;
+        }
+        $this->notifyCleanup($invoice, $data['user'], $data['userData'], $result === 'removevolume');
+        return true;
     }
 
-    private function shouldRemoveService($invoice, $user, $userData, $username)
+    private function notifyCleanup(array $invoice, array $user, array $live, bool $volume): void
     {
-        if (!in_array($userData['status'], ['limited', 'expired'])) return false;
-        $timeService = $userData['expire'] - time();
-        $daysRemaining = intval($timeService / 86400);
-        $removalThreshold = intval("-" . $this->setting['removedayc']);
-        $result =  $daysRemaining <= $removalThreshold;
-        $statusText = $statusMap = [
-            'active' => $this->textBotLang['users']['stateus']['active'],
-            'limited' => $this->textBotLang['users']['stateus']['limited'],
-            'disabled' => $this->textBotLang['users']['stateus']['disabled'],
-            'expired' => $this->textBotLang['users']['stateus']['expired'],
-            'on_hold' => $this->textBotLang['users']['stateus']['on_hold'],
-            'Unknown' => $this->textBotLang['users']['stateus']['Unknown']
-        ][$userData['status']];
-        $remainingVolume = \Faoxima\Core\Support\Formatting::formatBytes($userData['data_limit'] - $userData['used_traffic']);
-        if ($result) {
-            if (\Faoxima\Cron\Runtime\CronRuntime::rx_cron_time_up()) return null;
-            if ($this->hasPendingQueuedRenewal($username)) return false;
-            $this->deletionAttempts++;
-            $removeRes = $this->Panel->RemoveUser($invoice['Service_location'], $username);
-            if (!empty($removeRes['status']) && $removeRes['status'] === 'successful') {
-                \Faoxima\Core\Database\Db::update("invoice", "status", "removeTime", "id_invoice", $invoice['id_invoice']);
-                $message = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_cron_removal_notice_tpl', "📌 کاربر گرامی بدلیل عدم تمدید، سرویس {username} از لیست سرویس های شما حذف گردید\n\n🌟 جهت تهیه سرویس جدید از بخش خرید اشتراک اقدام فرمایید"), [
-                    'username' => $invoice['username'],
-                ]);
-                $reportMessage = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_cron_removal_report_tpl', "📌 اطلاعیه کرون حذف\n\n<blockquote>نام اشتراک :‌ <code>{username}</code></blockquote>\n<blockquote>وضعیت اشتراک : {status}</blockquote>\n<blockquote>تعداد روز باقی مانده ‌:‌{days}</blockquote>\n<blockquote>حجم باقی مانده : {volume}</blockquote>"), [
-                    'username' => $invoice['username'],
-                    'status' => $statusText,
-                    'days' => $daysRemaining,
-                    'volume' => $remainingVolume,
-                ]);
-                $shouldNotify = !empty($user['status_cron'] ?? null);
-                $this->send_notifactions($invoice, $shouldNotify, $message, false, $invoice['bottype']);
-                $this->sendReportNotification($reportMessage);
-                return true;
-            } else {
-                $errMsg = is_array($removeRes['msg'] ?? null) ? json_encode($removeRes['msg']) : ($removeRes['msg'] ?? 'unknown');
-                $errReport = "⚠️ خطای حذف سرویس در کرون زمان\n<blockquote>نام کاربری: <code>{$username}</code></blockquote>\n<blockquote>لوکیشن: {$invoice['Service_location']}</blockquote>\n<blockquote>خطا: {$errMsg}</blockquote>";
-                $this->sendReportNotification($errReport);
-                return null;
-            }
+        $noticeKey = $volume ? 'dyn_cron_removal_volume_notice_tpl' : 'dyn_cron_removal_notice_tpl';
+        $reportKey = $volume ? 'dyn_cron_removal_volume_report_tpl' : 'dyn_cron_removal_report_tpl';
+        $defaultNotice = "📌 کاربر گرامی بدلیل عدم تمدید، سرویس {username} از لیست سرویس های شما حذف گردید\n\n🌟 جهت تهیه سرویس جدید از بخش خرید اشتراک اقدام فرمایید";
+        $defaultReport = "📌 اطلاعیه کرون حذف\n\n<blockquote>نام اشتراک : <code>{username}</code></blockquote>\n<blockquote>وضعیت اشتراک : {status}</blockquote>\n<blockquote>تعداد روز باقی مانده : {days}</blockquote>\n<blockquote>حجم باقی مانده : {volume}</blockquote>";
+        if ($volume) {
+            $defaultReport .= "\n<blockquote>آخرین اتصال کاربر : {last_online}</blockquote>";
         }
-        return false;
+        $status = $volume ? 'limited' : 'expired';
+        $observed = json_decode((string) ($invoice['user_info'] ?? ''), true);
+        $live += is_array($observed) ? $observed : [];
+        $expire = (int) ($live['expire'] ?? 0);
+        $variables = [
+            'username' => $invoice['username'],
+            'status' => $this->textBotLang['users']['stateus'][$status] ?? $status,
+            'days' => $expire > 0 ? (int) (($expire - time()) / self::SECONDS_PER_DAY) : '—',
+            'volume' => \Faoxima\Core\Support\Formatting::formatBytes(max(0, (int) ($live['data_limit'] ?? 0) - (int) ($live['used_traffic'] ?? 0))),
+            'last_online' => $live['online_at'] ?? '—',
+        ];
+        $message = \Faoxima\Telegram\Support\Texts::faoxima_render_text(
+            \Faoxima\Telegram\Support\Texts::faoxima_textbot_get($noticeKey, $defaultNotice), $variables
+        );
+        $report = \Faoxima\Telegram\Support\Texts::faoxima_render_text(
+            \Faoxima\Telegram\Support\Texts::faoxima_textbot_get($reportKey, $defaultReport), $variables
+        );
+        $this->send_notifactions($invoice, !empty($user['status_cron']), $message, false, $invoice['bottype']);
+        $this->sendReportNotification($report);
     }
-    private function shouldRemoveServiceـvolume($invoice, $user, $userData, $username, $panelInfo = null)
-    {
-        if (!in_array($userData['status'], ['limited', 'expired'])) return false;
-        $panel = is_array($panelInfo) ? $panelInfo : \Faoxima\Core\Database\Db::select("marzban_panel", "*", "name_panel", $invoice['Service_location'], "select");
-        if (!in_array($panel['type'], ["marzban", "rebecca", "pasarguard"], true)) return false;
-        if ($userData['data_limit_reset'] != "no_reset") return false;
-        if ($userData['status'] == "Unsuccessful") return false;
-        if (in_array($userData['status'], ['Unknown', 'active', 'on_hold', 'disabled', 'expired'])) return false;
-        if (empty($userData['online_at']) or $userData['online_at'] == null) {
-            $timelastconect = 0;
-        } else {
-            $time = strtotime($userData['online_at']);
-            $timelastconect = (time() - $time) / 86400;
-        }
-        if($timelastconect == 0)return false;
-        $timeService = $userData['expire'] - time();
-        $daysRemaining = intval($timeService / 86400);
-        $removalThreshold = intval($this->setting['cronvolumere']);
-        $result =  $timelastconect >= $removalThreshold;
-        $statusText = [
-            'active' => $this->textBotLang['users']['stateus']['active'],
-            'limited' => $this->textBotLang['users']['stateus']['limited'],
-            'disabled' => $this->textBotLang['users']['stateus']['disabled'],
-            'expired' => $this->textBotLang['users']['stateus']['expired'],
-            'on_hold' => $this->textBotLang['users']['stateus']['on_hold'],
-            'Unknown' => $this->textBotLang['users']['stateus']['Unknown']
-        ][$userData['status']];
-        $remainingVolume = \Faoxima\Core\Support\Formatting::formatBytes($userData['data_limit'] - $userData['used_traffic']);
-        if ($result) {
-            if (\Faoxima\Cron\Runtime\CronRuntime::rx_cron_time_up()) return null;
-            if ($this->hasPendingQueuedRenewal($username)) return false;
-            $this->deletionAttempts++;
-            $removeRes = $this->Panel->RemoveUser($invoice['Service_location'], $username);
-            if (!empty($removeRes['status']) && $removeRes['status'] === 'successful') {
-                \Faoxima\Core\Database\Db::update("invoice", "status", "removevolume", "id_invoice", $invoice['id_invoice']);
-                $message = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_cron_removal_volume_notice_tpl', "📌 کاربر گرامی بدلیل عدم تمدید، سرویس {username} از لیست سرویس های شما حذف گردید\n\n🌟 جهت تهیه سرویس جدید از بخش خرید اشتراک اقدام فرمایید"), [
-                    'username' => $username,
-                ]);
-                $reportMessage = \Faoxima\Telegram\Support\Texts::faoxima_render_text(\Faoxima\Telegram\Support\Texts::faoxima_textbot_get('dyn_cron_removal_volume_report_tpl', "📌  اطلاعیه کرون حذف حجم \n<blockquote>نام اشتراک : {username} </blockquote>\n<blockquote> وضعیت اشتراک : {status} </blockquote>\n<blockquote>تعداد روز باقی مانده :{days} </blockquote>\n<blockquote> حجم باقی مانده : {volume}</blockquote>\n<blockquote>آخرین اتصال کاربر : {last_online}</blockquote>"), [
-                    'username' => $username,
-                    'status' => $statusText,
-                    'days' => $daysRemaining,
-                    'volume' => $remainingVolume,
-                    'last_online' => $userData['online_at'],
-                ]);
-                $shouldNotify = !empty($user['status_cron'] ?? null);
-                $this->send_notifactions($invoice, $shouldNotify, $message, false, $invoice['bottype']);
-                $this->sendReportNotification($reportMessage);
-                return true;
-            } else {
-                $errMsg = is_array($removeRes['msg'] ?? null) ? json_encode($removeRes['msg']) : ($removeRes['msg'] ?? 'unknown');
-                $errReport = "⚠️ خطای حذف سرویس در کرون حجم\n<blockquote>نام کاربری: <code>{$username}</code></blockquote>\n<blockquote>لوکیشن: {$invoice['Service_location']}</blockquote>\n<blockquote>خطا: {$errMsg}</blockquote>";
-                $this->sendReportNotification($errReport);
-                return null;
-            }
-        }
-        return false;
-    }
+
     private function active_inbound_expire($invoice, $userData, $panel_info)
     {
         if ($invoice['uuid'] != null || $userData['data_limit_reset'] != "no_reset") return;
